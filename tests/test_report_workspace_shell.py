@@ -1226,7 +1226,9 @@ def test_workspace_menu_opens_copied_folder_without_relink(window, app, tmp_path
 
     copied = shutil.copytree(original, tmp_path / "copy")
     copied_file = copied / saved.name
+    copied_database = copied / database.name
     assert copied_file.read_bytes() == saved.read_bytes()
+    copied_database_bytes = copied_database.read_bytes()
     window._show_workspace_page("home")
     snapshots = []
     window.workspace_context.snapshot_changed.connect(lambda snapshot, previous: snapshots.append(snapshot))
@@ -1236,7 +1238,7 @@ def test_workspace_menu_opens_copied_folder_without_relink(window, app, tmp_path
 
     def choose_workspace(_parent, title, *_args):
         open_prompts.append(title)
-        return (str(copied_file), "") if len(open_prompts) == 1 else ("", "")
+        return (str(copied_file), "") if title == "Open workspace" else ("", "")
 
     def unexpected_folder(_parent, title, *_args):
         folder_prompts.append(title)
@@ -1253,9 +1255,26 @@ def test_workspace_menu_opens_copied_folder_without_relink(window, app, tmp_path
     assert not warnings
     assert len(snapshots) == 1
     assert snapshots[0].source_directory == str((copied / source.name).resolve())
-    assert snapshots[0].database_file == str((copied / database.name).resolve())
+    assert snapshots[0].database_file == str(copied_database.resolve())
     assert window.report_grouping_draft == draft
     assert window.navigation_combo.currentData() == "reports"
+
+    first_open_bytes = copied_database.read_bytes()
+    assert window.set_db_file(str(database))
+    window._recovered_realtime_db_paths.clear()
+    window._show_workspace_page("home")
+    snapshots.clear()
+    window.open_workspace_action.trigger()
+    wait_until(app, lambda: window._workspace_files().task is None)
+
+    assert open_prompts == ["Open workspace", "Open workspace"]
+    assert not folder_prompts
+    assert not warnings
+    assert len(snapshots) == 1
+    assert snapshots[0].database_file == str(copied_database.resolve())
+    assert window.report_grouping_draft == draft
+    assert window.navigation_combo.currentData() == "reports"
+    assert first_open_bytes == copied_database_bytes == copied_database.read_bytes()
 
 
 def test_workspace_menu_relinks_foreign_absolute_database_in_a_copied_folder(window, app, tmp_path, monkeypatch):
@@ -1284,6 +1303,7 @@ def test_workspace_menu_relinks_foreign_absolute_database_in_a_copied_folder(win
     copied_document = copied / document.name
     copied_database = copied / "relinked.sqlite"
     shutil.copyfile(database, copied_database)
+    copied_database_bytes = copied_database.read_bytes()
     wire = json.loads(copied_document.read_bytes())
     foreign_path = "/foreign/original.sqlite" if os.name == "nt" else r"C:\foreign\original.sqlite"
     assert not Path(foreign_path).is_absolute()
@@ -1363,6 +1383,22 @@ def test_workspace_menu_relinks_foreign_absolute_database_in_a_copied_folder(win
     assert snapshots[0].database_file == str(copied_database.resolve())
     assert window.report_grouping_draft == draft
     assert window.navigation_combo.currentData() == "reports"
+
+    first_open_bytes = copied_database.read_bytes()
+    assert window.set_db_file(str(database))
+    window._recovered_realtime_db_paths.clear()
+    window._show_workspace_page("home")
+    snapshots.clear()
+    prompts.clear()
+    open_with(copied_database)
+
+    assert len(warnings) == 1
+    assert prompts == ["Open workspace", "Locate original.sqlite"]
+    assert len(snapshots) == 1
+    assert snapshots[0].database_file == str(copied_database.resolve())
+    assert window.report_grouping_draft == draft
+    assert window.navigation_combo.currentData() == "reports"
+    assert first_open_bytes == copied_database_bytes == copied_database.read_bytes()
 
 
 def test_workspace_menu_round_trips_rule_draft_without_reusing_applied_assignments(window, app, tmp_path, monkeypatch):

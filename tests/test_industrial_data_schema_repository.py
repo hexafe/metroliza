@@ -54,6 +54,27 @@ def test_industrial_schema_creates_expected_tables_and_indexes(tmp_path):
     assert "credentials_json" not in profile_columns
 
 
+@pytest.mark.parametrize("old_version", [None, "industrial_data_v0"])
+def test_industrial_schema_marks_missing_or_stale_version_with_selected_connection(tmp_path, old_version):
+    database = str(tmp_path / "industrial.db")
+    ensure_industrial_data_schema(database)
+
+    with sqlite_connection_scope(database) as connection:
+        if old_version is None:
+            connection.execute("DELETE FROM app_schema WHERE key = 'industrial_schema_version'")
+        else:
+            connection.execute(
+                "UPDATE app_schema SET value = ? WHERE key = 'industrial_schema_version'", (old_version,),
+            )
+        connection.commit()
+
+        ensure_industrial_data_schema(database, connection=connection)
+        marker, = connection.execute(
+            "SELECT value FROM app_schema WHERE key = 'industrial_schema_version'"
+        ).fetchone()
+        assert marker == SCHEMA_VERSION
+
+
 def test_source_profile_upsert_list_and_sync_run_lifecycle(tmp_path):
     db_path = str(tmp_path / "industrial.db")
     repository = IndustrialDataRepository(db_path)
