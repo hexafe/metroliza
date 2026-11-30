@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import foldnorm, gamma, johnsonsu, lognorm, norm, weibull_min
 
-import modules.distribution_fit_native as native_bridge
-import modules.distribution_fit_candidate_native as candidate_native_bridge
-import modules.distribution_fit_service as service
+import metroliza.native_bridges.distribution_fit_native as native_bridge
+import metroliza.native_bridges.distribution_fit_candidate_native as candidate_native_bridge
+import metroliza.analytics.distribution_fit_service as service
 import scripts.benchmark_distribution_fit_batch as benchmark_distribution_fit_batch
 
 FIXTURE_PATH = Path('tests/fixtures/distribution_fit/native_kernel_edge_cases.json')

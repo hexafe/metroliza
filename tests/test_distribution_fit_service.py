@@ -5,9 +5,9 @@ from unittest import mock
 import numpy as np
 from scipy.stats import foldnorm, gamma, halfnorm, lognorm, norm, skewnorm, weibull_min
 
-import modules.distribution_fit_candidate_native as distribution_fit_candidate_native
-import modules.distribution_fit_service as distribution_fit_service
-from modules.distribution_fit_service import (
+import metroliza.native_bridges.distribution_fit_candidate_native as distribution_fit_candidate_native
+import metroliza.analytics.distribution_fit_service as distribution_fit_service
+from metroliza.analytics.distribution_fit_service import (
     _BILATERAL_CANDIDATES,
     _POSITIVE_CANDIDATES,
     _candidate_pool_for_mode,

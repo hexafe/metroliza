@@ -4,13 +4,13 @@ from tempfile import TemporaryDirectory
 
 import pandas as pd
 
-from modules.characteristic_alias_service import (
+from metroliza.reports.characteristic_alias_service import (
     ensure_characteristic_alias_schema,
     resolve_characteristic_alias,
     upsert_characteristic_alias,
 )
 from metroliza.exporting.export_query_service import RowTable
-from modules.group_analysis_service import (
+from metroliza.analytics.group_analysis_service import (
     LARGE_EXPORT_DISTRIBUTION_FIT_POLICY,
     _resolve_canonical_metric_aliases,
     build_group_analysis_payload,
@@ -248,7 +248,7 @@ class TestGroupAnalysisService(unittest.TestCase):
 
         self.assertEqual(payload['metric_rows'][0]['metric'], 'CYL - Y')
 
-    @patch('modules.group_analysis_service.compute_pairwise_rows')
+    @patch('metroliza.analytics.group_analysis_service.compute_pairwise_rows')
     def test_build_pairwise_rows_emits_difference_and_standardized_comment(self, mock_compute_pairwise_rows):
         mock_compute_pairwise_rows.return_value = [
             {
@@ -298,7 +298,7 @@ class TestGroupAnalysisService(unittest.TestCase):
         self.assertEqual(rows[2]['comment'], 'DIFFERENCE')
         self.assertNotIn('significant', rows[0])
 
-    @patch('modules.group_analysis_service.compute_pairwise_rows')
+    @patch('metroliza.analytics.group_analysis_service.compute_pairwise_rows')
     def test_build_pairwise_rows_rounds_delta_mean_to_three_decimals(self, mock_compute_pairwise_rows):
         mock_compute_pairwise_rows.return_value = [
             {
@@ -320,7 +320,7 @@ class TestGroupAnalysisService(unittest.TestCase):
 
         self.assertEqual(rows[0]['delta_mean'], 0.333)
 
-    @patch('modules.group_analysis_service.compute_pairwise_rows')
+    @patch('metroliza.analytics.group_analysis_service.compute_pairwise_rows')
     def test_build_pairwise_rows_marks_descriptive_only_when_pairwise_is_ineligible(self, mock_compute_pairwise_rows):
         mock_compute_pairwise_rows.return_value = [
             {
@@ -339,7 +339,7 @@ class TestGroupAnalysisService(unittest.TestCase):
         self.assertEqual(rows[0]['difference'], 'NO')
         self.assertEqual(rows[0]['comment'], 'DESCRIPTIVE ONLY')
 
-    @patch('modules.group_analysis_service.analyze_group_metric')
+    @patch('metroliza.analytics.group_analysis_service.analyze_group_metric')
     def test_build_pairwise_rows_uses_adapter_backed_pairwise_source(self, mock_analyze_group_metric):
         grouped_values = {
             'A': [10.0, 10.1, 10.2, 10.3, 10.4],
@@ -727,11 +727,11 @@ class TestGroupAnalysisService(unittest.TestCase):
             'warnings': [],
         }
 
-        with patch('modules.group_analysis_service.analyze_group_metric', return_value=package_analysis), patch(
-            'modules.group_analysis_service.compute_distribution_difference',
+        with patch('metroliza.analytics.group_analysis_service.analyze_group_metric', return_value=package_analysis), patch(
+            'metroliza.analytics.group_analysis_service.compute_distribution_difference',
             return_value={'profile_rows': [], 'pairwise_rows': [], 'omnibus_row': None},
         ), patch(
-            'modules.group_analysis_service.compute_capability_payload',
+            'metroliza.analytics.group_analysis_service.compute_capability_payload',
             side_effect=AssertionError('legacy capability helper should not run for active payload assembly'),
         ):
             payload = build_group_analysis_payload(grouped_df, requested_scope='auto', analysis_level='light')
@@ -813,8 +813,8 @@ class TestGroupAnalysisService(unittest.TestCase):
             'warnings': [],
         }
 
-        with patch('modules.group_analysis_service.analyze_group_metric', return_value=package_analysis) as mock_analyze, patch(
-            'modules.group_analysis_service.compute_distribution_difference',
+        with patch('metroliza.analytics.group_analysis_service.analyze_group_metric', return_value=package_analysis) as mock_analyze, patch(
+            'metroliza.analytics.group_analysis_service.compute_distribution_difference',
             return_value={'profile_rows': [], 'pairwise_rows': [], 'omnibus_row': None},
         ):
             payload = build_group_analysis_payload(
@@ -1222,8 +1222,8 @@ class TestGroupAnalysisService(unittest.TestCase):
         self.assertEqual(insights[1], 'Primary signal: A vs B is DIFFERENCE (adj p=0.0009).')
         self.assertEqual(insights[2], 'Shape signal: Clear shape mismatch across groups.')
 
-    @patch('modules.group_analysis_service.compute_distribution_difference')
-    @patch('modules.group_analysis_service.analyze_group_metric')
+    @patch('metroliza.analytics.group_analysis_service.compute_distribution_difference')
+    @patch('metroliza.analytics.group_analysis_service.analyze_group_metric')
     def test_shape_only_metrics_surface_caution_status_takeaway_and_action(self, mock_analyze_group_metric, mock_distribution_difference):
         grouped_df = pd.DataFrame(
             {
@@ -1236,7 +1236,7 @@ class TestGroupAnalysisService(unittest.TestCase):
                 'USL': [11.0] * 8,
             }
         )
-        from modules.hexafe_groupstats_adapter import analyze_group_metric as real_analyze_group_metric
+        from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric as real_analyze_group_metric
 
         mock_analyze_group_metric.return_value = {
             **real_analyze_group_metric(
@@ -1280,8 +1280,8 @@ class TestGroupAnalysisService(unittest.TestCase):
         )
         self.assertEqual(metric['insights'][2], 'Shape signal: Clear shape mismatch across groups.')
 
-    @patch('modules.group_analysis_service.compute_distribution_difference')
-    @patch('modules.group_analysis_service.analyze_group_metric')
+    @patch('metroliza.analytics.group_analysis_service.compute_distribution_difference')
+    @patch('metroliza.analytics.group_analysis_service.analyze_group_metric')
     def test_build_payload_prefers_engine_structured_insight_fields(self, mock_analyze_group_metric, mock_distribution_difference):
         grouped_df = pd.DataFrame(
             {
@@ -1294,7 +1294,7 @@ class TestGroupAnalysisService(unittest.TestCase):
                 'USL': [11.0] * 8,
             }
         )
-        from modules.hexafe_groupstats_adapter import analyze_group_metric as real_analyze_group_metric
+        from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric as real_analyze_group_metric
 
         engine_insight = {
             'headline': 'capability limited by centering',
@@ -1353,7 +1353,7 @@ class TestGroupAnalysisService(unittest.TestCase):
             'notes': ['Use fit quality as guidance only.'],
         }
 
-        with patch('modules.distribution_shape_analysis.fit_measurement_distribution', return_value=fit_result) as mock_fit:
+        with patch('metroliza.analytics.distribution_shape_analysis.fit_measurement_distribution', return_value=fit_result) as mock_fit:
             first = build_group_analysis_payload(grouped_df, requested_scope='auto', analysis_level='light')
             second = build_group_analysis_payload(grouped_df, requested_scope='auto', analysis_level='light')
 
@@ -1404,7 +1404,7 @@ class TestGroupAnalysisService(unittest.TestCase):
         progress_messages = []
 
         with patch(
-            'modules.group_analysis_service.compute_distribution_difference',
+            'metroliza.analytics.group_analysis_service.compute_distribution_difference',
             return_value={'profile_rows': [], 'pairwise_rows': [], 'omnibus_row': None},
         ):
             payload = build_group_analysis_payload(
@@ -1439,7 +1439,7 @@ class TestGroupAnalysisService(unittest.TestCase):
             return {'profile_rows': [], 'pairwise_rows': [], 'omnibus_row': None}
 
         with patch(
-            'modules.group_analysis_service.compute_distribution_difference',
+            'metroliza.analytics.group_analysis_service.compute_distribution_difference',
             side_effect=empty_distribution,
         ):
             expected = build_group_analysis_payload(
@@ -1476,7 +1476,7 @@ class TestGroupAnalysisService(unittest.TestCase):
 
         progress_messages = []
         with patch.object(pd.DataFrame, 'groupby', guarded_groupby), patch(
-            'modules.group_analysis_service.compute_distribution_difference',
+            'metroliza.analytics.group_analysis_service.compute_distribution_difference',
             side_effect=empty_distribution,
         ):
             actual = build_group_analysis_payload(
@@ -1508,8 +1508,8 @@ class TestGroupAnalysisService(unittest.TestCase):
         def cancel_after_first_metric():
             return any('Completed metric 1/2: M1' in message for message in progress_messages)
 
-        with patch('modules.group_analysis_service.analyze_group_metric') as mock_analyze, patch(
-            'modules.group_analysis_service.compute_distribution_difference',
+        with patch('metroliza.analytics.group_analysis_service.analyze_group_metric') as mock_analyze, patch(
+            'metroliza.analytics.group_analysis_service.compute_distribution_difference',
             return_value={'profile_rows': [], 'pairwise_rows': [], 'omnibus_row': None},
         ):
             mock_analyze.side_effect = lambda *args, **kwargs: {
