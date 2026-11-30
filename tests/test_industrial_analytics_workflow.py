@@ -1008,6 +1008,69 @@ def test_run_tabular_file_analytics_uses_manual_population_grouping(tmp_path) ->
     assert "tabular_grouping_applied" in {diagnostic.code for diagnostic in result.diagnostics}
 
 
+def test_csv_grouping_outputs_describe_the_filtered_cohort_membership(tmp_path) -> None:
+    from metroliza.tabular.contracts import _GroupingSnapshotOwner
+
+    input_file = tmp_path / "table.csv"
+    dashboard = tmp_path / "report.html"
+    workbook = tmp_path / "report.xlsx"
+    pd.DataFrame({
+        "Reference ID": ["R1", "R2", "R1", "R1", "R2", "R1"],
+        "Selection": ["Keep", "Keep", "Exclude", "Keep", "Exclude", "Keep"],
+        "Length mm": [10, 20, 30, 40, 50, 60],
+    }).to_csv(input_file, index=False)
+    choices = pd.DataFrame({
+        "REPORT_ID": [1, 2, 3, 4],
+        "GROUP": ["Selected", "Outside cohort", "Outside filter", "Rest"],
+    })
+    choices.attrs["default_group_label"] = "Rest"
+    owner = _GroupingSnapshotOwner()
+    assignments, snapshot = owner.capture(choices)
+    assert snapshot is not None and len(assignments) == 4
+
+    result = run_tabular_file_analytics(
+        input_file=str(input_file),
+        output_dashboard_file=str(dashboard),
+        output_workbook_file=str(workbook),
+        metric_selection=(ProductionMetricSelection("length_mm", display_label="Length mm"),),
+        grouping_df=assignments,
+        _grouping_snapshot=snapshot,
+        tabular_column_filters=(TabularColumnFilter("selection", selected_values=("Keep",)),),
+        cohort_state=ReferenceCohortState.from_text("R1", mode="filter_selected"),
+        chart_selection=ProductionChartSelection(
+            time_series=False, histogram=False, violin=False, box=False, groupstats=False,
+        ),
+        separate_parameter_sheets=False,
+    )
+
+    assert result.row_count == 3
+    table = pd.read_excel(workbook, sheet_name="Table Data")
+    assert table["source_row_number"].tolist() == [1, 4, 6]
+    assert table["GROUP"].tolist() == ["Selected", "Rest", "Rest"]
+    assert table["length_mm"].tolist() == [10, 40, 60]
+    diagnostic = next(item for item in result.diagnostics if item.code == "tabular_grouping_applied")
+    assert diagnostic.context == {
+        "group_count": 2,
+        "custom_group_count": 1,
+        "default_group": "Rest",
+        "default_group_present": True,
+        "selected_row_count": 3,
+        "custom_group_row_count": 1,
+        "default_group_row_count": 2,
+    }
+    summary = "Selected rows include 1 in custom groups and 2 in Rest (3 total)."
+    diagnostics_sheet = pd.read_excel(workbook, sheet_name="Diagnostics")
+    diagnostic_row = diagnostics_sheet.loc[diagnostics_sheet["code"] == diagnostic.code].iloc[0]
+    assert diagnostic_row["message"] == diagnostic.message
+    assert diagnostic_row["context"] == str(diagnostic.context)
+    assert summary in diagnostic.message
+    html = dashboard.read_text(encoding="utf-8")
+    run_notes = html.split('id="run-notes"', 1)[1].split("</details>", 1)[0]
+    assert summary in run_notes
+    assert "Outside cohort" not in html and "Outside filter" not in html
+    assert owner.snapshot is snapshot and snapshot.assignments is assignments
+
+
 def test_run_tabular_file_analytics_applies_visual_row_filter_before_outputs(tmp_path) -> None:
     input_file = tmp_path / "filtered_table.csv"
     dashboard_file = tmp_path / "filtered_table_analytics.html"

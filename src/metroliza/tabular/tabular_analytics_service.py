@@ -4649,34 +4649,58 @@ def apply_tabular_grouping(
 
     row_numbers = pd.to_numeric(frame["source_row_number"], errors="coerce")
     frame[group_column] = row_numbers.map(assignment).fillna(default_group).astype(str)
-    group_labels = sorted(label for label in frame[group_column].dropna().astype(str).unique() if label)
-    custom_labels = [label for label in group_labels if label != default_group]
-    has_default_group = default_group in group_labels
-    if custom_labels and has_default_group:
-        grouping_description = f"{len(custom_labels)} custom group(s) plus {default_group}."
-    elif custom_labels:
-        grouping_description = f"{len(custom_labels)} custom group(s)."
+    return summarize_tabular_grouping(frame, group_column=group_column, default_group=default_group)
+
+
+def summarize_tabular_grouping(
+    dataframe: pd.DataFrame,
+    *,
+    group_column: str = TABULAR_GROUP_COLUMN,
+    default_group: str = TABULAR_DEFAULT_GROUP,
+) -> TabularGroupingResult:
+    """Describe the effective groups in an already assigned analysis frame."""
+    counts = dataframe[group_column].value_counts(sort=False)
+    group_count = len(counts)
+    selected_row_count = len(dataframe.index)
+    default_group_row_count = int(counts.get(default_group, 0))
+    custom_group_row_count = selected_row_count - default_group_row_count
+    has_default_group = default_group_row_count > 0
+    custom_group_count = group_count - int(has_default_group)
+    if custom_group_count and has_default_group:
+        description = f"{custom_group_count} custom group(s) plus {default_group}."
+    elif custom_group_count:
+        description = f"{custom_group_count} custom group(s)."
+    elif has_default_group:
+        description = f"{default_group} only."
     else:
-        grouping_description = f"{default_group} only."
-    diagnostics.append(
-        ProductionAnalyticsDiagnostic(
-            severity="info",
-            code="tabular_grouping_applied",
-            message=f"Manual grouping applied: {grouping_description}",
-            context={
-                "group_count": len(group_labels),
-                "custom_group_count": len(custom_labels),
-                "default_group": default_group,
-                "default_group_present": has_default_group,
-            },
+        description = "no selected rows."
+
+    message = f"Manual grouping applied: {description}"
+    if selected_row_count:
+        message += (
+            f" Selected rows include {custom_group_row_count:,} in custom groups and "
+            f"{default_group_row_count:,} in {default_group} ({selected_row_count:,} total)."
         )
+    diagnostic = ProductionAnalyticsDiagnostic(
+        severity="info",
+        code="tabular_grouping_applied",
+        message=message,
+        context={
+            "group_count": group_count,
+            "custom_group_count": custom_group_count,
+            "default_group": default_group,
+            "default_group_present": has_default_group,
+            "selected_row_count": selected_row_count,
+            "custom_group_row_count": custom_group_row_count,
+            "default_group_row_count": default_group_row_count,
+        },
     )
     return TabularGroupingResult(
-        dataframe=frame,
-        diagnostics=tuple(diagnostics),
+        dataframe=dataframe,
+        diagnostics=(diagnostic,),
         applied=True,
-        group_count=len(group_labels),
-        custom_group_count=len(custom_labels),
+        group_count=group_count,
+        custom_group_count=custom_group_count,
     )
 
 
@@ -5116,6 +5140,7 @@ __all__ = [
     "materialize_tabular_dataframe",
     "materialize_tabular_rows",
     "selectable_tabular_source_columns",
+    "summarize_tabular_grouping",
     "tabular_file_group_labels",
     "tabular_load_result_row_count",
 ]

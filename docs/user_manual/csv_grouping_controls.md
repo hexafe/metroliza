@@ -23,6 +23,11 @@ Changing the selector search does not change the identity of existing members.
 confirmation. **Reset changes** restores the state from opening the dialog after
 confirmation; it does not delete source measurements.
 
+The saved dashboard's **Run notes** and the workbook's **Diagnostics** sheet show
+how many selected rows belong to custom groups and how many belong to the default
+group. The counts reflect the rows used for analysis after filtering and before
+any sampling for interactive charts.
+
 With focus directly in **Available columns**, **E** adds the current column.
 With focus directly in **Selected columns**, **R** removes the current column.
 With focus directly in the member list, **R** removes selected members. These
