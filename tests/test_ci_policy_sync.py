@@ -963,6 +963,7 @@ def test_windows_core_collects_independent_ui_evidence_after_failure_but_stays_b
     assert 'if' not in install
     independent = {
         'Run native Windows recipe flow contracts',
+        'Run the synthetic Reports reference journey on Windows',
         'Run native Windows report workspace tests',
         'Run native Windows specialist geometry tests',
         'Run native Windows grouping-preview lifecycle tests',
@@ -982,6 +983,13 @@ def test_windows_core_collects_independent_ui_evidence_after_failure_but_stays_b
     assert job['if'] == "${{ !cancelled() && needs.classify-changes.outputs.docs_only != 'true' }}"
     recipes = next(step for step in steps if step['name'] == 'Run native Windows recipe flow contracts')
     assert 'tests/test_recipe_analytics_publication.py' in recipes['run']
+    reference = next(step for step in steps if step['name'] == 'Run the synthetic Reports reference journey on Windows')
+    assert reference['env']['QT_QPA_PLATFORM'] == 'windows'
+    assert reference['env']['METROLIZA_EXPECT_QT_PLATFORM'] == 'windows'
+    assert reference['run'].split() == [
+        'python', '-m', 'pytest', '-v',
+        'tests/test_1089_acceptance_analytics.py::test_reports_import_filter_grouping_and_published_output_scope',
+    ]
 
 
 def test_ci_workflow_keeps_native_windows_specialist_geometry_contract() -> None:

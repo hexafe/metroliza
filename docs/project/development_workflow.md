@@ -346,6 +346,31 @@ Expected evidence:
 - full Ruff and compileall;
 - release metadata/docs checks when applicable.
 
+#### Synthetic Reports reference journey
+
+Run this test after changing report parsing, reviewed metadata, filtering, grouping,
+or publication:
+
+```bash
+QT_QPA_PLATFORM=offscreen PYTHONPATH=src:. python -m pytest -q \
+  tests/test_1089_acceptance_analytics.py::test_reports_import_filter_grouping_and_published_output_scope
+```
+
+The test authors three text CMM PDFs in a temporary directory, parses and persists
+them, then applies an axis filter and a grouping through the Reports UI. It checks
+that one stored Y-axis row is excluded and that the three selected X-axis values
+(10.01, 10.07, and 9.94) agree across the workbook chart ranges and offline
+dashboard. It also checks the missing-reference warning, report scope and provenance,
+and the published workbook, dashboard and assets. Pytest compares floating-point
+values using `pytest.approx` defaults and checks scope and labels exactly.
+The test reads the workbook and offline dashboard and checks that the PNG assets exist.
+
+This journey runs in Linux Unit tests and Windows core smoke. The Windows run
+asserts that Qt loaded the Windows platform plugin. The journey covers native-text
+parsing and missing reference metadata. The remaining reference cases for invalid
+measurement values, OCR, and the statistical interpretation profile are tracked in
+[#912](https://github.com/hexafe/metroliza/issues/912).
+
 ### Tier 3 — Full repository CI
 
 Required for broad/cross-cutting changes, dependency changes, shared contracts, schema changes,

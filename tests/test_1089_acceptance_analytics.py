@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import closing
 from html.parser import HTMLParser
 import json
+import os
 import sqlite3
 from statistics import fmean
 import zipfile
@@ -173,6 +174,9 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
     from tests.test_report_planner_integration import wait_until
 
     app = qapplication_session
+    expected_platform = os.environ.get("METROLIZA_EXPECT_QT_PLATFORM", "").strip()
+    if expected_platform:
+        assert app.platformName().casefold() == expected_platform.casefold()
     source = tmp_path / "source"
     source.mkdir()
     for number, reading, deviation in ((1, "10.01", "0.01"), (2, "10.07", "0.07"), (3, "9.94", "-0.06")):
