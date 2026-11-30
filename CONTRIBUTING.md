@@ -92,7 +92,15 @@ Request/option contracts live with their owning packages:
 - CamelCase module filenames are no longer supported; use snake_case paths exclusively.
 - The root `modules/` tree is compatibility shim space only; do not add new implementation code there.
 - The completed migration closeout is archived at [`docs/archive/2026/module_naming_migration.md`](docs/archive/2026/module_naming_migration.md).
-- Behavior tests should migrate toward canonical imports; keep only explicit compatibility tests on `modules.*` as tracked by Issue #905.
+- Use canonical `metroliza.*` imports and patch targets in behavior tests. Keep legacy paths in
+  explicit compatibility tests for module identity, dynamic imports, public entry points, or
+  packaging hidden imports.
+- Issue #905 migrates one package at a time. The architecture test counts legacy imports and
+  dotted string references by the shim's canonical package. Lower the affected budgets as each
+  package migrates.
+- Before proposing shim removal, inventory the legacy paths and their consumers, including public
+  entry points, dynamic loader paths, and packaging manifests. Agree on a deprecation and migration
+  plan, then verify the replacement paths in source and frozen builds.
 
 ## Coding guidance
 

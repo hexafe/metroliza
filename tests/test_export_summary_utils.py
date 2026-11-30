@@ -4,11 +4,11 @@ import warnings
 import matplotlib.pyplot as plt
 import numpy as np
 
-from modules.distribution_fit_service import fit_measurement_distribution
+from metroliza.analytics.distribution_fit_service import fit_measurement_distribution
 
 
-from modules.export_query_service import RowTable
-from modules.export_summary_utils import (
+from metroliza.exporting.export_query_service import RowTable
+from metroliza.exporting.export_summary_utils import (
     apply_shared_x_axis_label_strategy,
     build_trend_plot_payload,
     build_histogram_density_curve_payload,

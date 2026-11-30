@@ -6,6 +6,8 @@ import os
 import re
 import subprocess
 import sys
+from collections import defaultdict
+from collections.abc import Iterator
 from pathlib import Path
 
 
@@ -17,9 +19,24 @@ IMPLEMENTATION_IMPORT_ROOTS = (
     REPO_ROOT / "scripts",
     REPO_ROOT / "packaging",
 )
-TEST_LEGACY_REFERENCE_BUDGET = 991
+# #905 baseline: 927 references. The analytics slice removes 44, including its test dependencies.
+TEST_LEGACY_REFERENCE_BUDGET_BY_AREA = {
+    "analytics": 0,
+    "app": 5,
+    "charts": 130,
+    "exporting": 129,
+    "industrial": 77,
+    "native_bridges": 6,
+    "parsing": 84,
+    "reports": 98,
+    "resources": 2,
+    "shared": 123,
+    "tabular": 14,
+    "ui": 215,
+}
 CYCLIC_CANONICAL_PACKAGE_BUDGET = 4
 TEST_LEGACY_REFERENCE_EXCLUDED_FILES = {
+    "tests/test_bom_manager_compatibility.py",
     "tests/test_directory_reorganization_architecture.py",
     "tests/test_packaging_spec_hiddenimports.py",
 }
@@ -45,6 +62,7 @@ LEGACY_IMPORT_RE = re.compile(
     flags=re.MULTILINE,
 )
 LEGACY_DOTTED_REFERENCE_RE = re.compile(r"\bmodules\.[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
+TEST_LEGACY_DOTTED_REFERENCE_RE = re.compile(r"(?<![.-])" + LEGACY_DOTTED_REFERENCE_RE.pattern)
 SHIM_TARGET_RE = re.compile(r"_alias_module\([^,]+,\s*[\"'](?P<target>metroliza(?:\.[^\"']+)*)[\"']\)")
 RUST_LEGACY_IMPORT_RE = re.compile(r"PyModule::import(?:_bound)?\([^,\n]+,\s*[\"']modules\.")
 METROLIZA_IMPORT_RE = re.compile(
@@ -203,23 +221,79 @@ def test_implementation_code_uses_canonical_metroliza_imports() -> None:
     assert not violations, "Implementation code must not import legacy modules.* paths: " + ", ".join(violations)
 
 
-def test_behavior_test_legacy_module_references_stay_within_burn_down_budget() -> None:
-    references: list[str] = []
+def _test_legacy_references(path: Path) -> Iterator[tuple[int, str]]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            if node.module == "modules":
+                for alias in node.names:
+                    yield alias.lineno, f"modules.{alias.name}"
+            elif node.module.startswith("modules."):
+                yield node.lineno, node.module
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "modules" or alias.name.startswith("modules."):
+                    yield alias.lineno, alias.name
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            # Include patch targets, dynamic import names and dotted paths in embedded scripts.
+            for match in TEST_LEGACY_DOTTED_REFERENCE_RE.finditer(node.value):
+                yield node.lineno, match.group(0)
 
+
+def _legacy_test_references_by_area() -> dict[str, list[str]]:
+    shim_areas = {}
+    for path in _legacy_shim_files():
+        match = SHIM_TARGET_RE.search(path.read_text(encoding="utf-8"))
+        if match is not None:
+            legacy_module = path.relative_to(LEGACY_MODULES).parts[0].removesuffix(".py")
+            shim_areas[legacy_module] = match.group("target").split(".")[1]
+
+    references: defaultdict[str, list[str]] = defaultdict(list)
     for path in sorted((REPO_ROOT / "tests").rglob("*.py")):
         relative = path.relative_to(REPO_ROOT).as_posix()
         if relative in TEST_LEGACY_REFERENCE_EXCLUDED_FILES:
             continue
-        for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-            for match in LEGACY_DOTTED_REFERENCE_RE.finditer(line):
-                references.append(f"{relative}:{line_number}: {match.group(0)}")
+        for line_number, name in _test_legacy_references(path):
+            legacy_module = name.split(".", 2)[1] if "." in name else ""
+            area = shim_areas.get(legacy_module, "unmapped")
+            references[area].append(f"{relative}:{line_number}: {name}")
+    return dict(references)
 
-    excess = len(references) - TEST_LEGACY_REFERENCE_BUDGET
-    assert excess <= 0, (
-        f"Legacy modules.* references in behavior tests increased by {excess}; "
-        f"migrate tests to canonical imports or update the reviewed budget. "
-        f"Sample references: {references[:20]}"
+
+def test_behavior_test_legacy_module_references_stay_within_burn_down_budget() -> None:
+    references = _legacy_test_references_by_area()
+    excess = [
+        f"{area}: {len(sites)} references exceed budget {budget}. Sample: {sites[:5]}"
+        for area, sites in sorted(references.items())
+        if len(sites) > (budget := TEST_LEGACY_REFERENCE_BUDGET_BY_AREA.get(area, 0))
+    ]
+    assert not excess, (
+        "Use canonical metroliza.* paths in behavior tests. Legacy reference budget exceeded:\n"
+        + "\n".join(excess)
     )
+
+
+def test_legacy_test_reference_scan_counts_imports_and_patch_targets(tmp_path: Path) -> None:
+    source = tmp_path / "test_synthetic_imports.py"
+    source.write_text(
+        "import os, modules.comparison_stats as stats\n"
+        "from modules import (\n"
+        "    distribution_fit_service as fit_service,\n"
+        ")\n"
+        "from modules.group_stats_tests import preprocess_group\n"
+        "patch('modules.distribution_shape_analysis.fit_measurement_distribution')\n"
+        "importlib.import_module('modules.group_analysis_service')\n"
+        "sys.modules.pop('metroliza.analytics.group_analysis_service')\n",
+        encoding="utf-8",
+    )
+
+    assert sorted(_test_legacy_references(source)) == [
+        (1, "modules.comparison_stats"),
+        (3, "modules.distribution_fit_service"),
+        (5, "modules.group_stats_tests"),
+        (6, "modules.distribution_shape_analysis.fit_measurement_distribution"),
+        (7, "modules.group_analysis_service"),
+    ]
 
 
 def _canonical_package_graph() -> dict[str, set[str]]:

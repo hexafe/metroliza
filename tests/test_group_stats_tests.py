@@ -3,8 +3,8 @@ from unittest import mock
 
 import numpy as np
 
-import modules.group_stats_native as native_helper
-from modules.group_stats_tests import preprocess_group, select_group_stat_test
+import metroliza.native_bridges.group_stats_native as native_helper
+from metroliza.analytics.group_stats_tests import preprocess_group, select_group_stat_test
 
 
 
@@ -77,7 +77,7 @@ class TestGroupStatsTests(unittest.TestCase):
         self.assertFalse(result.is_constant)
 
     def test_preprocess_group_uses_python_fallback_when_helper_raises(self):
-        with mock.patch('modules.group_stats_tests.coerce_sequence_to_float64', side_effect=RuntimeError('boom')):
+        with mock.patch('metroliza.analytics.group_stats_tests.coerce_sequence_to_float64', side_effect=RuntimeError('boom')):
             result = preprocess_group('A', [1, '2.5', 'bad', None, float('nan')])
 
         self.assertEqual(result.label, 'A')

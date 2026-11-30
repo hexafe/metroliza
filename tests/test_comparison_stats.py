@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import mannwhitneyu
 
-from modules import comparison_stats_native
-from modules.comparison_stats import (
+from metroliza.native_bridges import comparison_stats_native
+from metroliza.analytics.comparison_stats import (
     ComparisonStatsConfig,
     _adjust_pvalues,
     _bootstrap_effect_percentile_ci,

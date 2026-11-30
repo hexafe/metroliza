@@ -1,6 +1,6 @@
 import pytest
 
-from modules.hexafe_groupstats_adapter import analyze_group_metric
+from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric
 
 
 def test_groupstats_adapter_exposes_rc3_summary_and_row_adapters() -> None:
