@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.error import URLError
 
 import pytest
 
@@ -659,6 +662,174 @@ def test_fetch_rapidocr_model_rejects_existing_hash_mismatch(tmp_path: Path) -> 
             output_dir=output_dir,
             force=False,
         )
+
+
+@pytest.mark.parametrize(
+    ("failure_stage", "failure"),
+    [
+        ("url", URLError("synthetic URL failure")),
+        ("read", TimeoutError("synthetic read timeout")),
+        ("write", OSError("synthetic write failure")),
+        ("interrupt", KeyboardInterrupt("synthetic interruption")),
+        ("digest", SystemExit("SHA256 mismatch")),
+        ("replace", PermissionError("synthetic replace failure")),
+        ("cleanup", TimeoutError("synthetic read timeout")),
+    ],
+    ids=["url", "read-timeout", "write", "interrupt", "hash-mismatch", "replace", "cleanup"],
+)
+def test_fetch_rapidocr_model_failed_download_preserves_existing_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure_stage: str,
+    failure: BaseException,
+) -> None:
+    model_path = tmp_path / "model.onnx"
+    prior_bytes = b"previously verified model"
+    model_path.write_bytes(prior_bytes)
+    unrelated_stage = tmp_path / "model.onnx.tmp"
+    unrelated_stage.write_bytes(b"unrelated file")
+    downloaded = b"verified model update"
+    expected = b"other bytes" if failure_stage == "digest" else downloaded
+
+    class Response(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            if self.tell() and failure_stage in {"read", "interrupt", "cleanup"}:
+                raise failure
+            return super().read(4)
+
+    def urlopen(url: str, *, timeout: int):
+        assert url == "https://example.invalid/model.onnx"
+        assert timeout == 120
+        if failure_stage == "url":
+            raise failure
+        return Response(downloaded)
+
+    monkeypatch.setattr(fetch_rapidocr_models, "urlopen", urlopen)
+
+    if failure_stage == "write":
+        real_open = Path.open
+
+        def open_with_failed_write(path, mode="r", *args, **kwargs):
+            handle = real_open(path, mode, *args, **kwargs)
+            if path.suffix == ".tmp" and mode in {"wb", "xb"}:
+                write = handle.write
+
+                def failed_write(data):
+                    write(data)
+                    raise failure
+
+                handle.write = failed_write
+            return handle
+
+        monkeypatch.setattr(Path, "open", open_with_failed_write)
+
+    if failure_stage == "replace":
+        def failed_replace(path, target):
+            assert target == model_path
+            assert path.read_bytes() == downloaded
+            raise failure
+
+        monkeypatch.setattr(Path, "replace", failed_replace)
+
+    failed_cleanup = []
+    real_unlink = Path.unlink
+    if failure_stage == "cleanup":
+        def failed_unlink(path, *, missing_ok=False):
+            failed_cleanup.append(path)
+            raise PermissionError("synthetic cleanup failure")
+
+        monkeypatch.setattr(Path, "unlink", failed_unlink)
+
+    with pytest.raises(type(failure), match=str(failure)) as caught:
+        fetch_rapidocr_models.fetch_model(
+            model_path.name,
+            url="https://example.invalid/model.onnx",
+            expected_sha256=hashlib.sha256(expected).hexdigest(),
+            output_dir=tmp_path,
+            force=True,
+        )
+
+    if failure_stage != "digest":
+        assert caught.value is failure
+    if failure_stage == "cleanup":
+        (staged_path,) = failed_cleanup
+        assert staged_path.parent == tmp_path
+        assert staged_path.read_bytes() == downloaded[:4]
+        real_unlink(staged_path)
+    assert set(tmp_path.iterdir()) == {model_path, unrelated_stage}
+    assert model_path.read_bytes() == prior_bytes
+    assert unrelated_stage.read_bytes() == b"unrelated file"
+
+
+def test_fetch_rapidocr_model_verifies_before_publishing_with_closed_handles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model_path = tmp_path / "model.onnx"
+    model_path.write_bytes(b"previously verified model")
+    downloaded = b"verified model update"
+    response = io.BytesIO(downloaded)
+    real_open = Path.open
+    real_replace = Path.replace
+    staged_handles = []
+
+    def track_stage_open(path, mode="r", *args, **kwargs):
+        handle = real_open(path, mode, *args, **kwargs)
+        if path.suffix == ".tmp":
+            staged_handles.append(handle)
+        return handle
+
+    def check_before_publish(path, target):
+        assert target == model_path
+        assert path.parent == model_path.parent
+        assert model_path.read_bytes() == b"previously verified model"
+        assert response.closed
+        assert staged_handles and all(handle.closed for handle in staged_handles)
+        assert path.read_bytes() == downloaded
+        return real_replace(path, target)
+
+    monkeypatch.setattr(fetch_rapidocr_models, "urlopen", lambda *args, **kwargs: response)
+    monkeypatch.setattr(Path, "open", track_stage_open)
+    monkeypatch.setattr(Path, "replace", check_before_publish)
+
+    result = fetch_rapidocr_models.fetch_model(
+        model_path.name,
+        url="https://example.invalid/model.onnx",
+        expected_sha256=hashlib.sha256(downloaded).hexdigest(),
+        output_dir=tmp_path,
+        force=True,
+    )
+
+    assert result == model_path
+    assert list(tmp_path.iterdir()) == [model_path]
+    assert model_path.read_bytes() == downloaded
+    assert capsys.readouterr().out.splitlines() == [f"fetch {model_path.name}", f"ok fetched {model_path}"]
+
+
+def test_fetch_rapidocr_model_leaves_an_unowned_staging_file_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_path = tmp_path / "model.onnx"
+    stage_id = "1" * 32
+    other_stage = tmp_path / f".{model_path.name}.{stage_id}.tmp"
+    other_stage.write_bytes(b"another attempt")
+
+    def unexpected_url(*args, **kwargs):
+        pytest.fail("an attempt without a staging file must not start a download")
+
+    monkeypatch.setattr(fetch_rapidocr_models, "uuid4", lambda: SimpleNamespace(hex=stage_id), raising=False)
+    monkeypatch.setattr(fetch_rapidocr_models, "urlopen", unexpected_url)
+
+    with pytest.raises(FileExistsError):
+        fetch_rapidocr_models.fetch_model(
+            model_path.name,
+            url="https://example.invalid/model.onnx",
+            expected_sha256="0" * 64,
+            output_dir=tmp_path,
+            force=False,
+        )
+
+    assert list(tmp_path.iterdir()) == [other_stage]
+    assert other_stage.read_bytes() == b"another attempt"
 
 
 def test_google_conversion_smoke_local_preconditions(
