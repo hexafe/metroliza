@@ -5,6 +5,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -1200,6 +1201,63 @@ def _keep_workspace_draft(editor):
     _click_rule_button(editor, "Keep draft")
 
 
+def test_workspace_menu_opens_copied_folder_without_relink(window, app, tmp_path, monkeypatch):
+    from metroliza.reports.report_grouping_rules import ReportGroupRule, ReportGroupingPreset
+    from metroliza.ui import workspace_files
+
+    original = tmp_path / "original"
+    source = original / "inputs"
+    source.mkdir(parents=True)
+    (source / "sample.pdf").write_bytes(b"synthetic report")
+    database = _create_workspace_reports(original, "reports.sqlite", ("001", "1"))
+    assert window.set_directory(str(source))
+    assert window.set_db_file(str(database))
+    draft = ReportGroupingPreset("Portable", (
+        ReportGroupRule("3" * 32, "Leading zero", "#aAbBcC", 'Reference = "001"'),
+    ))
+    window.keep_report_grouping_draft(str(database), draft)
+    window._show_workspace_page("reports")
+    saved = original / "reports.metroliza-workspace"
+    _save_workspace_menu(window, app, monkeypatch, saved)
+    wire = json.loads(saved.read_bytes())
+    assert wire["version"] == 3
+    assert wire["state"]["source"]["relative_path"] == "inputs"
+    assert wire["state"]["database"]["relative_path"] == "reports.sqlite"
+
+    copied = shutil.copytree(original, tmp_path / "copy")
+    copied_file = copied / saved.name
+    assert copied_file.read_bytes() == saved.read_bytes()
+    window._show_workspace_page("home")
+    snapshots = []
+    window.workspace_context.snapshot_changed.connect(lambda snapshot, previous: snapshots.append(snapshot))
+    open_prompts = []
+    folder_prompts = []
+    warnings = []
+
+    def choose_workspace(_parent, title, *_args):
+        open_prompts.append(title)
+        return (str(copied_file), "") if len(open_prompts) == 1 else ("", "")
+
+    def unexpected_folder(_parent, title, *_args):
+        folder_prompts.append(title)
+        return ""
+
+    monkeypatch.setattr(workspace_files.QFileDialog, "getOpenFileName", choose_workspace)
+    monkeypatch.setattr(workspace_files.QFileDialog, "getExistingDirectory", unexpected_folder)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    window.open_workspace_action.trigger()
+    wait_until(app, lambda: window._workspace_files().task is None)
+
+    assert open_prompts == ["Open workspace"]
+    assert not folder_prompts
+    assert not warnings
+    assert len(snapshots) == 1
+    assert snapshots[0].source_directory == str((copied / source.name).resolve())
+    assert snapshots[0].database_file == str((copied / database.name).resolve())
+    assert window.report_grouping_draft == draft
+    assert window.navigation_combo.currentData() == "reports"
+
+
 def test_workspace_menu_round_trips_rule_draft_without_reusing_applied_assignments(window, app, tmp_path, monkeypatch):
     from metroliza.app.workspace_file import read_workspace
     from metroliza.reports.report_query_service import build_measurement_filter_query
@@ -1208,7 +1266,8 @@ def test_workspace_menu_round_trips_rule_draft_without_reusing_applied_assignmen
     database = _create_workspace_reports(tmp_path, "grouping.sqlite", ("001", "1"))
     assert window.set_db_file(str(database))
     window._show_workspace_page("reports")
-    legacy = tmp_path / "legacy.metroliza-workspace"
+    legacy = tmp_path / "documents" / "legacy.metroliza-workspace"
+    legacy.parent.mkdir()
     _save_workspace_menu(window, app, monkeypatch, legacy)
     assert json.loads(legacy.read_bytes())["version"] == 1
 

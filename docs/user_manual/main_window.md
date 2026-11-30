@@ -75,6 +75,26 @@ their own primary pages. Their **Tools** menu shortcuts open the named workflow 
 raising an existing coordinated window when available; page actions open the same workflows. **Tools** also offers metadata enrichment
 for the current database. **Help** provides manuals, release notes and support actions.
 
+## Move or copy a saved Reports workspace
+
+Use **File → Save workspace…** to save the Reports source and database locations,
+the current page, and any Reports grouping rule draft. For a portable workspace,
+save the file beside your report folder or archive and SQLite database. You can
+also keep those items in subfolders. Copy the whole folder without rearranging
+its contents, then use **File → Open workspace…** on the copied workspace file.
+Metroliza checks the copied inputs and can open an unchanged copy without asking
+you to locate each file.
+
+Sources or databases outside that folder and paths with names that cannot be
+used on both Windows and Linux are saved as machine-specific absolute locations.
+If an input is missing, Metroliza asks for the original or an unchanged copy.
+Current versions also open older workspace files with absolute paths. A workspace
+that uses relative paths requires a version of Metroliza that supports them.
+
+The workspace file holds references and configuration. Your reports and database
+stay in their own files, and credentials stay in their own settings. Share the
+workspace file and its inputs only with people authorized to see them.
+
 ## Keyboard shortcuts
 
 Commands apply to the active window. Disabled commands do nothing. Main-window

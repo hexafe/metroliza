@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import re
 import tempfile
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,8 @@ if TYPE_CHECKING:
 
 WORKSPACE_FILTER = "Metroliza workspace (*.metroliza-workspace)"
 _MAX_WORKSPACE_BYTES = 64 * 1024
+_PORTABLE_PATH_VERSION = 3
+_NON_PORTABLE_PATH_CHARACTERS = re.compile(r'[\x00-\x1f<>:"\\|?*]')
 
 
 @dataclass(frozen=True)
@@ -85,11 +88,42 @@ def _fingerprint(path, directory):
     return digest.hexdigest()
 
 
-def _workspace_payload(state, report_grouping_draft):
+def _portable_path_parts(value: str, directory: bool) -> list[str]:
+    """Validate the slash-separated path on both Windows and POSIX."""
+    if not isinstance(value, str):
+        raise ValueError("The workspace relative path must be text.")
+    if value == "." and directory:
+        return []
+    parts = value.split("/")
+    if any(
+        not part or part.endswith((".", " "))
+        or _NON_PORTABLE_PATH_CHARACTERS.search(part)
+        or PureWindowsPath(part).is_reserved()
+        for part in parts
+    ):
+        raise ValueError("The workspace contains an unsafe relative path.")
+    return parts
+
+
+def _serialize_location(location: WorkspaceLocation | None, root: Path) -> dict | None:
+    if location is None:
+        return None
+    serialized = asdict(location)
+    try:
+        relative = Path(location.path).relative_to(root).as_posix()
+        _portable_path_parts(relative, location.directory)
+    except ValueError:
+        return serialized
+    serialized["relative_path"] = relative
+    del serialized["path"]
+    return serialized
+
+
+def _workspace_payload(state, report_grouping_draft, root):
     serialized = {
         "page": state.page,
-        "source": asdict(state.source) if state.source is not None else None,
-        "database": asdict(state.database) if state.database is not None else None,
+        "source": _serialize_location(state.source, root),
+        "database": _serialize_location(state.database, root),
     }
     version = 1
     if report_grouping_draft is not None:
@@ -99,6 +133,8 @@ def _workspace_payload(state, report_grouping_draft):
             raise ValueError("Select the Reports database before saving its grouping draft.")
         serialized["report_grouping_draft"] = json.loads(dump_grouping_preset(report_grouping_draft))
         version = 2
+    if any("relative_path" in (serialized[field] or {}) for field in ("source", "database")):
+        version = _PORTABLE_PATH_VERSION
     payload = json.dumps({"version": version, "state": serialized}, ensure_ascii=False).encode("utf-8")
     if len(payload) > _MAX_WORKSPACE_BYTES:
         raise ValueError("The workspace exceeds the 64 KiB file limit. Simplify the grouping draft and try again.")
@@ -132,22 +168,36 @@ def write_workspace(path, snapshot, page, consents=(), report_grouping_draft=Non
         raise DatabaseSourceChanged("The selected database was replaced or removed.")
     state = SavedWorkspace(page, source, database)
     target = Path(path)
-    payload = _workspace_payload(state, report_grouping_draft)
-    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+    destination = target.parent.resolve(strict=True) / target.name
+    payload = _workspace_payload(state, report_grouping_draft, destination.parent)
+    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
         staged = Path(stream.name)
     try:
         staged.write_bytes(payload)
         # The shared publisher calls the check inside its destination lock.
         guard = {"should_cancel": check_database} if database_binding is not None else {}
-        publish_output(staged, target, consents=consents, **guard)
+        publish_output(staged, destination, consents=consents, **guard)
     finally:
         staged.unlink(missing_ok=True)
     return target
 
 
-def _read_location(value):
+def _read_location(value, root: Path | None):
     if value is None:
         return None
+    if isinstance(value, dict) and "relative_path" in value:
+        if root is None or "path" in value:
+            raise ValueError("The workspace contains an ambiguous or unsupported relative location.")
+        value = value.copy()
+        parts = _portable_path_parts(value.pop("relative_path"), value.get("directory") is True)
+        try:
+            # Missing paths still need to pass to the normal relink flow.
+            path = root.joinpath(*parts).resolve()
+        except (OSError, RuntimeError) as exc:
+            raise ValueError("Could not resolve a workspace relative path.") from exc
+        if not path.is_relative_to(root):
+            raise ValueError("The workspace relative path leaves its folder.")
+        value["path"] = str(path)
     location = WorkspaceLocation(**value)
     if not Path(location.path).is_absolute() or type(location.directory) is not bool:
         raise ValueError("The saved workspace contains an invalid location.")
@@ -179,25 +229,27 @@ def _read_grouping_draft(raw, database):
 
 def read_workspace(filename):
     try:
-        with Path(filename).open("rb") as stream:
+        filename = Path(filename).resolve(strict=True)
+        with filename.open("rb") as stream:
             content = stream.read(_MAX_WORKSPACE_BYTES + 1)
         if len(content) > _MAX_WORKSPACE_BYTES:
             raise ValueError
         payload = json.loads(content, object_pairs_hook=_unique_members)
         version = payload["version"]
-        if type(version) is not int or version not in {1, 2}:
+        if type(version) is not int or version not in {1, 2, _PORTABLE_PATH_VERSION}:
             raise ValueError
         state = payload["state"]
         if not isinstance(state["page"], str):
             raise ValueError
-        source = _read_location(state["source"])
-        database = _read_location(state["database"])
+        root = filename.parent if version == _PORTABLE_PATH_VERSION else None
+        source = _read_location(state["source"], root)
+        database = _read_location(state["database"], root)
         if database is not None and database.directory:
             raise ValueError
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise ValueError("This file is not a supported Metroliza workspace.") from exc
     draft = None
-    if version == 2:
+    if version in {2, _PORTABLE_PATH_VERSION}:
         try:
             if set(payload) != {"version", "state"} or set(state) - {"page", "source", "database", "report_grouping_draft"}:
                 raise ValueError("Unsupported workspace fields.")
