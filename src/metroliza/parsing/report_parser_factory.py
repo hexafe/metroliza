@@ -1290,6 +1290,14 @@ def _builtin_cmm_registration() -> ParserRegistration:
     )
 
 
+def builtin_registry_snapshot() -> RegistrySnapshot:
+    """Return the built-in parsers without inspecting or changing the live registry."""
+
+    # Live registry generations are non-negative. Keep probe evidence for this
+    # snapshot out of their cache and import-approval generations.
+    return RegistrySnapshot(generation_id=-1, registrations=(_builtin_cmm_registration(),))
+
+
 def _base_registrations_for_refresh() -> tuple[ParserRegistration, ...]:
     """Return built-in, manual, and explicitly loaded registrations in precedence order."""
 
@@ -1387,10 +1395,11 @@ def _resolve_parser_with_registration(
     file_path: str | Path,
     *,
     source_inspection: SourceInspectionContext | None = None,
+    registry_snapshot: RegistrySnapshot | None = None,
 ) -> tuple[ResolverDiagnostics, ParserRegistration | None]:
     """Resolve one parser from a coherent registry snapshot."""
 
-    snapshot = get_registry_snapshot()
+    snapshot = registry_snapshot if registry_snapshot is not None else get_registry_snapshot()
     registrations = snapshot.registrations
     registrations_by_id = {
         registration.plugin_id: registration for registration in registrations
@@ -1517,12 +1526,14 @@ def resolve_parser_with_diagnostics(
     file_path: str | Path,
     *,
     source_inspection: SourceInspectionContext | None = None,
+    registry_snapshot: RegistrySnapshot | None = None,
 ) -> ResolverDiagnostics:
     """Resolve a plugin by semantic evidence, confidence, and priority."""
 
     diagnostics, _registration = _resolve_parser_with_registration(
         file_path,
         source_inspection=source_inspection,
+        registry_snapshot=registry_snapshot,
     )
     return diagnostics
 

@@ -124,10 +124,10 @@ review sources without importing Qt and returns `ParsePreflightResult` with file
 reason codes and partial results on cancellation. Recipes use the same scanner through their
 existing review port. Review approves an `ImportPlan`, which `ParseReportsThread` uses to
 execute the import. The scan queries the destination database in read-only mode.
-It uses the existing parser registry, which may import configured Python plugins
-and acquire a lock in the profile store during refresh. The unattended CLI in
-[#942](https://github.com/hexafe/metroliza/issues/942) needs a registry policy for
-those effects.
+Desktop and recipe review use the live parser registry. A refresh can import configured
+Python plugins and acquire a lock in the profile store. The source-only CLI in
+[#942](https://github.com/hexafe/metroliza/issues/942) uses the same scanner and resolver
+with a built-in registry snapshot, in one process and without a destination database.
 
 ### 4.3 Report query, filtering, and grouping
 

@@ -5,6 +5,44 @@
 The main window groups work into **Home**, **Reports**, the domain workspaces and
 **Tools**. Use the sidebar in a large window or the workspace selector in a compact window.
 
+### Validate a workspace from the command line
+
+From a source checkout using the [development setup](../../CONTRIBUTING.md#setup),
+run this command to check a saved workspace format without opening the desktop:
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.cli validate-workspace "analysis.metroliza-workspace"
+```
+
+In PowerShell, set `$env:PYTHONPATH = "src"` before running the same Python command.
+Add `--json` for a single result with schema version 1, command name and status.
+Exit code 0 means the workspace format is supported, 2 means it could not be
+read or is unsupported, 1 indicates an unexpected error, and 130 means
+validation was interrupted. The command reads only the workspace file. Opening
+it in Reports checks whether its referenced inputs are still available and match.
+
+### Check a report source from the command line
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.cli preflight "reports" --json
+```
+
+Supply a PDF, folder, or an archive supported by Reports. Preflight uses the built-in CMM
+PDF parser. Configured plugins and profiles are skipped. The command checks source content
+and counts identical copies within that source. It uses no database, starts no import or OCR,
+and removes any temporary archive extraction. Omit `--json` for a human-readable summary.
+Run the command in a fresh Python process. If its PDF backend was already loaded at startup,
+preflight stops with an unexpected error before reading the source.
+
+JSON uses schema version 1 and includes status counts only, without paths or report data.
+Exit code 0 (`ready`) means all discovered reports are ready or duplicates within the source.
+Exit code 2 means no supported reports (`empty`) or there are files that need review (`issues`),
+including a missing source or unreadable files or folders. Exit code 1 means an unexpected error,
+and 130 means cancellation. Counts are `null` when the command could not return a scan result.
+
+For either command, invalid command-line arguments exit 2 with a generic
+message on stderr. No JSON is emitted when argument parsing fails.
+
 **Home** shows the current source and database, the active report task or last result,
 and one recommended next action. Paths are read-only, selectable, and offer **Copy path** in their context menu
 with the full path on hover. After a successful import or opening a database containing

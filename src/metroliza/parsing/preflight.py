@@ -874,12 +874,14 @@ def _validate_reviewed_ocr(plan: ImportPlan) -> None:
         raise ValueError("Reviewed OCR exceeds the import budget.")
 
 
-def supported_report_file_extensions() -> set[str]:
+def supported_report_file_extensions(
+    *, registry_snapshot: report_parser_factory.RegistrySnapshot | None = None,
+) -> set[str]:
     """Return suffixes advertised by the active parser registry."""
 
     extensions = set(_REPORT_EXTENSIONS_BY_SOURCE_FORMAT["pdf"])
     try:
-        snapshot = report_parser_factory.get_registry_snapshot()
+        snapshot = registry_snapshot or report_parser_factory.get_registry_snapshot()
     except Exception:
         return extensions
     for registration in snapshot.registrations:
@@ -1037,6 +1039,22 @@ def _resolve_scan_arguments(
     return source_path, database_path, metadata_parsing_mode
 
 
+def _report_source_paths(
+    scan_root: Path,
+    *,
+    on_walk_error: Callable[[OSError], None] | None = None,
+) -> Iterable[Path]:
+    if scan_root.is_file():
+        return (scan_root,)
+    if on_walk_error is None:
+        return scan_root.rglob("*")
+    return (
+        Path(folder) / name
+        for folder, _directories, names in os.walk(scan_root, onerror=on_walk_error)
+        for name in names
+    )
+
+
 class ParsePreflightService:
     """Discover and classify reports without writing to the destination database."""
 
@@ -1076,6 +1094,48 @@ class ParsePreflightService:
             **({"preserve_existing": True} if preserve_existing else {}),
         )
 
+        return self._scan_source(
+            ParsePreflightResult(str(source), str(database), str(metadata_parsing_mode), ()),
+            existing_fingerprints=existing_fingerprints,
+            should_cancel=should_cancel,
+            on_progress=on_progress,
+            workers=workers,
+        )
+
+    def scan_builtin_source(
+        self,
+        source_path: str | Path,
+        *,
+        should_cancel: Callable[[], bool] = lambda: False,
+    ) -> ParsePreflightResult:
+        """Inspect a source in process without a database or configured parser discovery."""
+
+        source = Path(source_path)
+        try:
+            source = source.resolve(strict=False)
+            return self._scan_source(
+                ParsePreflightResult(str(source), "", "", ()),
+                existing_fingerprints=frozenset(),
+                should_cancel=should_cancel,
+                on_progress=None,
+                workers=0,
+                registry_snapshot=report_parser_factory.builtin_registry_snapshot(),
+            )
+        except PermissionError as exc:
+            entry = _unreadable_entry(source.name or "source", source, str(exc))
+            return ParsePreflightResult(str(source), "", "", (entry,), cancelled=bool(should_cancel()))
+
+    def _scan_source(
+        self,
+        result: ParsePreflightResult,
+        *,
+        existing_fingerprints: frozenset[str],
+        should_cancel: Callable[[], bool],
+        on_progress: Callable[[int, int, str], None] | None,
+        workers: int | None,
+        registry_snapshot: report_parser_factory.RegistrySnapshot | None = None,
+    ) -> ParsePreflightResult:
+        source = Path(result.source_path)
         temporary_directory: TemporaryDirectory[str] | None = None
         try:
             scan_root = source
@@ -1085,14 +1145,14 @@ class ParsePreflightService:
                 try:
                     safe_unpack_report_archive(source, scan_root)
                 except (OSError, shutil.ReadError, ValueError) as exc:
-                    return ParsePreflightResult(
-                        source_path=str(source),
-                        database_path=str(database),
-                        metadata_parsing_mode=str(metadata_parsing_mode),
+                    return replace(
+                        result,
                         files=(_unreadable_entry(source.name, source, str(exc)),),
                     )
 
-            discovered, discovery_failures = self._discover_files(scan_root)
+            discovered, discovery_failures = self._discover_files(
+                scan_root, registry_snapshot=registry_snapshot,
+            )
             total = len(discovered) + len(discovery_failures)
             results: list[ParseFilePreflight] = list(discovery_failures)
             seen_fingerprints: set[str] = set()
@@ -1105,31 +1165,20 @@ class ParsePreflightService:
                 existing_fingerprints=existing_fingerprints,
                 should_cancel=should_cancel,
                 workers=workers,
+                registry_snapshot=registry_snapshot,
             )
             with closing(inspections):
                 for display_name, inspect_next in inspections:
                     inspected = None if should_cancel() else inspect_next()
                     if inspected is None:  # cancelled (a pool ends early only on cancel)
-                        return ParsePreflightResult(
-                            source_path=str(source),
-                            database_path=str(database),
-                            metadata_parsing_mode=str(metadata_parsing_mode),
-                            files=tuple(results),
-                            cancelled=True,
-                        )
+                        return replace(result, files=tuple(results), cancelled=True)
                     inspected = self._mark_duplicate_in_source(inspected, seen_fingerprints)
                     results.append(inspected)
                     processed += 1
                     if on_progress:
                         on_progress(processed, total, display_name)
 
-            return ParsePreflightResult(
-                source_path=str(source),
-                database_path=str(database),
-                metadata_parsing_mode=str(metadata_parsing_mode),
-                files=tuple(results),
-                cancelled=bool(should_cancel()),
-            )
+            return replace(result, files=tuple(results), cancelled=bool(should_cancel()))
         finally:
             if temporary_directory is not None:
                 temporary_directory.cleanup()
@@ -1141,6 +1190,7 @@ class ParsePreflightService:
         existing_fingerprints: frozenset[str],
         should_cancel: Callable[[], bool],
         workers: int | None,
+        registry_snapshot: report_parser_factory.RegistrySnapshot | None = None,
     ) -> Iterator[tuple[str, Callable[[], ParseFilePreflight | None]]]:
         """Yield ``(display_name, inspect_next)`` in discovery order.
 
@@ -1151,8 +1201,12 @@ class ParsePreflightService:
         subclass or a patched inspection stays in-process.
         """
 
+        inspector = self._inspect_file
+        if registry_snapshot is not None:
+            inspector = partial(inspector, registry_snapshot=registry_snapshot)
+
         def inspect(path: Path, display_name: str) -> ParseFilePreflight:
-            return self._inspect_file(
+            return inspector(
                 path,
                 display_name=display_name,
                 existing_fingerprints=existing_fingerprints,
@@ -1160,7 +1214,8 @@ class ParsePreflightService:
 
         count = 0
         if (
-            discovered
+            registry_snapshot is None
+            and discovered
             and type(self) is ParsePreflightService
             and self._inspect_file is _IN_PROCESS_INSPECT_FILE
         ):
@@ -1213,29 +1268,43 @@ class ParsePreflightService:
     @staticmethod
     def _discover_files(
         scan_root: Path,
+        *,
+        registry_snapshot: report_parser_factory.RegistrySnapshot | None = None,
     ) -> tuple[list[tuple[Path, str]], list[ParseFilePreflight]]:
         if not scan_root.exists():
             return [], [_unreadable_entry(scan_root.name or str(scan_root), scan_root, "Source does not exist")]
 
-        supported_extensions = supported_report_file_extensions()
-        candidates: Iterable[Path]
-        candidates = (scan_root,) if scan_root.is_file() else scan_root.rglob("*")
+        supported_extensions = supported_report_file_extensions(registry_snapshot=registry_snapshot)
+        builtin_only = registry_snapshot is not None
         discovered: list[tuple[Path, str]] = []
         failures: list[ParseFilePreflight] = []
+
+        def record_walk_error(error: OSError) -> None:
+            path = Path(error.filename or scan_root)
+            display_name = (scan_root.name or "source") if path == scan_root else str(path.relative_to(scan_root))
+            failures.append(_unreadable_entry(display_name, path, str(error)))
+
+        candidates = _report_source_paths(
+            scan_root, on_walk_error=record_walk_error if builtin_only else None,
+        )
         try:
             for path in candidates:
-                if not path.is_file() or path.suffix.lower() not in supported_extensions:
+                if (
+                    (not builtin_only and not path.is_file())
+                    or path.suffix.lower() not in supported_extensions
+                ):
                     continue
-                display_name = (
-                    path.name
-                    if scan_root.is_file()
-                    else str(path.relative_to(scan_root))
-                )
+                display_name = path.name if path == scan_root else str(path.relative_to(scan_root))
                 try:
-                    if path.stat().st_size <= 0:
+                    file_stat = path.stat()
+                    if builtin_only and not stat.S_ISREG(file_stat.st_mode):
+                        continue
+                    if file_stat.st_size <= 0:
                         failures.append(_unreadable_entry(display_name, path, "Source file is empty"))
                         continue
                 except OSError as exc:
+                    if builtin_only and isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+                        continue
                     failures.append(_unreadable_entry(display_name, path, str(exc)))
                     continue
                 discovered.append((path, display_name))
@@ -1250,6 +1319,7 @@ class ParsePreflightService:
         *,
         display_name: str,
         existing_fingerprints: frozenset[str],
+        registry_snapshot: report_parser_factory.RegistrySnapshot | None = None,
     ) -> ParseFilePreflight:
         source_format = infer_source_format(path)
         inspection = SourceInspectionContext.from_path(path, source_format=source_format)
@@ -1263,6 +1333,7 @@ class ParsePreflightService:
             diagnostics = report_parser_factory.resolve_parser_with_diagnostics(
                 path,
                 source_inspection=inspection,
+                **({"registry_snapshot": registry_snapshot} if registry_snapshot is not None else {}),
             )
         except report_parser_factory.ParserAmbiguityError as exc:
             diagnostics = exc.diagnostics
