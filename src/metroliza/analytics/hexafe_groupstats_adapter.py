@@ -688,6 +688,8 @@ def analyze_group_metric(
             'structured_insights': [],
             'insights': [],
         }
+    # The first spec record is a valid basis for capability only when the groups are comparable.
+    if one_sided_mode and result.analysis_policy.allow_capability:
         descriptive_rows = _apply_one_sided_capability_to_descriptive_rows(
             descriptive_rows,
             grouped_values,
