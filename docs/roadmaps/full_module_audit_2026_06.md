@@ -4,6 +4,11 @@ Branch: `codex/full-module-audit-20260608`
 Base: `rc2` at `44116433a8fcd5f55aff3653b4644240a04b15d6`  
 Audit date: 2026-06-08
 
+Status: Historical audit reference. The [260609](../release_checks/full_module_audit_2026-06-08.md)
+and [260711](../release_checks/rc2_audit_pass2_release_check_2026-07-11.md) release checks record
+subsequent fixes. Current work is tracked in the [project roadmap](../project/roadmap.md) and
+the [#974 audit program](https://github.com/hexafe/metroliza/issues/974).
+
 ## Scope
 
 This audit covered canonical application code under `src/metroliza/`, release

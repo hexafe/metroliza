@@ -6,7 +6,9 @@ new implementation work must use canonical `src/metroliza/*` paths unless it is
 explicit compatibility-shim validation.
 
 ## 1. Purpose and scope
-This document is the operational source of truth for the 2026.03-rc2 export-path stabilization and safe refactor workstream, and now serves as its closeout/reference tracker. It defines what changed, what was deferred, the order of execution that was followed, and how maintainers should interpret the remaining backlog.
+This closeout records what changed, what was deferred and the order followed during the
+2026.03-rc2 export-path stabilization and safe refactor workstream. Current exporter work is
+scoped in [#903](https://github.com/hexafe/metroliza/issues/903) and the [project roadmap](../project/roadmap.md).
 
 Scope for this execution cycle:
 - Stabilize export behavior and reduce fragility in the current code path without changing end-user behavior.

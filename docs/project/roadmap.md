@@ -1,15 +1,18 @@
 # Metroliza Roadmap
 
-Status: Active planning source of truth  
-Owner: Product/architecture maintainer  
-Last reviewed: 2026-08-26
-Planning unit: GitHub Issue
-Product backlog epic: [#925](https://github.com/hexafe/metroliza/issues/925)
-Feature catalog: [feature_catalog.md](./feature_catalog.md)
+- Status: Active planning source of truth
+- Owner: Product/architecture maintainer
+- Last reviewed: 2026-11-30
+- Next review: 2026-12-30 or the next release-cycle review, whichever comes first
+- Planning unit: GitHub Issue
+- Product backlog epic: [#925](https://github.com/hexafe/metroliza/issues/925)
+- Feature catalog: [feature_catalog.md](./feature_catalog.md)
 
-This roadmap orders outcomes and defines gates. It does not duplicate every Issue acceptance
-criterion. The linked GitHub Issue is authoritative for executable scope. Release evidence remains
-under `docs/release_checks/`.
+This is the current planning overview. The linked open GitHub Issues own executable scope,
+dependencies and acceptance. The [documentation index](../README.md#roadmap-inventory) inventories
+the dated plans and decisions retained for reference. Use the [release status](../release_checks/release_status.md)
+for release evidence and the [manual hub](../user_manual/README.md) for user-facing instructions.
+The consolidation itself is tracked in [#902](https://github.com/hexafe/metroliza/issues/902).
 
 ## 1. Planning principles
 
@@ -46,12 +49,21 @@ Current topology decision: 2026-11-13 under
   and promotion under the [current release status](../release_checks/release_status.md),
   [release candidate checklist](../release_checks/release_candidate_checklist.md) and release-owner decision.
 
+The 2026-11-30 inventory checked `dev` at `b0b064d9` with source version `0.8.0-dev.10`,
+`rc` at `aedfb6e3` with source metadata `2026.09rc1(261031)`, and the historical RC2 recovery tag
+`archive/2026.06-rc2/final` at `1eeeab27` with metadata `2026.06rc2(260711)`. June audit findings
+and fixes are recorded in the [260609 module audit](../release_checks/full_module_audit_2026-06-08.md)
+and the [260711 pass-two release check](../release_checks/rc2_audit_pass2_release_check_2026-07-11.md).
+These are source observations. Packaging, delivery and acceptance are recorded per artifact in
+the release-check documents.
+
 The original 2026-10-27 source cut under #1153, the
 [2026-08-22 branch-transition decision](../release_checks/rc2_branch_transition_decision_2026-08-22.md)
 and [release status](../release_checks/release_status.md) retain their historical evidence and
-separate qualification/release gates. References to [#901](https://github.com/hexafe/metroliza/issues/901)
-below identify the historical June RC2 cycle, closed without a release; its closure does not satisfy
-current candidate promotion gates.
+separate qualification and release gates. The [Product Owner's #901 closure decision](https://github.com/hexafe/metroliza/issues/901#issuecomment-6640162330)
+ended the June RC2 cycle without a release. Each future candidate follows the
+[release candidate checklist](../release_checks/release_candidate_checklist.md), with exact-build
+evidence and dispositions linked from [release status](../release_checks/release_status.md).
 
 ## 2.1. Version targets and the 1.0 boundary
 
@@ -69,26 +81,34 @@ policy; capability maturity and existing prerequisites are not changed by a vers
 
 ## 3. Roadmap overview
 
-| Phase | Outcome | Principal Issues |
+The phase tables cover the selected planning outcomes whose Issues were open on the review date.
+See the [open Issue list](https://github.com/hexafe/metroliza/issues?q=is%3Aissue+is%3Aopen) for the
+full backlog. Closed Issue records preserve delivered scope and dispositions. Sequences and exit
+gates explain how the work builds on those foundations.
+
+| Phase | Outcome | Principal open Issues |
 |---|---|---|
-| **0. Project control and branch truth** | One source of truth, full Issue backlog, explicit branch/release decision | #899, #900, #902, #911, #921, #923, #924, #925 |
-| **1. Reproducible baseline and toolchain** | Clean setup, canonical end-to-end fixture, complete bug-sweep ownership, trustworthy CI/diagnostics/performance evidence | #974, #975–#985, #901, #906, #912, #913, #914, #918, #922, initial #917/#920, #944, initial #952 |
-| **2. Stable data and application core** | Versioned model, headless vertical slice, controlled import/OCR/database/filter/group/curation | #915, #916, #926, #927, #928, #929, #930, #931, #932, #945, #952, #954 |
-| **3. Stable analysis and reporting** | One result model, supported statistics/capability, presets, Excel, dashboard, optional Google | #903, #904, #907, #917, #933, #934, #935, #936, #937, #938, #952 |
-| **4. Tabular, industrial and realtime product lines** | Shared contracts for large flat files, cache-first production data and replayable monitoring | #952, #939, #940, #919, #941 |
-| **5. Reproducibility, automation and sharing** | Workspaces, CLI, scheduled jobs, history, accessibility hardening, baselines, visual recipes and evidence bundles | #926, #945, #942, #944, #952, #949, #943, #948, #946, #947, #953 |
-| **6. Controlled extensibility and optimization** | Canonical imports, reviewed security, extension contracts, LLM parser assistance, measured native promotion | #905, #906, #908, #928, #951, #950, #952 |
-| **7. Stable release and lifecycle closeout** | Supported platform/build, manual evidence, accessibility/help, legacy/licensing decisions, 1.0 gate | #901, #920, #938, #946, #952, #955, #956, #957 |
+| **0. Project control and branch truth** | One source of truth, full Issue backlog, explicit branch/release decision | [#921](https://github.com/hexafe/metroliza/issues/921), [#923](https://github.com/hexafe/metroliza/issues/923), [#925](https://github.com/hexafe/metroliza/issues/925) |
+| **1. Reproducible baseline and toolchain** | Clean setup, canonical end-to-end fixture, bug sweep, trustworthy CI/diagnostics/performance evidence | [#906](https://github.com/hexafe/metroliza/issues/906), [#912](https://github.com/hexafe/metroliza/issues/912), [#913](https://github.com/hexafe/metroliza/issues/913), [#914](https://github.com/hexafe/metroliza/issues/914), [#918](https://github.com/hexafe/metroliza/issues/918), [#920](https://github.com/hexafe/metroliza/issues/920), [#922](https://github.com/hexafe/metroliza/issues/922), [#974](https://github.com/hexafe/metroliza/issues/974) |
+| **2. Stable data and application core** | Versioned model, headless vertical slice, controlled import/OCR/database/filter/group/curation | [#915](https://github.com/hexafe/metroliza/issues/915), [#916](https://github.com/hexafe/metroliza/issues/916), [#926](https://github.com/hexafe/metroliza/issues/926), [#932](https://github.com/hexafe/metroliza/issues/932), [#945](https://github.com/hexafe/metroliza/issues/945) |
+| **3. Stable analysis and reporting** | One result model, supported statistics/capability, presets, Excel, dashboard, optional Google | [#903](https://github.com/hexafe/metroliza/issues/903), [#904](https://github.com/hexafe/metroliza/issues/904), [#907](https://github.com/hexafe/metroliza/issues/907), [#933](https://github.com/hexafe/metroliza/issues/933), [#934](https://github.com/hexafe/metroliza/issues/934), [#935](https://github.com/hexafe/metroliza/issues/935), [#938](https://github.com/hexafe/metroliza/issues/938) |
+| **4. Tabular, industrial and realtime product lines** | Shared contracts for large flat files, cache-first production data and replayable monitoring | [#939](https://github.com/hexafe/metroliza/issues/939), [#940](https://github.com/hexafe/metroliza/issues/940), [#941](https://github.com/hexafe/metroliza/issues/941) |
+| **5. Reproducibility, automation and sharing** | Workspaces, CLI, scheduled jobs, history, accessibility hardening, baselines, visual recipes and evidence bundles | [#926](https://github.com/hexafe/metroliza/issues/926), [#942](https://github.com/hexafe/metroliza/issues/942), [#943](https://github.com/hexafe/metroliza/issues/943), [#945](https://github.com/hexafe/metroliza/issues/945), [#946](https://github.com/hexafe/metroliza/issues/946), [#947](https://github.com/hexafe/metroliza/issues/947), [#948](https://github.com/hexafe/metroliza/issues/948), [#949](https://github.com/hexafe/metroliza/issues/949), [#953](https://github.com/hexafe/metroliza/issues/953) |
+| **6. Controlled extensibility and optimization** | Canonical imports, reviewed security, extension contracts, LLM parser assistance, measured native promotion | [#905](https://github.com/hexafe/metroliza/issues/905), [#906](https://github.com/hexafe/metroliza/issues/906), [#908](https://github.com/hexafe/metroliza/issues/908), [#951](https://github.com/hexafe/metroliza/issues/951) |
+| **7. Stable release and lifecycle closeout** | Supported platform/build, manual evidence, accessibility/help, legacy/licensing decisions, 1.0 gate | [#920](https://github.com/hexafe/metroliza/issues/920), [#938](https://github.com/hexafe/metroliza/issues/938), [#946](https://github.com/hexafe/metroliza/issues/946), [#955](https://github.com/hexafe/metroliza/issues/955), [#956](https://github.com/hexafe/metroliza/issues/956), [#957](https://github.com/hexafe/metroliza/issues/957) |
 
 Phases overlap where work is safely parallel, but their exit gates define dependency order. For
 example, parser-profile documentation can progress while exact-head CI runs, but a new workspace
 schema should not become stable before the canonical model and compatibility policy are accepted.
 
-### Priorytety obsługi po audycie z 2026-11-22
+### Historyczny zapis audytu i priorytetów z 2026-11-22
 
 Audyt dotyczy wersji lokalnej `feature/workflow-top10` (`fcff1b9c`). Odtworzenia wykonano
 w Qt na Linuksie z danymi syntetycznymi. Zgłoszenia sprawdzono na GitHubie. Gałąź integracyjna
-`dev` wskazywała `1b539c75`. Tabele porządkują propozycje pracy na następne pakiety.
+`dev` wskazywała `1b539c75`. Poniższe tabele i kolejność zachowują propozycję z dnia audytu.
+Na 2026-11-30 wszystkie zgłoszenia z tabeli 20 poprawek były zamknięte jako zrealizowane.
+W drugim zestawieniu na 2026-11-30 zamknięte były #930, #931, #954, #1088, #1239, #1089, #929, #928,
+#936 i #937. Bieżący zakres i stan są w podlinkowanych zgłoszeniach oraz w tabelach faz.
 
 #### Top 20 poprawek z audytu
 
@@ -118,7 +138,7 @@ Pozycje 1–10 pochodzą z poprzedniego audytu. Pozycje 11–20 rozszerzają jeg
 | 19 | Opcje wykresów. Wyjaśnij dozwolone wartości i wskaż błąd przy polu przed eksportem. | Utworzone w rozszerzeniu [#1258](https://github.com/hexafe/metroliza/issues/1258) |
 | 20 | Edycja bazy. Pokaż przycisk zbiorczej zmiany nazw i liczbę zaznaczeń ukrytych przez filtr. | Utworzone w rozszerzeniu [#1259](https://github.com/hexafe/metroliza/issues/1259) |
 
-#### 20 innych otwartych zgłoszeń wartych wdrożenia
+#### 20 innych zgłoszeń rozważanych w audycie
 
 Każdy wpis wskazuje pierwszy użyteczny zakres z istniejącego zgłoszenia. Pełne kryteria są w zgłoszeniu.
 
@@ -145,7 +165,10 @@ Każdy wpis wskazuje pierwszy użyteczny zakres z istniejącego zgłoszenia. Pe�
 | 19 | [#926](https://github.com/hexafe/metroliza/issues/926) | Zapisuj stan stanowiska roboczego i pozwól wskazać przeniesione źródło po otwarciu. | Praca między sesjami wraca do tego samego miejsca. |
 | 20 | [#953](https://github.com/hexafe/metroliza/issues/953) | Przygotuj paczkę wyników Excel i HTML z kompletem zasobów do przekazania. | Wysyłka działa offline, z domyślnym wyborem samych wyników. |
 
-#### Zalecana kolejność
+#### Kolejność proponowana w dniu audytu
+
+Poniższe zalecenia zachowują kolejność z dnia audytu. Dalsze prace mają zakres opisany w aktualnie
+otwartych zgłoszeniach.
 
 1. **Zabezpiecz poprawność wyników i danych.** Zacznij od [#1255](https://github.com/hexafe/metroliza/issues/1255), [#1238](https://github.com/hexafe/metroliza/issues/1238), [#1248](https://github.com/hexafe/metroliza/issues/1248) i [#1246](https://github.com/hexafe/metroliza/issues/1246).
    Następnie sprawdź domknięcie przypadku [#1089](https://github.com/hexafe/metroliza/issues/1089) od importu po wynik oraz odzyskanie bazy z [#930](https://github.com/hexafe/metroliza/issues/930).
@@ -170,24 +193,25 @@ is complete early:
 |---|---|---|
 | #917 result/provenance/error schema | baseline contracts begin in Phase 1 and support Phase 2 services | complete cross-renderer/report integration in Phase 3 |
 | #920 compatibility/version/platform policy | version and compatibility rules begin in Phase 1 | packaged-platform and release-process closeout in Phase 7 |
-| #944 diagnostics/redaction | Partial #1011 safe-event/managed-log foundation; S1a startup/build events [#1039](https://github.com/hexafe/metroliza/issues/1039) | Supervised V1 implementation [#1046](https://github.com/hexafe/metroliza/issues/1046), source proof available and Windows package/integration gates pending; later workflows continue in Phases 2–7 |
-| #952 performance envelopes | workload/telemetry/bounded-behavior foundation begins in Phase 1 and closes after its #903/#904 prerequisites in Phase 3 | workflow-specific evidence continues in Phases 4–7 |
+| #944 diagnostics/redaction | #1011 safe-event/managed-log foundation and S1a startup/build events [#1039](https://github.com/hexafe/metroliza/issues/1039) | Supervised V1 [#1046](https://github.com/hexafe/metroliza/issues/1046) and the closed #944 diagnostic bundle record. Downstream Issues own their individual workflow evidence. |
+| #952 performance envelopes | The [closeout](https://github.com/hexafe/metroliza/issues/952#issuecomment-7222194015) records the shared envelope, responsive report export, XLSX row limits, and CSV cancellation and cleanup, with Linux synthetic workload measurements. | [#939](https://github.com/hexafe/metroliza/issues/939), [#940](https://github.com/hexafe/metroliza/issues/940) and [#941](https://github.com/hexafe/metroliza/issues/941) own their workflow-specific size, load, freshness and recovery evidence as applicable. Open #903/#904 track further structural decomposition. |
 | #946 accessibility | cross-product hardening required by #947 occurs in Phase 5 | complete manual release evidence in Phase 7 |
 
-### #944 accepted diagnostic delivery stages
+### #944 diagnostic delivery record
 
-The [PO acceptance](https://github.com/hexafe/metroliza/issues/1037#issuecomment-5625839939) selects
-supervised V1's direction; it does not activate all proposed components. The existing #1011
-foundation remains **Partial**. Supervised V1 is implemented under
-[#1046](https://github.com/hexafe/metroliza/issues/1046); package qualification and integration remain gates.
+The [PO acceptance](https://github.com/hexafe/metroliza/issues/1037#issuecomment-5625839939) selected
+supervised V1's direction. #1011 introduced the partial managed-log foundation, and
+[#1046](https://github.com/hexafe/metroliza/issues/1046) implemented supervised V1.
 [S1a #1039](https://github.com/hexafe/metroliza/issues/1039) adds safe correlated startup/provenance
-events using current managed logs. V1 now composes selected import/export adapters, a supervisor,
-bounded local store, operator preview/export and migration away from dual home/CWD logs only for
-the supervised Windows onedir route. Source proof does not establish Windows package acceptance.
-Other packagers, responsiveness and sensitive
-native capture remain later individual gates. S1a neither survives process loss nor provides packaged
-Windows V1 acceptance. #944 owns the shared contract; downstream workflows consume it and are not
-reverse prerequisites. Existing #917/#920 provenance/platform obligations remain in force.
+events using current managed logs. V1 composes selected import/export adapters, a supervisor,
+a bounded, crash-surviving local incident store, operator preview/export and migration away from
+dual home/CWD logs for the supervised Windows onedir route.
+The [#944 closeout](https://github.com/hexafe/metroliza/issues/944#issuecomment-7204118277) records
+the integrated sanitized bundle and the frozen Windows EXE check for Help, preview and ZIP export,
+including selected-incident export. Source CI and the scoped EXE check have their own receipts.
+Candidate qualification and acceptance use the exact-build evidence in
+[release status](../release_checks/release_status.md). Downstream Issues define any further workflow
+payloads and evidence within their own scope. #917/#920 provenance and platform obligations still apply.
 
 ## 4. Phase 0 — Project control and branch truth
 
@@ -200,13 +224,17 @@ planning sources.
 
 | Issue | Outcome |
 |---:|---|
-| [#899](https://github.com/hexafe/metroliza/issues/899) | Project specification, architecture, roadmap and issue-first workflow |
 | [#925](https://github.com/hexafe/metroliza/issues/925) | Complete product feature epic and Issue-linked backlog |
-| [#902](https://github.com/hexafe/metroliza/issues/902) | One current roadmap; completed/superseded planning moved to reference/archive |
-| [#911](https://github.com/hexafe/metroliza/issues/911) | Evidence-based inventory/disposition of every remote branch |
-| [#924](https://github.com/hexafe/metroliza/issues/924) | Review/preserve/retire release branches without history loss |
 | [#921](https://github.com/hexafe/metroliza/issues/921) | Labels, milestones, repository defaults and branch protection |
 | [#923](https://github.com/hexafe/metroliza/issues/923) | ChatGPT project sources/chats aligned to GitHub Issues and docs |
+
+**Closed issue records for this phase**
+
+| Issue | Recorded scope |
+|---:|---|
+| [#899](https://github.com/hexafe/metroliza/issues/899) | Project specification, architecture, roadmap and issue-first workflow |
+| [#911](https://github.com/hexafe/metroliza/issues/911) | Evidence-based inventory/disposition of every remote branch |
+| [#924](https://github.com/hexafe/metroliza/issues/924) | Review/preserve/retire release branches without history loss |
 | [#900](https://github.com/hexafe/metroliza/issues/900) | Completed canonical branch/release decision and non-destructive transition |
 
 ### Exit criteria
@@ -242,19 +270,23 @@ behavior.
 | [#914](https://github.com/hexafe/metroliza/issues/914) | Pull-request quality gates and release smoke lanes |
 | [#918](https://github.com/hexafe/metroliza/issues/918) | Representative benchmarks and Python/Rust parity foundation |
 | [#922](https://github.com/hexafe/metroliza/issues/922) | Honest current-state code/data-flow and supported-workflow map |
-| [#917](https://github.com/hexafe/metroliza/issues/917) | Initial result/provenance/error contracts needed by cross-cutting foundations |
 | [#920](https://github.com/hexafe/metroliza/issues/920) | Initial compatibility, version identity and supported-platform policy |
+| [#906](https://github.com/hexafe/metroliza/issues/906) | Eliminate or explicitly renew expiring reviewed security findings |
+
+**Closed issue records for this phase**
+
+| Issue | Recorded scope |
+|---:|---|
+| [#917](https://github.com/hexafe/metroliza/issues/917) | Initial result/provenance/error contracts needed by cross-cutting foundations |
 | [#944](https://github.com/hexafe/metroliza/issues/944) | Shared diagnostic envelope, bundle and redaction foundation with reference adapters |
 | [#952](https://github.com/hexafe/metroliza/issues/952) | Initial workload classes, bounded-behavior and performance-envelope contracts |
-| [#906](https://github.com/hexafe/metroliza/issues/906) | Eliminate or explicitly renew expiring reviewed security findings |
-| [#901](https://github.com/hexafe/metroliza/issues/901) | Exact-build Windows/Google/notices/legal manual evidence |
+| [#901](https://github.com/hexafe/metroliza/issues/901) | Historical exact-build Windows, Google, notices and legal gates. The June RC2 cycle closed without a release. |
 
 ### Repository-wide bug sweep
 
 | Issue | Ordered quality outcome |
 |---:|---|
 | [#974](https://github.com/hexafe/metroliza/issues/974) | Complete-surface bug-sweep program and final acceptance |
-| [#975](https://github.com/hexafe/metroliza/issues/975) | Exact baseline, one-primary-owner coverage ledger, finding protocol, and validator |
 | [#976](https://github.com/hexafe/metroliza/issues/976) | Build, CI, dependencies, packaging, and Windows audit |
 | [#983](https://github.com/hexafe/metroliza/issues/983) | Security, confidentiality, configuration, diagnostics, and licensing audit |
 | [#979](https://github.com/hexafe/metroliza/issues/979) | SQLite, cache, migration, persistence, and atomicity audit |
@@ -266,10 +298,17 @@ behavior.
 | [#984](https://github.com/hexafe/metroliza/issues/984) | Compatibility, import, dead-path, and packaged-discovery audit |
 | [#985](https://github.com/hexafe/metroliza/issues/985) | Test-gap challenge and final residual-risk closeout |
 
-#975 runs first. The initial Product Owner decision then requires one audit PR at a time in the
-table order; later parallelization requires an explicit decision and proof that shared artifacts,
-test environments, and exact-baseline assumptions do not overlap. #985 runs after every wave has a
-merged exact-SHA report or an explicit blocker. The canonical control plane is
+**Closed issue records for this phase**
+
+| Issue | Recorded scope |
+|---:|---|
+| [#975](https://github.com/hexafe/metroliza/issues/975) | Exact baseline, one-primary-owner coverage ledger, finding protocol, and validator |
+
+[#975](https://github.com/hexafe/metroliza/issues/975) established the baseline before the audit
+waves. The initial Product Owner decision requires one audit PR at a time in table order. Any later
+parallelization needs an explicit decision and proof that shared artifacts, test environments and
+exact-baseline assumptions stay isolated. [#985](https://github.com/hexafe/metroliza/issues/985) runs
+after every wave has a merged exact-SHA report or an explicit blocker. The audit control plane is
 [docs/quality/bug_sweep/README.md](../quality/bug_sweep/README.md).
 
 ### Canonical baseline must exercise
@@ -318,15 +357,20 @@ Make the central import-to-analysis workflow versioned, headless and independent
 | Issue | Outcome |
 |---:|---|
 | [#926](https://github.com/hexafe/metroliza/issues/926) | Workspace schema foundation, initially for the canonical slice |
+| [#932](https://github.com/hexafe/metroliza/issues/932) | Canonical grouping, aliases, preview, presets and serialization foundation |
+| [#945](https://github.com/hexafe/metroliza/issues/945) | Shell/context integration consuming #926 and #944 |
+
+**Closed issue records for this phase**
+
+| Issue | Recorded scope |
+|---:|---|
 | [#927](https://github.com/hexafe/metroliza/issues/927) | Import orchestration, preflight, queue and parser/OCR ports |
 | [#1015](https://github.com/hexafe/metroliza/issues/1015) | Persistent review/selection with the merged #1014/#1019/#1020 import contracts; reusable planner implemented in the Parsing host. Windows package acceptance remains separate. |
-| [#1016](https://github.com/hexafe/metroliza/issues/1016) | One persistent Reports owner in the main Home/Reports/Tools composition, with real selected import, context/task/result continuity and a lazy optional diagnostic-menu binding. Implemented on the declared #1015 dependency; final Ready requires its external integration and current shell-only CI/reviews. No portable workspace persistence or diagnostic viewer internals. |
+| [#1016](https://github.com/hexafe/metroliza/issues/1016) | Integrated persistent Reports owner in Home/Reports/Tools, with selected import, context/task/result continuity and a lazy optional diagnostic-menu binding over #1015. Portable workspace persistence and diagnostic viewer internals had separate scopes. |
 | [#928](https://github.com/hexafe/metroliza/issues/928) | Parser-profile/plugin lifecycle consuming the #927 resolver port |
 | [#929](https://github.com/hexafe/metroliza/issues/929) | Reviewable OCR extraction consuming #927/#928 contracts |
 | [#930](https://github.com/hexafe/metroliza/issues/930) | Database/cache schema migration, backup, integrity and repair |
 | [#931](https://github.com/hexafe/metroliza/issues/931) | Canonical typed filter contract and reference in-memory/SQLite conformance |
-| [#932](https://github.com/hexafe/metroliza/issues/932) | Canonical grouping, aliases, preview, presets and serialization foundation |
-| [#945](https://github.com/hexafe/metroliza/issues/945) | Shell/context integration consuming #926 and #944 |
 | [#954](https://github.com/hexafe/metroliza/issues/954) | Report browser and transactional curation after OCR/database/group foundations |
 | [#952](https://github.com/hexafe/metroliza/issues/952) | Bounded core import, query and analysis behavior |
 
@@ -335,15 +379,15 @@ Make the central import-to-analysis workflow versioned, headless and independent
 1. Characterize the current vertical flow and side effects with #912/#922.
 2. Accept #915 domain contracts, the required #917/#920 foundation slices and the #916 headless
    application-service boundary.
-3. Establish #927 import orchestration and its parser-resolution/metadata-extraction ports using
-   deterministic current/reference adapters for the foundational slice.
-4. Complete #928 parser lifecycle over the #927 resolver port, then #929 OCR review/enrichment over
-   the accepted import/parser contracts.
+3. Reuse the closed #927 import orchestration and parser-resolution/metadata-extraction ports,
+   including the deterministic current/reference adapters for the foundational slice.
+4. Build on the closed #928 parser lifecycle over the #927 resolver port and the closed #929 OCR
+   review/enrichment over those import/parser contracts.
 5. Establish #926 workspace schema/services before #945 integrates them into the application shell.
-6. Establish #931 expression/parser/validation/serialization/compiler contracts and prove
+6. Reuse the closed #931 expression/parser/validation/serialization/compiler contracts and their
    reference in-memory/SQLite conformance on the foundational/report slice.
 7. Establish #932 grouping/alias identities, preview and serialization before Phase 3 analysis.
-8. Complete #930 lifecycle safety, then #954 curation over accepted OCR/database/group contracts.
+8. Reuse closed #930 lifecycle safety and #954 curation over the accepted OCR/database/group contracts.
 9. Route the accepted vertical slice through #945 shell/task/context integration.
 10. Remove duplicated orchestration after parity, not before.
 
@@ -373,28 +417,33 @@ model.
 
 | Issue | Outcome |
 |---:|---|
-| [#917](https://github.com/hexafe/metroliza/issues/917) | One report/result/provenance schema for GUI, HTML and Excel |
 | [#933](https://github.com/hexafe/metroliza/issues/933) | Group statistics and pairwise comparison v1.0 |
 | [#934](https://github.com/hexafe/metroliza/issues/934) | Capability, distribution and risk analysis v1.0 |
 | [#935](https://github.com/hexafe/metroliza/issues/935) | Versioned analysis/output presets/templates |
-| [#936](https://github.com/hexafe/metroliza/issues/936) | Excel export v1.0 |
-| [#937](https://github.com/hexafe/metroliza/issues/937) | Offline HTML dashboard v1.0 |
 | [#938](https://github.com/hexafe/metroliza/issues/938) | Optional Google conversion with guaranteed local fallback |
 | [#903](https://github.com/hexafe/metroliza/issues/903) | Behavior-preserving exporter decomposition |
 | [#904](https://github.com/hexafe/metroliza/issues/904) | Bounded dashboard modules and stable browser contracts |
 | [#907](https://github.com/hexafe/metroliza/issues/907) | Measured plotstats package boundary |
+
+**Closed issue records for this phase**
+
+| Issue | Recorded scope |
+|---:|---|
+| [#917](https://github.com/hexafe/metroliza/issues/917) | One report/result/provenance schema for GUI, HTML and Excel |
+| [#936](https://github.com/hexafe/metroliza/issues/936) | Excel export v1.0 |
+| [#937](https://github.com/hexafe/metroliza/issues/937) | Offline HTML dashboard v1.0 |
 | [#952](https://github.com/hexafe/metroliza/issues/952) | Bounded analysis, rendering and publication behavior |
 
 ### Delivery sequence
 
-1. Complete the #917 result/report metadata and method/version/warning contract begun earlier.
+1. Reuse the closed #917 result/report metadata and method/version/warning contract.
 2. Complete #933 descriptive/pairwise analysis over #932 group identities, then extend those scopes
    with #934 capability/distribution/risk analysis.
 3. Stabilize #935 presets only after the accepted filter/group/analysis contracts.
-4. Split exporter/dashboard concentration through #903/#904 behavior-preserving seams and close the
-   shared #952 envelope before Phase 4 workflow-specific evidence.
-5. Close #936 Excel and the core #937 offline dashboard over the same result structures; #937 owns
-   baseline accessibility, while #946 hardening and #947 recipes remain downstream.
+4. Split exporter/dashboard concentration through the #903/#904 behavior-preserving seams. Phase 4
+   applies the closed #952 envelope to its workflow-specific evidence.
+5. Reuse the closed #936 Excel and #937 offline dashboard contracts over the same result structures.
+   #937 records baseline accessibility. #946 hardening and #947 recipes remain downstream.
 6. Treat #938 Google conversion as optional post-processing after local workbook validation.
 7. Move reusable plots to an external package only chart-by-chart behind parity/rollback.
 
@@ -422,16 +471,21 @@ rather than parallel applications.
 
 | Issue | Outcome |
 |---:|---|
-| [#952](https://github.com/hexafe/metroliza/issues/952) | Shared performance envelope required before workflow-specific evidence |
 | [#939](https://github.com/hexafe/metroliza/issues/939) | CSV/Excel Summary v1.0 |
 | [#940](https://github.com/hexafe/metroliza/issues/940) | Cache-first Oznak/production analytics v1.0 |
-| [#919](https://github.com/hexafe/metroliza/issues/919) | Event/time/window/detector/replay architecture contracts |
 | [#941](https://github.com/hexafe/metroliza/issues/941) | Operator-ready realtime monitoring/replay v1.0 |
+
+**Closed issue records for this phase**
+
+| Issue | Recorded scope |
+|---:|---|
+| [#952](https://github.com/hexafe/metroliza/issues/952) | Shared performance envelope required before workflow-specific evidence |
+| [#919](https://github.com/hexafe/metroliza/issues/919) | Event/time/window/detector/replay architecture contracts |
 
 ### Delivery sequence
 
-1. Start from the closed #931/#932/#933/#934/#936/#937 contracts and shared #952 performance
-   envelope; do not redefine canonical semantics inside a workflow adapter.
+1. Reuse the closed #931/#936/#937 contracts and the shared #952 performance envelope. Keep
+   conformance with the applicable #932/#933/#934 grouping and analysis contracts as those Issues progress.
 2. Complete #939 tabular field/execution adapters and run the shared filter/group/analysis and
    workload fixtures against in-memory and SQLite-backed modes.
 3. Complete #940 industrial adapters after #939, including cache lifecycle, dynamic fields, source
@@ -465,14 +519,19 @@ Turn repeatable interactive work into durable, scriptable, reviewable engineerin
 | [#926](https://github.com/hexafe/metroliza/issues/926) | Complete portable/relinkable workspace lifecycle |
 | [#945](https://github.com/hexafe/metroliza/issues/945) | Workspace context and task ownership across interactive and automated flows |
 | [#942](https://github.com/hexafe/metroliza/issues/942) | Supported headless CLI |
-| [#944](https://github.com/hexafe/metroliza/issues/944) | Downstream workflow payload integration over the shared diagnostic foundation |
-| [#952](https://github.com/hexafe/metroliza/issues/952) | Workflow-specific bounded automation, sharing and cleanup evidence |
 | [#949](https://github.com/hexafe/metroliza/issues/949) | Run history and reproducibility manifests |
 | [#943](https://github.com/hexafe/metroliza/issues/943) | Watched folders and scheduled local jobs |
 | [#948](https://github.com/hexafe/metroliza/issues/948) | Approved cross-dataset baselines |
 | [#946](https://github.com/hexafe/metroliza/issues/946) | Cross-product accessibility hardening required by reusable visual recipes |
 | [#947](https://github.com/hexafe/metroliza/issues/947) | Versioned visual recipes and local annotations |
 | [#953](https://github.com/hexafe/metroliza/issues/953) | Portable verifiable evidence bundle |
+
+**Closed issue records for this phase**
+
+| Issue | Recorded scope |
+|---:|---|
+| [#944](https://github.com/hexafe/metroliza/issues/944) | Integrated sanitized bundle and selected-incident export. Any additional workflow payloads follow the applicable Issue scope. |
+| [#952](https://github.com/hexafe/metroliza/issues/952) | Shared workload, cancellation and cleanup envelope with Linux synthetic evidence. Phase 5 workflows apply it within their own Issue scope. |
 
 ### Delivery sequence
 
@@ -512,8 +571,13 @@ Allow safe extension and measured optimization without recreating uncontrolled m
 | [#905](https://github.com/hexafe/metroliza/issues/905) | Canonical imports in behavior tests; compatibility tests isolated |
 | [#906](https://github.com/hexafe/metroliza/issues/906) | Current finite reviewed security exceptions |
 | [#908](https://github.com/hexafe/metroliza/issues/908) | Promote, keep experimental or retire each native candidate |
-| [#928](https://github.com/hexafe/metroliza/issues/928) | Declarative parser lifecycle as the controlled extension foundation |
 | [#951](https://github.com/hexafe/metroliza/issues/951) | Versioned parser/analysis/report extension interfaces |
+
+**Closed issue records for this phase**
+
+| Issue | Recorded scope |
+|---:|---|
+| [#928](https://github.com/hexafe/metroliza/issues/928) | Declarative parser lifecycle as the controlled extension foundation |
 | [#950](https://github.com/hexafe/metroliza/issues/950) | Privacy-reviewed LLM parser-profile generation/repair |
 | [#952](https://github.com/hexafe/metroliza/issues/952) | End-to-end performance and resource envelopes |
 
@@ -521,10 +585,10 @@ Allow safe extension and measured optimization without recreating uncontrolled m
 
 1. Isolate legacy compatibility tests and enforce decreasing import budgets.
 2. Renew/eliminate security findings before expiry.
-3. Complete the #928 parser lifecycle and trust levels first.
+3. Reuse the closed #928 parser lifecycle and trust levels.
 4. Establish #951 parser/analysis/report extension interfaces over #928 and canonical schemas.
-5. Add #950 LLM-assisted generation/repair as an optional consumer of #928/#951, with quarantine,
-   deterministic validation and explicit approval.
+5. Closed #950 records optional LLM-assisted generation and repair, with quarantine, deterministic
+   validation and explicit approval. Preserve those controls as #951 interfaces evolve.
 6. Re-evaluate native candidates against current representative workloads.
 7. Retain only extensions/accelerators with ownership, contracts, parity, packaging and maintenance
    rationale.
@@ -552,13 +616,18 @@ Ship a stable, supported product identity and close scope that otherwise remains
 | Issue | Outcome |
 |---:|---|
 | [#920](https://github.com/hexafe/metroliza/issues/920) | Supported OS/architecture/browser, versioning, packaging and release process |
-| [#901](https://github.com/hexafe/metroliza/issues/901) | Exact-build Windows, Google, notices/hashes and legal evidence |
 | [#938](https://github.com/hexafe/metroliza/issues/938) | Exact-build optional Google conversion evidence with local fallback |
 | [#946](https://github.com/hexafe/metroliza/issues/946) | Keyboard/accessibility baseline and manual smoke |
-| [#952](https://github.com/hexafe/metroliza/issues/952) | Supported workload and packaged resource-behavior evidence |
 | [#955](https://github.com/hexafe/metroliza/issues/955) | Contextual help, current manuals and troubleshooting |
 | [#956](https://github.com/hexafe/metroliza/issues/956) | Legacy Group Comparison/BOM retain/migrate/remove decisions |
 | [#957](https://github.com/hexafe/metroliza/issues/957) | Licensing/activation retain/extract/redesign/remove decision |
+
+**Closed issue records for this phase**
+
+| Issue | Recorded scope |
+|---:|---|
+| [#901](https://github.com/hexafe/metroliza/issues/901) | Historical exact-build Windows, Google, notices/hashes and legal gates for the June RC2 cycle, closed without a release. |
+| [#952](https://github.com/hexafe/metroliza/issues/952) | Shared workload envelope and Linux synthetic resource measurements. Exact-build packaged evidence belongs in [release status](../release_checks/release_status.md). |
 
 ### Exit criteria
 
@@ -576,7 +645,8 @@ Ship a stable, supported product identity and close scope that otherwise remains
 
 ## 12. Suggested milestone mapping
 
-GitHub milestone creation/configuration is tracked by #921. Recommended milestones:
+The original milestone proposal below preserves the phase-to-Issue mapping at that checkpoint.
+Current milestone creation and configuration is tracked by [#921](https://github.com/hexafe/metroliza/issues/921).
 
 | Milestone | Included phases/issues |
 |---|---|
@@ -645,16 +715,17 @@ boundaries:
 
 ## 16. Roadmap maintenance
 
-At least monthly and every release cycle:
+The Product/architecture maintainer reviews this roadmap monthly and each release cycle, whichever
+comes first. The next review is due 2026-12-30 or at the next release-cycle review if earlier.
 
 1. compare this roadmap with open/closed Issues and #925;
 2. verify repository/branch/release snapshot values;
-3. move completed outcomes to release evidence or archive/reference status;
+3. mark closed outcomes as recorded scope or disposition, and link release evidence or the archive;
 4. create/decompose newly approved Issues;
 5. check that every active capability maps to the feature catalog;
 6. review blocked/dependency chains and limit parallel work;
 7. verify security exception dates and manual release gates;
-8. update `Last reviewed` in the same PR.
+8. update `Last reviewed` and `Next review` in the same PR.
 
 The roadmap is not a second task tracker. GitHub Issues hold work; this document explains sequence,
 product gates and dependencies.
