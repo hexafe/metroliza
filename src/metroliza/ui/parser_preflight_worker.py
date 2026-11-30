@@ -7,6 +7,7 @@ from threading import Event
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from metroliza.parsing.preflight import ParsePreflightService
+from metroliza.shared.parse_contracts import ParseRequest
 from metroliza.shared.progress_status import build_three_line_status
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
 
@@ -52,9 +53,7 @@ class ParsePreflightThread(QThread):
         _record_preflight_action(BugReportAction.REPORT_PREFLIGHT_STARTED)
         try:
             result = ParsePreflightService().scan_source(
-                source_path=self.source_path,
-                database_path=self.database_path,
-                metadata_parsing_mode=self.metadata_parsing_mode,
+                request=ParseRequest(self.source_path, self.database_path, self.metadata_parsing_mode),
                 should_cancel=self._cancel_requested.is_set,
                 on_progress=self._on_progress,
             )

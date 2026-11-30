@@ -657,16 +657,30 @@ def test_ci_and_precommit_run_release_hygiene_scan() -> None:
     assert 'htmlcov/' in gitignore
 
 
+def test_ruff_hook_and_ci_share_the_development_pin() -> None:
+    import yaml
+
+    requirements = Path('requirements-dev.txt').read_text(encoding='utf-8')
+    pins = re.findall(r'^ruff==([^\s#]+)$', requirements, flags=re.MULTILINE)
+    assert len(pins) == 1
+
+    precommit = yaml.safe_load(Path('.pre-commit-config.yaml').read_text(encoding='utf-8'))
+    hook_repo = next(repo for repo in precommit['repos']
+                     if repo['repo'] == 'https://github.com/astral-sh/ruff-pre-commit')
+    assert hook_repo['rev'] == f'v{pins[0]}'
+    assert hook_repo['hooks'] == [{'id': 'ruff-check'}]
+
+    workflow = yaml.load(CI_WORKFLOW_PATH.read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
+    steps = workflow['jobs']['static-checks']['steps']
+    install = next(step for step in steps if 'pip install -r requirements-dev.txt' in step.get('run', ''))
+    lint = next(step for step in steps if step.get('name') == 'Ruff lint (full repository)')
+    assert lint['run'] == 'python -m ruff check .'
+    assert steps.index(install) < steps.index(lint)
+    assert install['if'] == lint['if']
+
+
 def test_precommit_security_tools_match_ci_and_development_policy() -> None:
     precommit_config = Path('.pre-commit-config.yaml').read_text(encoding='utf-8')
-    requirements_dev = Path('requirements-dev.txt').read_text(encoding='utf-8')
-    ruff_pin = next(
-        line.split('==', 1)[1].strip()
-        for line in requirements_dev.splitlines()
-        if line.startswith('ruff==')
-    )
-
-    assert f'rev: v{ruff_pin}' in precommit_config
     assert 'id: security-secret-scan' in precommit_config
     assert 'entry: python scripts/security_audit.py --secret-scan-only' in precommit_config
     assert 'pass_filenames: false' in precommit_config
@@ -1371,6 +1385,14 @@ def test_dependabot_version_updates_target_daily_dev_branch() -> None:
     config = yaml.safe_load(Path('.github/dependabot.yml').read_text(encoding='utf-8'))
     assert {update['package-ecosystem'] for update in config['updates']} == {'pip', 'github-actions'}
     assert all(update['target-branch'] == 'dev' for update in config['updates'])
+
+
+def test_dependabot_keeps_ruff_out_of_grouped_python_updates() -> None:
+    import yaml
+
+    config = yaml.safe_load(Path('.github/dependabot.yml').read_text(encoding='utf-8'))
+    update = next(update for update in config['updates'] if update['package-ecosystem'] == 'pip')
+    assert 'ruff' in update['groups']['python-dependencies']['exclude-patterns']
 
 
 def test_release_status_keeps_current_release_line_metadata() -> None:

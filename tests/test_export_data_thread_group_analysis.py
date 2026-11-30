@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
+import pytest
 
 from pathlib import Path
 
@@ -394,6 +395,59 @@ def _seed_grouped_measurements(db_path):
 
     overview_df['GROUP'] = [row['GROUP'] for row in persisted_rows]
     return overview_df[['REPORT_ID', 'REFERENCE', 'DATE', 'SAMPLE_NUMBER', 'GROUP']]
+
+
+@pytest.mark.parametrize("group_b_upper_limit", [0.50, 0.75], ids=["common-limit", "different-limits"])
+def test_reports_outputs_require_common_geometric_limits_for_capability(
+    tmp_path, qapplication_session, group_b_upper_limit,
+):
+    database = str(tmp_path / "reports.sqlite")
+    grouping = _seed_grouped_measurements(database)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.executemany(
+            "UPDATE report_measurements SET ax='TP', meas=dev, nominal=0, tol_minus=0, "
+            "tol_plus=? WHERE report_id=?",
+            [(0.50 if row.GROUP == "A" else group_b_upper_limit, row.REPORT_ID)
+             for row in grouping.itertuples(index=False)],
+        )
+    workbook, dashboard = tmp_path / "reports.xlsx", tmp_path / "reports.html"
+    request = ExportRequest(
+        paths=AppPaths(db_file=database, excel_file=str(workbook), html_dashboard_file=str(dashboard)),
+        options=ExportOptions(
+            generate_html_dashboard=True, generate_summary_sheet=False, group_analysis_level="standard",
+        ),
+        grouping_df=grouping,
+    )
+    export = ExportDataThread(request)
+    export.run()
+    assert export.export_run_result.status in (ExportRunStatus.COMPLETE, ExportRunStatus.COMPLETE_WITH_OMISSIONS)
+
+    # The companion dashboard owns the detailed Group Analysis for manual assignments.
+    workbook_only = tmp_path / "reports-with-group-analysis.xlsx"
+    workbook_export = ExportDataThread(replace(
+        request,
+        paths=AppPaths(db_file=database, excel_file=str(workbook_only)),
+        options=replace(request.options, generate_html_dashboard=False),
+    ))
+    workbook_export.run()
+    assert workbook_export.export_run_result.status in (
+        ExportRunStatus.COMPLETE, ExportRunStatus.COMPLETE_WITH_OMISSIONS,
+    )
+    sheet = _xlsx_sheet_text_values(workbook_only, "Group Analysis")
+    html = dashboard.read_text(encoding="utf-8")
+    metric = html.split('<article id="group-metric-001"', 1)[1]
+    for name in ("Descriptive stats", "Pairwise comparisons"):
+        assert name in sheet
+        assert name in metric
+    descriptive_table = metric.split("Descriptive stats</div>", 1)[1].split("</table>", 1)[0]
+    if group_b_upper_limit == 0.50:
+        assert "Cpk+" in sheet
+        assert "<th>Cpk+</th>" in descriptive_table
+    else:
+        assert any("Capability is disabled" in text for text in sheet)
+        assert "Pairwise yes; capability off" in metric
+        assert "Cpk+" not in sheet
+        assert "<th>Cpk+</th>" not in descriptive_table
 
 
 class TestExportDataThreadGroupAnalysis(unittest.TestCase):

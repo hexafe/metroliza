@@ -1,8 +1,11 @@
 from contextlib import closing
 from io import BytesIO
+import os
 from pathlib import Path
 import shutil
 import sqlite3
+import subprocess
+import sys
 import tarfile
 from types import SimpleNamespace
 import zipfile
@@ -23,6 +26,90 @@ from metroliza.shared.parse_contracts import ParseRequest
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "pdf" / "cmm_smoke_fixture.pdf"
+
+
+def test_preflight_rejects_an_invalid_or_conflicting_parse_request(tmp_path):
+    scanner = ParsePreflightService()
+    request = ParseRequest(str(tmp_path), str(tmp_path / "not-created.db"), "light")
+
+    with pytest.raises(TypeError, match="Pass a ParseRequest or separate"):
+        scanner.scan_source(request=request, source_path=tmp_path)
+    with pytest.raises(TypeError, match="arguments are required"):
+        scanner.scan_source(source_path=tmp_path, metadata_parsing_mode="light")
+    with pytest.raises(ValueError, match="Unsupported metadata parsing mode"):
+        scanner.scan_source(request=ParseRequest(request.source_directory, request.db_file, "invalid"))
+    assert not Path(request.db_file).exists()
+
+
+def test_typed_preflight_runs_real_review_without_importing_qt(tmp_path):
+    source = tmp_path / "reports"
+    source.mkdir()
+    for name in ("first.pdf", "same-content.pdf"):
+        shutil.copyfile(FIXTURE, source / name)
+    (source / "empty.pdf").touch()
+    database = tmp_path / "review-only.sqlite"
+    repo = Path(__file__).resolve().parents[1]
+    script = """
+import importlib.abc
+from pathlib import Path
+import sys
+
+attempted_qt_imports = []
+
+class ForbidQt(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.partition('.')[0] == 'PyQt6':
+            attempted_qt_imports.append(fullname)
+            raise AssertionError(fullname)
+
+sys.meta_path.insert(0, ForbidQt())
+from metroliza.parsing import preflight
+from metroliza.parsing.preflight import ParsePreflightService, ParsePreflightStatus
+from metroliza.shared.parse_contracts import ParseRequest
+
+repo, source, database = map(Path, sys.argv[1:])
+assert Path(preflight.__file__).resolve() == repo / 'src/metroliza/parsing/preflight.py'
+scanner = ParsePreflightService()
+request = ParseRequest(str(source), str(database), 'fast')
+progress = []
+review = scanner.scan_source(
+    request=request, workers=1, on_progress=lambda *event: progress.append(event),
+)
+legacy = scanner.scan_source(
+    source_path=source, database_path=database, metadata_parsing_mode='light', workers=1,
+)
+assert review == legacy and review.result_id == legacy.result_id
+assert not review.cancelled
+assert [entry.status for entry in review.files] == [
+    ParsePreflightStatus.UNREADABLE, ParsePreflightStatus.READY, ParsePreflightStatus.DUPLICATE,
+]
+assert review.files[0].reason_codes == ('source_unreadable',)
+assert review.files[1].parser_id == 'cmm'
+assert 'duplicate_in_selected_source' in review.files[2].reason_codes
+assert progress == [(1, 3, 'empty.pdf'), (2, 3, 'first.pdf'), (3, 3, 'same-content.pdf')]
+
+progress.clear()
+cancelled = scanner.scan_source(
+    request=request, workers=1, on_progress=lambda *event: progress.append(event),
+    should_cancel=lambda: len(progress) == 2,
+)
+assert cancelled.cancelled and cancelled.files == review.files[:2]
+assert progress == [(1, 3, 'empty.pdf'), (2, 3, 'first.pdf')]
+assert not database.exists()
+assert not attempted_qt_imports
+assert not any(name.partition('.')[0] == 'PyQt6' for name in sys.modules)
+"""
+    subprocess.run(
+        [sys.executable, "-c", script, str(repo), str(source), str(database)],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONPATH": os.pathsep.join((str(repo / "src"), str(repo))),
+        },
+        check=True,
+        timeout=30,
+    )
 
 
 def test_preflight_is_non_mutating_and_parser_resolution_is_rename_invariant(tmp_path):
