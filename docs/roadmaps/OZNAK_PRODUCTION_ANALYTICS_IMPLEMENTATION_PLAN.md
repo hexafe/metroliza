@@ -1,7 +1,9 @@
 # Oznak Production Analytics Implementation Plan
 
 Created: 2026-05-11
-Status: Active production-analytics roadmap. New Metroliza implementation work
+Status: Design reference. Current tabular and production-analytics scope is tracked by
+[#939](https://github.com/hexafe/metroliza/issues/939) and [#940](https://github.com/hexafe/metroliza/issues/940)
+in the [project roadmap](../project/roadmap.md). New Metroliza implementation work
 must target canonical `src/metroliza/*` paths; `modules.*` remains a
 compatibility namespace only.
 

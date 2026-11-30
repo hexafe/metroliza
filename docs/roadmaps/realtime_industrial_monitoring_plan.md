@@ -2,8 +2,9 @@
 
 ## Status
 
-Active plan for introducing realtime industrial monitoring as a separate layer
-from manual Industrial Data fetches, CSV Summary, and report parsing.
+Historical rollout reference for introducing realtime industrial monitoring as a separate layer
+from manual Industrial Data fetches, CSV Summary, and report parsing. Current work is scoped in
+[#941](https://github.com/hexafe/metroliza/issues/941) and the [project roadmap](../project/roadmap.md).
 
 The operator-facing guide is
 [Realtime Industrial Monitoring](../user_manual/realtime_industrial_monitoring.md).

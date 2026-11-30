@@ -1,5 +1,8 @@
 # Rust Acceleration Scope Decision Record
 
+Status: Decision record. Current candidate re-evaluation is scoped in
+[#908](https://github.com/hexafe/metroliza/issues/908) and the [project roadmap](../project/roadmap.md).
+
 ## Objective
 Define when introducing Rust is justified, where it is currently out of scope, and what evidence is required before any Python path is promoted to native-default mode.
 

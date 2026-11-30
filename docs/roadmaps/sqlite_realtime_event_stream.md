@@ -2,7 +2,8 @@
 
 ## Status
 
-Implemented as a local orchestration layer for realtime industrial monitoring.
+Implemented design reference for the local orchestration layer used by realtime industrial
+monitoring. Follow [#941](https://github.com/hexafe/metroliza/issues/941) for current delivery scope.
 
 ## Purpose
 

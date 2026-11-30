@@ -5,8 +5,8 @@ Last updated: 2026-04-26
 Codex resume keywords: tests cleanup, test cleanup, useless tests, stale tests,
 remove old feature tests.
 
-This is the next-session entry point for pruning low-value Metroliza tests.
-The 2026-04-26 cleanup pass below is complete. Do not start by deleting broad
+Status: Completed record for the 2026-04-26 cleanup pass on low-value Metroliza tests.
+The [project roadmap](../project/roadmap.md) links current work. Do not start by deleting broad
 groups of tests. First re-check the current worktree because this branch is
 dirty and OCR/report-metadata work may still be moving.
 

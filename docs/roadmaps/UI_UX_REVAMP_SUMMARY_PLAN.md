@@ -2,6 +2,9 @@
 
 Last updated: 2026-05-09
 
+Status: Historical design reference. Branch status and revamp phases below describe the May 2026
+work. The [project roadmap](../project/roadmap.md) links current work to GitHub Issues.
+
 ## Scope
 
 This is the repo-local plan for a focused UI/UX revamp of the Metroliza desktop app and exported HTML dashboard. It combines the earlier branch-local UI plan with the May 2026 audit of `src/metroliza/ui/main_window.py`, `src/metroliza/ui/export_dialog.py`, `src/metroliza/ui/parsing_dialog.py`, `src/metroliza/ui/modify_db.py`, `src/metroliza/ui/characteristic_mapping_dialog.py`, and the shared CSV/Excel analytics surface in `src/metroliza/ui/industrial_analytics_dialog.py`.

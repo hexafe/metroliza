@@ -2,8 +2,9 @@
 
 Last updated: 2026-04-28 22:09 Europe/Warsaw
 
-This is the canonical next-session entry point for Metroliza OCR benchmarking,
-OCR acceleration, and parser metadata performance work.
+Status: Historical benchmarking handoff for OCR acceleration and parser metadata performance.
+For current work, use the [project roadmap](../project/roadmap.md),
+[#918](https://github.com/hexafe/metroliza/issues/918) and the applicable parser/OCR Issue.
 
 ## Post-Reorganization Path Policy
 

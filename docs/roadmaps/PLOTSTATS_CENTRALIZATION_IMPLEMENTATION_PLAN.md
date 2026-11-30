@@ -1,7 +1,8 @@
 # hexafe-plotstats Centralization Implementation Plan
 
 Date: 2026-05-21
-Status: future implementation plan
+Status: Design reference. Current scope and parity gates are in
+[#907](https://github.com/hexafe/metroliza/issues/907) and the [project roadmap](../project/roadmap.md).
 
 ## Goal
 

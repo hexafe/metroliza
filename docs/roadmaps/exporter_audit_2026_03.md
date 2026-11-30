@@ -1,5 +1,9 @@
 # Exporter Audit (2026-03)
 
+Status: Historical audit reference. The Phase B sequence below preserves the original proposals.
+Current exporter follow-up is scoped in [#903](https://github.com/hexafe/metroliza/issues/903)
+and the [project roadmap](../project/roadmap.md).
+
 ## Goal
 Assess whether export-path refactoring is still needed after the recent RC2 stabilization slices, and identify the next highest-value follow-up work.
 

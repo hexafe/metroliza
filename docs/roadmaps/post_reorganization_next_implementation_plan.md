@@ -1,7 +1,8 @@
 # Post-Reorganization Next Implementation Plan
 
 Created: 2026-05-31
-Status: Active post-reorganization implementation plan
+Status: Historical planning reference. Proposed steps and branch references reflect the
+post-reorganization checkpoint. The [project roadmap](../project/roadmap.md) links current Issues.
 
 ## Context
 

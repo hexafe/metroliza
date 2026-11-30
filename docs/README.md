@@ -1,6 +1,6 @@
 # Documentation Index
 
-This directory contains active operational, maintenance, project, and end-user documentation.
+This directory contains current project, operations and end-user documentation, along with historical records.
 
 ## Project control
 
@@ -11,7 +11,7 @@ Start here for current product scope, architecture, planning, and development pr
 - `project/product_specification.md` — product personas, workflows, functional/non-functional requirements, boundaries, and release-quality target.
 - `project/feature_catalog.md` — capability maturity, roadmap phase, dependencies, completion rules, and tracking Issues.
 - `project/architecture.md` — canonical package ownership, data flows, compatibility/native policies, and active architecture risks.
-- `project/roadmap.md` — single current planning overview backed by GitHub Issues.
+- [`project/roadmap.md`](project/roadmap.md) — single current planning overview backed by open GitHub Issues.
 - `project/development_workflow.md` — issue-first workflow, active development/release branch rules, validation tiers, and definitions of ready/done.
 - [`project/versioning_policy.md`](project/versioning_policy.md) — accepted semantic development/RC/stable versions, actual build dates, immutable packages and the two additional 1.0 product targets (#1228/#920).
 - `project/chatgpt_workspace.md` — recommended ChatGPT project sources, control chats, Issue-specific chat workflow, and privacy rules.
@@ -66,46 +66,33 @@ Start here for current product scope, architecture, planning, and development pr
 - `parser_plugins/README.md` — active hub for declarative parser profiles, self-contained LLM handoff packages, package integrity checks, repair prompts, validation, installation, and rollout docs.
 - `parser_plugins/parser_plugin_specification.md` — exact contract for declarative Metroliza parser profiles, generated handoff packages, V2 parser output, runtime discovery, and advanced generated parser plugins.
 - `parser_plugins/non_technical_workflow.md` — non-technical step-by-step workflow for adding a new supplier report parser.
-- `roadmaps/2026_03_rc2_stabilization_execution.md` — RC2 stabilization closeout/reference tracker for the completed parity-first slice.
-- `roadmaps/OCR_BENCHMARKING_MASTER.md` — canonical OCR benchmarking, acceleration, privacy, and next-session handoff.
-- `roadmaps/OZNAK_PRODUCTION_ANALYTICS_IMPLEMENTATION_PLAN.md` — active production-analytics roadmap using canonical `src/metroliza/*` implementation paths.
-- `roadmaps/realtime_industrial_monitoring_plan.md` — active rollout plan for realtime industrial monitoring source safety, replay, operator workflow, and rollback.
-- `roadmaps/sqlite_realtime_event_stream.md` — local SQLite event-log design for realtime industrial sample, detector, replay, and consumer orchestration.
-- `roadmaps/PLOTSTATS_CENTRALIZATION_IMPLEMENTATION_PLAN.md` — future implementation plan for moving reusable Metroliza plot definitions into `hexafe-plotstats`.
-- `roadmaps/static_population_layer_dashboard_plan.md` — completed implementation record for static large-group layer optimization in large HTML dashboards.
-- `roadmaps/directory_reorganization_long_term.md` — completed directory reorganization record for the canonical `src/metroliza/` layout, legacy shims, packaging guardrails, and validation evidence.
-- `roadmaps/post_reorganization_next_implementation_plan.md` — active next implementation plan after the completed directory reorganization.
-- `roadmaps/full_module_audit_2026_06.md` — active full-module audit matrix, implemented fixes, and deferred follow-up backlog.
-- `roadmaps/exporter_audit_2026_03.md` — focused exporter-path follow-up audit with the remaining structural refactor backlog.
-- `roadmaps/rust_acceleration_scope.md` — native-acceleration scope and promotion-gate decision record.
 
 ## Roadmap inventory
 
-The canonical current project roadmap is `project/roadmap.md` and is backed by GitHub Issues.
-Use the inventory below before assigning work from `docs/roadmaps/`. These entries are supporting
-domain plans, decision records, closeout evidence, or historical handoffs. Active entries can
-inform an Issue, but an unchecked bullet alone does not schedule implementation.
+The [project roadmap](project/roadmap.md) links current work to open GitHub Issues. The records
+below stay at their existing paths to preserve citations. Dates, checklists and outstanding work in
+those records describe their original scope. Follow the linked Issues for current scope and approval.
 
 | Roadmap | Status | Notes |
 |---|---|---|
-| `roadmaps/post_reorganization_next_implementation_plan.md` | Active reference pending #902 | Post-reorganization workstream hub; verify every item against current code and GitHub Issues before assignment. |
-| `roadmaps/full_module_audit_2026_06.md` | Active reference pending #902 | Audit matrix with fixes and deferred findings; some deferred work is already implemented in later RC2 builds. |
-| `roadmaps/OZNAK_PRODUCTION_ANALYTICS_IMPLEMENTATION_PLAN.md` | Active domain plan pending #902 | Production and tabular analytics plan; paths are canonicalized to `src/metroliza/*`. |
-| `roadmaps/realtime_industrial_monitoring_plan.md` | Active domain plan pending #902 | Realtime industrial monitoring rollout plan for source safety, replay, operator workflow, and rollback. |
-| `roadmaps/sqlite_realtime_event_stream.md` | Active domain/reference pending #902 | SQLite-backed local event stream and consumer-offset design for realtime industrial monitoring. |
-| `roadmaps/OCR_BENCHMARKING_MASTER.md` | Active domain plan pending #902 | OCR benchmarking and acceleration handoff; new work follows canonical project/Issue policy. |
-| `roadmaps/static_population_layer_dashboard_plan.md` | Completed record | Static large-group layer optimization closeout for large CSV Summary dashboards and shared dashboard renderer parity. |
-| `roadmaps/PLOTSTATS_CENTRALIZATION_IMPLEMENTATION_PLAN.md` | Future reference; tracked by #907 | Plotstats boundary migration plan. |
-| `roadmaps/exporter_audit_2026_03.md` | Active follow-up; tracked by #903 | Exporter Phase-B structural backlog after RC2 seam closeout. |
-| `roadmaps/rust_acceleration_scope.md` | Active decision record; tracked by #908 | Native-acceleration promotion gate and candidate-scope decision record. |
-| `roadmaps/directory_reorganization_long_term.md` | Completed record | Directory reorganization closeout and compatibility-shim policy. |
-| `roadmaps/2026_03_rc2_stabilization_execution.md` | Completed record | RC2 export-path stabilization closeout; `modules/*` references are historical. |
-| `roadmaps/UI_UX_RELEASE_FIX_PLAN.md` | Completed record | May 2026 UI/UX release-fix closeout; pre-reorganization path references are historical. |
-| `roadmaps/UI_UX_REVAMP_SUMMARY_PLAN.md` | Reference record | UI/UX revamp design principles and remaining polish guidance. |
-| `roadmaps/TESTS_CLEANUP_PLAN.md` | Completed record | Test-cleanup closeout and future cleanup cautions. |
-| `roadmaps/METROLIZA_AUDIT_NEXT_SESSION.md` | Historical handoff | April 2026 audit handoff; refresh before assigning new work. |
-| `roadmaps/OCR_TEST_CLEANUP_NEXT_SESSION_README.md` | Historical handoff | OCR/test-cleanup handoff after the 2026-04-28 pass. |
-| `roadmaps/OZNAK_METROLIZA_INTEGRATION_AUDIT_PLAN.md` | Historical implementation record | Oznak integration branch record; new industrial work should use current Issues and validated domain docs. |
+| [`roadmaps/post_reorganization_next_implementation_plan.md`](roadmaps/post_reorganization_next_implementation_plan.md) | Historical planning reference | May 2026 workstreams after package reorganization. Follow the project roadmap for current work. |
+| [`roadmaps/full_module_audit_2026_06.md`](roadmaps/full_module_audit_2026_06.md) | Historical audit reference | June 2026 findings and deferrals. Review the [260609](release_checks/full_module_audit_2026-06-08.md) and [260711](release_checks/rc2_audit_pass2_release_check_2026-07-11.md) release checks before proposing follow-ups through [#974](https://github.com/hexafe/metroliza/issues/974). |
+| [`roadmaps/OZNAK_PRODUCTION_ANALYTICS_IMPLEMENTATION_PLAN.md`](roadmaps/OZNAK_PRODUCTION_ANALYTICS_IMPLEMENTATION_PLAN.md) | Design reference | Production and tabular analytics design. Current scope is in [#939](https://github.com/hexafe/metroliza/issues/939) and [#940](https://github.com/hexafe/metroliza/issues/940). |
+| [`roadmaps/realtime_industrial_monitoring_plan.md`](roadmaps/realtime_industrial_monitoring_plan.md) | Historical rollout reference | Source safety, replay, operator workflow and rollback. Follow [#941](https://github.com/hexafe/metroliza/issues/941). |
+| [`roadmaps/sqlite_realtime_event_stream.md`](roadmaps/sqlite_realtime_event_stream.md) | Implemented design reference | Local SQLite event log, replay and consumer offsets. |
+| [`roadmaps/OCR_BENCHMARKING_MASTER.md`](roadmaps/OCR_BENCHMARKING_MASTER.md) | Historical benchmarking handoff | OCR benchmark, acceleration and privacy evidence. Follow [#918](https://github.com/hexafe/metroliza/issues/918) and the applicable parser/OCR Issue. |
+| [`roadmaps/static_population_layer_dashboard_plan.md`](roadmaps/static_population_layer_dashboard_plan.md) | Completed record | Static large-group layer optimization closeout and shared dashboard renderer parity. |
+| [`roadmaps/PLOTSTATS_CENTRALIZATION_IMPLEMENTATION_PLAN.md`](roadmaps/PLOTSTATS_CENTRALIZATION_IMPLEMENTATION_PLAN.md) | Design reference | Plotstats boundary proposal. Follow [#907](https://github.com/hexafe/metroliza/issues/907). |
+| [`roadmaps/exporter_audit_2026_03.md`](roadmaps/exporter_audit_2026_03.md) | Historical audit reference | Exporter Phase B after RC2 seam closeout. Follow [#903](https://github.com/hexafe/metroliza/issues/903). |
+| [`roadmaps/rust_acceleration_scope.md`](roadmaps/rust_acceleration_scope.md) | Decision record | Native promotion gates and candidate scope. Follow [#908](https://github.com/hexafe/metroliza/issues/908). |
+| [`roadmaps/directory_reorganization_long_term.md`](roadmaps/directory_reorganization_long_term.md) | Completed record | Canonical `src/metroliza/` layout, compatibility shims, packaging guardrails and validation. |
+| [`roadmaps/2026_03_rc2_stabilization_execution.md`](roadmaps/2026_03_rc2_stabilization_execution.md) | Completed record | March 2026 RC2 parity-first export stabilization closeout. |
+| [`roadmaps/UI_UX_RELEASE_FIX_PLAN.md`](roadmaps/UI_UX_RELEASE_FIX_PLAN.md) | Completed record | May 2026 UI/UX release-fix closeout. |
+| [`roadmaps/UI_UX_REVAMP_SUMMARY_PLAN.md`](roadmaps/UI_UX_REVAMP_SUMMARY_PLAN.md) | Historical design reference | May 2026 UI/UX revamp design and polish proposals. |
+| [`roadmaps/TESTS_CLEANUP_PLAN.md`](roadmaps/TESTS_CLEANUP_PLAN.md) | Completed record | April 2026 test-cleanup closeout and cautions. |
+| [`roadmaps/METROLIZA_AUDIT_NEXT_SESSION.md`](roadmaps/METROLIZA_AUDIT_NEXT_SESSION.md) | Historical handoff | April 2026 module audit handoff. |
+| [`roadmaps/OCR_TEST_CLEANUP_NEXT_SESSION_README.md`](roadmaps/OCR_TEST_CLEANUP_NEXT_SESSION_README.md) | Historical handoff | OCR/test-cleanup handoff after the 2026-04-28 pass. |
+| [`roadmaps/OZNAK_METROLIZA_INTEGRATION_AUDIT_PLAN.md`](roadmaps/OZNAK_METROLIZA_INTEGRATION_AUDIT_PLAN.md) | Historical implementation record | Completed work on the Oznak integration branch. |
 
 ## Active end-user manual area
 
@@ -114,6 +101,9 @@ Use `docs/user_manual/` as the canonical home for active end-user guides.
 The legacy `docs/group_analysis/user_manual.md` path is retained only as a redirect stub. The active Group Analysis worksheet manual now lives under `docs/user_manual/group_analysis/`, and historical design notes live under `docs/archive/2026/feature-group-analysis/`.
 
 ## Historical and superseded planning context
+
+The [2026 archive index](archive/2026/README.md) lists retired plans and checklists, including the
+original implementation tracker, cleanup plan and Google Sheets migration plan.
 
 - `archive/2026/feature-group-analysis/` — historical Group Analysis implementation-cycle workspace archived after feature completion.
 - `archive/2026/feature-group-comparison-xlsx/` — historical pre-consolidation Group Comparison XLSX planning workspace.
@@ -142,10 +132,7 @@ The legacy `docs/group_analysis/user_manual.md` path is retained only as a redir
 
 Canonical release operations docs (release gate/source-of-truth set):
 
-- `release_checks/release_status.md` — current release operational status and entry-point links, including build `260711` detailed audit pass-two evidence.
-- `release_checks/rc2_branch_transition_decision_2026-08-22.md` — exact automatic validation evidence, `develop`/release/transition branch decision, and explicit no-go for `master` pending #901.
-- `release_checks/rc2_audit_pass2_release_check_2026-07-11.md` — build `260711` detailed repository audit implementation, exact local CI-parity validation, and remaining packaging, push, Google, legal, and clean-machine blockers.
-- `release_checks/rc2_full_repo_hardening_2026-07-09.md` — historical build `260709` first-pass audit implementation and local validation.
+- [`release_checks/release_status.md`](release_checks/release_status.md) — canonical current release status and evidence links.
 - `release_checks/release_candidate_checklist.md` — primary RC gate checklist and required sign-offs.
 - `release_checks/open_testing_runbook.md` — open-testing execution runbook and evidence expectations.
 - `release_checks/branching_strategy.md` — authoritative branch naming/rules used during release work.
@@ -160,6 +147,9 @@ Canonical release operations docs (release gate/source-of-truth set):
 
 Historical RC/rc2 evidence:
 
+- [`release_checks/rc2_branch_transition_decision_2026-08-22.md`](release_checks/rc2_branch_transition_decision_2026-08-22.md) — historical branch decision, automatic validation and the `master` no-go at that checkpoint. The June RC2 cycle closed without promotion under [#901](https://github.com/hexafe/metroliza/issues/901).
+- [`release_checks/rc2_audit_pass2_release_check_2026-07-11.md`](release_checks/rc2_audit_pass2_release_check_2026-07-11.md) — build `260711` audit fixes, local CI-parity validation and manual gates outstanding at that checkpoint.
+- [`release_checks/rc2_full_repo_hardening_2026-07-09.md`](release_checks/rc2_full_repo_hardening_2026-07-09.md) — build `260709` first-pass audit implementation and local validation.
 - `release_checks/rc2_release_audit_2026-05-17.md` — historical RC2 release audit evidence and blocker summary.
 - `release_checks/rc2_performance_optimization_check_2026-05-20.md` — CSV Summary/grouping/dashboard performance optimization evidence and remaining bottlenecks.
 - `release_checks/full_module_audit_2026-06-08.md` — build `260609` full-module audit hardening release-check evidence.
@@ -189,5 +179,5 @@ Retired planning/temporary docs are under `archive/`.
 - [External recovery receipts](engineering/repo-cleanup-external-recovery.json)
 - [Historical test build261021 provenance](archive/2026/build-261021-provenance/README.md)
 - [Accepted candidate build 261029 archive](archive/2026/build-261029-provenance/README.md) and [tester EXE acceptance packet](release_checks/rc1_261029_exe_acceptance_2026-10-30.md)
-- [Current candidate build 261031 archive](archive/2026/build-261031-provenance/README.md) and [tester ZIP acceptance packet](release_checks/rc1_261031_zip_acceptance_2026-10-31.md)
-- [Live execution ledger #1153](https://github.com/hexafe/metroliza/issues/1153)
+- [Candidate build 261031 archive](archive/2026/build-261031-provenance/README.md) and [tester ZIP acceptance packet](release_checks/rc1_261031_zip_acceptance_2026-10-31.md)
+- [RC1 integration and cleanup ledger #1153](https://github.com/hexafe/metroliza/issues/1153)
