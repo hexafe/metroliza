@@ -6,8 +6,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import sys
+from contextlib import suppress
 from pathlib import Path
 from urllib.request import urlopen
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -37,21 +39,31 @@ def fetch_model(name: str, *, url: str, expected_sha256: str, output_dir: Path, 
             "Rerun with --force to replace it."
         )
 
-    temp_path = output_path.with_suffix(output_path.suffix + ".tmp")
+    temp_path = output_path.with_name(f".{output_path.name}.{uuid4().hex}.tmp")
     print(f"fetch {name}")
-    with urlopen(url, timeout=120) as response, temp_path.open("wb") as handle:
-        while True:
-            chunk = response.read(1024 * 1024)
-            if not chunk:
-                break
-            handle.write(chunk)
+    owns_temp = False
+    try:
+        with temp_path.open("xb") as handle:
+            owns_temp = True
+            with urlopen(url, timeout=120) as response:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    handle.write(chunk)
 
-    actual_sha256 = _sha256(temp_path)
-    if actual_sha256 != expected_sha256:
-        temp_path.unlink(missing_ok=True)
-        raise SystemExit(f"{name} SHA256 mismatch: got {actual_sha256}, expected {expected_sha256}")
+        actual_sha256 = _sha256(temp_path)
+        if actual_sha256 != expected_sha256:
+            raise SystemExit(f"{name} SHA256 mismatch: got {actual_sha256}, expected {expected_sha256}")
 
-    temp_path.replace(output_path)
+        temp_path.replace(output_path)
+    except BaseException:
+        if owns_temp:
+            # Cleanup must preserve the download failure, including on interruption.
+            with suppress(BaseException):
+                temp_path.unlink(missing_ok=True)
+        raise
+
     print(f"ok fetched {output_path}")
     return output_path
 

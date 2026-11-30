@@ -58,7 +58,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "8f9ad2595370833868b95f3395bf2d1450e2e41debd22a701c696d013ae7ee2a",
+      "fingerprint": "33077a71565c1b1eef5632d2e9bb6af4cbd60a8ee3e0f99d354c2b4a39e4ac3e",
       "test_id": "B310",
       "path": "scripts/fetch_rapidocr_models.py",
       "owner": "Security review",
