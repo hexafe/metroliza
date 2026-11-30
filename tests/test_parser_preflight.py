@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import tempfile
 from types import SimpleNamespace
 import zipfile
 
@@ -39,6 +40,32 @@ def test_preflight_rejects_an_invalid_or_conflicting_parse_request(tmp_path):
     with pytest.raises(ValueError, match="Unsupported metadata parsing mode"):
         scanner.scan_source(request=ParseRequest(request.source_directory, request.db_file, "invalid"))
     assert not Path(request.db_file).exists()
+
+
+def test_builtin_archive_scan_uses_no_database_or_live_registry(tmp_path, monkeypatch):
+    archive_path = tmp_path / "reports.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.write(FIXTURE, "cmm.pdf")
+        archive.write(FIXTURE, "cmm-copy.pdf")
+    archive_bytes = archive_path.read_bytes()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A built-in source scan must not query a database or refresh the registry")
+
+    monkeypatch.setattr(report_parser_factory, "get_registry_snapshot", forbidden)
+    monkeypatch.setattr(preflight_module, "load_existing_report_fingerprints", forbidden)
+    review = ParsePreflightService().scan_builtin_source(archive_path)
+
+    assert review.database_path == ""
+    assert [item.status for item in review.files] == [
+        ParsePreflightStatus.READY, ParsePreflightStatus.DUPLICATE,
+    ]
+    assert {item.parser_id for item in review.files} == {"cmm"}
+    assert not list(scratch.iterdir())
+    assert archive_path.read_bytes() == archive_bytes
 
 
 def test_typed_preflight_runs_real_review_without_importing_qt(tmp_path):

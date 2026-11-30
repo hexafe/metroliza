@@ -21,6 +21,23 @@ read or is unsupported, 1 indicates an unexpected error, and 130 means
 validation was interrupted. The command reads only the workspace file. Opening
 it in Reports checks whether its referenced inputs are still available and match.
 
+### Check a report source from the command line
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.cli preflight "reports" --json
+```
+
+Supply a PDF, folder, or an archive supported by Reports. Preflight uses the built-in CMM
+PDF parser. Configured plugins and profiles are skipped. The command checks source content
+and counts identical copies within that source. It uses no database, starts no import or OCR,
+and removes any temporary archive extraction. Omit `--json` for a human-readable summary.
+
+JSON uses schema version 1 and includes status counts only, without paths or report data.
+Exit code 0 (`ready`) means all discovered reports are ready or duplicates within the source.
+Exit code 2 means no supported reports (`empty`) or there are files that need review (`issues`),
+including an unreadable or missing source. Exit code 1 means an unexpected error, and 130 means
+cancellation. Counts are `null` when the command could not return a scan result.
+
 **Home** shows the current source and database, the active report task or last result,
 and one recommended next action. Paths are read-only, selectable, and offer **Copy path** in their context menu
 with the full path on hover. After a successful import or opening a database containing
