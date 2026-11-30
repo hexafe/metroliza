@@ -31,12 +31,14 @@ Supply a PDF, folder, or an archive supported by Reports. Preflight uses the bui
 PDF parser. Configured plugins and profiles are skipped. The command checks source content
 and counts identical copies within that source. It uses no database, starts no import or OCR,
 and removes any temporary archive extraction. Omit `--json` for a human-readable summary.
+Run the command in a fresh Python process. If its PDF backend was already loaded at startup,
+preflight stops with an unexpected error before reading the source.
 
 JSON uses schema version 1 and includes status counts only, without paths or report data.
 Exit code 0 (`ready`) means all discovered reports are ready or duplicates within the source.
 Exit code 2 means no supported reports (`empty`) or there are files that need review (`issues`),
-including an unreadable or missing source. Exit code 1 means an unexpected error, and 130 means
-cancellation. Counts are `null` when the command could not return a scan result.
+including a missing source or unreadable files or folders. Exit code 1 means an unexpected error,
+and 130 means cancellation. Counts are `null` when the command could not return a scan result.
 
 **Home** shows the current source and database, the active report task or last result,
 and one recommended next action. Paths are read-only, selectable, and offer **Copy path** in their context menu

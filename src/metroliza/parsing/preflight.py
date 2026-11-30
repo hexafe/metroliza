@@ -1039,6 +1039,22 @@ def _resolve_scan_arguments(
     return source_path, database_path, metadata_parsing_mode
 
 
+def _report_source_paths(
+    scan_root: Path,
+    *,
+    on_walk_error: Callable[[OSError], None] | None = None,
+) -> Iterable[Path]:
+    if scan_root.is_file():
+        return (scan_root,)
+    if on_walk_error is None:
+        return scan_root.rglob("*")
+    return (
+        Path(folder) / name
+        for folder, _directories, names in os.walk(scan_root, onerror=on_walk_error)
+        for name in names
+    )
+
+
 class ParsePreflightService:
     """Discover and classify reports without writing to the destination database."""
 
@@ -1254,10 +1270,16 @@ class ParsePreflightService:
             return [], [_unreadable_entry(scan_root.name or str(scan_root), scan_root, "Source does not exist")]
 
         supported_extensions = supported_report_file_extensions(registry_snapshot=registry_snapshot)
-        candidates: Iterable[Path]
-        candidates = (scan_root,) if scan_root.is_file() else scan_root.rglob("*")
         discovered: list[tuple[Path, str]] = []
         failures: list[ParseFilePreflight] = []
+
+        def record_walk_error(error: OSError) -> None:
+            path = Path(error.filename or scan_root)
+            failures.append(_unreadable_entry(path.name or str(path), path, str(error)))
+
+        candidates = _report_source_paths(
+            scan_root, on_walk_error=record_walk_error if registry_snapshot is not None else None,
+        )
         try:
             for path in candidates:
                 if not path.is_file() or path.suffix.lower() not in supported_extensions:

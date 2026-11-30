@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 from pathlib import Path
 import subprocess
@@ -43,6 +42,16 @@ def deny_side_effects(event, args):
         deny(event)
     if event == 'open' and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
         deny('open for writing')
+
+if denied_folder := os.environ.get('METROLIZA_TEST_DENIED_FOLDER'):
+    original_scandir = os.scandir
+
+    def deny_folder(path):
+        if not isinstance(path, int) and os.fspath(path) == denied_folder:
+            raise PermissionError(13, 'Access denied', denied_folder)
+        return original_scandir(path)
+
+    os.scandir = deny_folder
 
 sys.meta_path.insert(0, ForbiddenImports())
 sys.addaudithook(deny_side_effects)
@@ -116,18 +125,22 @@ def test_workspace_cli_sanitizes_execution_failure(monkeypatch, capsys, failure,
 
 @pytest.mark.parametrize("case,status,exit_code", [
     ("valid", "ready", 0), ("mixed", "issues", 2),
-    ("missing", "issues", 2), ("empty", "empty", 2),
+    ("denied", "issues", 2), ("missing", "issues", 2), ("empty", "empty", 2),
 ])
 def test_source_preflight_cli_is_read_only_and_uses_builtins(tmp_path, case, status, exit_code):
     source = tmp_path / "private-token-1872 report source"
     if case != "missing":
         source.mkdir()
-    if case in {"valid", "mixed"}:
+    has_reports = case in {"valid", "mixed", "denied"}
+    if has_reports:
         for name in ("private-token-1872 first.pdf", "private-token-1872 copy.pdf"):
             (source / name).write_bytes(REPORT_FIXTURE.read_bytes())
     if case == "mixed":
         (source / "private-token-1872 invalid.pdf").write_bytes(b"not a PDF")
         (source / "private-token-1872 empty.pdf").touch()
+    denied_folder = source / "private-token-1872 denied folder"
+    if case == "denied":
+        denied_folder.mkdir()
 
     user_home = tmp_path / "home"
     profile_store = user_home / ".metroliza" / "parser_plugins"
@@ -152,6 +165,7 @@ def test_source_preflight_cli_is_read_only_and_uses_builtins(tmp_path, case, sta
             "PYMUPDF_MESSAGE": f"path:{tmp_path / 'unexpected-pdf-messages'}",
             "PYMUPDF_LOG": f"path:{tmp_path / 'unexpected-pdf-log'}",
             "MUPDF_CPPYY": str(configured_plugin),
+            "METROLIZA_TEST_DENIED_FOLDER": str(denied_folder) if case == "denied" else "",
         },
         text=True, capture_output=True, timeout=15, check=False,
     )
@@ -164,8 +178,9 @@ def test_source_preflight_cli_is_read_only_and_uses_builtins(tmp_path, case, sta
         "command": "preflight",
         "status": status,
         "counts": {
-            "ready": int(case in {"valid", "mixed"}), "duplicate": int(case in {"valid", "mixed"}),
-            "unsupported": 0, "ambiguous": 0, "unreadable": {"mixed": 2, "missing": 1}.get(case, 0),
+            "ready": int(has_reports), "duplicate": int(has_reports),
+            "unsupported": 0, "ambiguous": 0,
+            "unreadable": {"mixed": 2, "denied": 1, "missing": 1}.get(case, 0),
         },
     }
     assert not sentinel.exists()
@@ -178,36 +193,115 @@ def test_source_preflight_cli_is_read_only_and_uses_builtins(tmp_path, case, sta
     (RuntimeError("private-token-1872"), "error", 1),
 ])
 def test_source_preflight_cli_sanitizes_execution_failure(monkeypatch, capsys, failure, status, exit_code):
-    from metroliza.parsing.preflight import ParsePreflightService
-
-    original_log_level = logging.root.manager.disable
-    original_bytecode = sys.dont_write_bytecode
-    monkeypatch.setenv("PYMUPDF_LOG", "test-log-override")
-
-    def fail(_self, _source):
-        assert "PYMUPDF_LOG" not in os.environ
-        assert sys.dont_write_bytecode
-        logging.getLogger(__name__).warning("private-token-1872")
-        print("private-token-1872", file=sys.stderr)
+    def fail(_source):
         raise failure
 
-    monkeypatch.setattr(ParsePreflightService, "scan_builtin_source", fail)
+    monkeypatch.setattr(cli, "_scan_builtin_source", fail)
     assert cli.main(["preflight", "private-token-1872.pdf", "--json"]) == exit_code
     stdout, stderr = capsys.readouterr()
     assert json.loads(stdout) == {
         "schema_version": 1, "command": "preflight", "status": status, "counts": None,
     }
     assert stderr == ""
-    assert logging.root.manager.disable == original_log_level
-    assert sys.dont_write_bytecode == original_bytecode
-    assert os.environ["PYMUPDF_LOG"] == "test-log-override"
 
 
-def test_source_preflight_usage_errors_omit_arguments(capsys):
+@pytest.mark.parametrize("prefix", [[], ["--json"], ["private-token-1872"]])
+def test_source_preflight_usage_errors_omit_arguments(capsys, prefix):
     with pytest.raises(SystemExit) as exc:
-        cli.main(["preflight", "reports", "private-token-1872"])
+        cli.main([*prefix, "preflight", "reports", "private-token-1872"])
     assert exc.value.code == 2
     stdout, stderr = capsys.readouterr()
     assert stdout == ""
     assert "Invalid report preflight arguments." in stderr
     assert "private-token-1872" not in stderr
+
+
+@pytest.mark.parametrize("variant", ["preloaded", "cold", "cancelled"])
+def test_source_preflight_pdf_diagnostics_are_isolated_and_restored(tmp_path, variant):
+    script = """
+import io
+import json
+import logging
+import os
+from pathlib import Path
+import sys
+
+from metroliza.app import cli
+
+source = Path(sys.argv[1])
+variant = sys.argv[2]
+assert 'pymupdf' not in sys.modules
+messages = io.StringIO()
+logs = io.StringIO()
+
+if variant == 'preloaded':
+    import pymupdf
+
+    pymupdf.set_messages(stream=messages)
+    pymupdf.set_log(stream=logs)
+
+    def must_not_open(*args, **kwargs):
+        pymupdf.message('private PDF message')
+        pymupdf.log('private PDF log')
+        raise AssertionError('The preloaded PDF backend inspected a source')
+
+    pymupdf.open = must_not_open
+else:
+    os.environ['PYMUPDF_LOG'] = 'path:must-not-create.log'
+
+if variant == 'cancelled':
+    original_resolve = Path.resolve
+
+    def interrupted(path, *args, **kwargs):
+        if path == source:
+            assert sys.dont_write_bytecode
+            assert 'PYMUPDF_LOG' not in os.environ
+            logging.getLogger('test').warning('private PDF warning')
+            print('private PDF stderr', file=sys.stderr)
+            raise KeyboardInterrupt
+        return original_resolve(path, *args, **kwargs)
+
+    Path.resolve = interrupted
+
+stdout, stderr = sys.stdout, sys.stderr
+bytecode, disabled_logs = sys.dont_write_bytecode, logging.root.manager.disable
+exit_code = cli.main(['preflight', str(source), '--json'])
+assert exit_code == {'preloaded': 1, 'cold': 0, 'cancelled': 130}[variant]
+assert (sys.stdout, sys.stderr) == (stdout, stderr)
+assert sys.dont_write_bytecode == bytecode
+assert logging.root.manager.disable == disabled_logs
+assert not messages.getvalue() and not logs.getvalue()
+
+import pymupdf
+
+pymupdf.message('diagnostics restored')
+pymupdf.log('logs restored')
+if variant == 'preloaded':
+    assert 'diagnostics restored' in messages.getvalue()
+    assert 'logs restored' in logs.getvalue()
+else:
+    assert os.environ['PYMUPDF_LOG'] == 'path:must-not-create.log'
+    assert not Path('must-not-create.log').exists()
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", script, str(REPORT_FIXTURE), variant],
+        cwd=tmp_path,
+        env={
+            **{name: value for name, value in os.environ.items()
+               if name not in {"PYMUPDF_LOG", "PYMUPDF_MESSAGE", "MUPDF_CPPYY"}},
+            "PYTHONPATH": str(ROOT / "src"),
+        },
+        text=True, capture_output=True, timeout=15, check=False,
+    )
+
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert result.stderr == ""
+    output = result.stdout.splitlines()
+    payload = json.loads(output[0])
+    assert payload["status"] == {"preloaded": "error", "cold": "ready", "cancelled": "cancelled"}[variant]
+    if variant == "preloaded":
+        assert payload["counts"] is None
+        assert len(output) == 1
+    else:
+        assert output[1] == "diagnostics restored"
+        assert output[2].endswith("logs restored")

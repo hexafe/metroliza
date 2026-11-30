@@ -30,6 +30,10 @@ class _DiscardDiagnostics(TextIOBase):
 
 
 def _scan_builtin_source(source: Path) -> ParsePreflightResult:
+    if "pymupdf" in sys.modules or "fitz" in sys.modules:
+        # A caller's existing PDF backend can direct diagnostics to arbitrary streams.
+        raise RuntimeError("Report preflight requires a fresh PDF backend.")
+
     # PyMuPDF can open log files and import an alternate backend from environment
     # settings during import. Its default streams are captured during import too.
     pdf_overrides = {
@@ -39,6 +43,7 @@ def _scan_builtin_source(source: Path) -> ParsePreflightResult:
     }
     previous_log_level = logging.root.manager.disable
     previous_bytecode = sys.dont_write_bytecode
+    previous_stdout = sys.stdout
     try:
         for name in pdf_overrides:
             del os.environ[name]
@@ -50,9 +55,16 @@ def _scan_builtin_source(source: Path) -> ParsePreflightResult:
 
             return ParsePreflightService().scan_builtin_source(source)
     finally:
-        sys.dont_write_bytecode = previous_bytecode
-        logging.disable(previous_log_level)
-        os.environ.update(pdf_overrides)
+        try:
+            backend = sys.modules.get("pymupdf")
+            if backend is not None:
+                # A cold import captured the quiet stream in both diagnostic targets.
+                backend.set_messages(stream=previous_stdout)
+                backend.set_log(stream=previous_stdout)
+        finally:
+            sys.dont_write_bytecode = previous_bytecode
+            logging.disable(previous_log_level)
+            os.environ.update(pdf_overrides)
 
 
 def _preflight_status(result: ParsePreflightResult) -> tuple[str, str, int]:
@@ -95,9 +107,13 @@ def _run_preflight(source: Path, *, as_json: bool) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run a read-only command using the desktop's workspace reader or report scanner."""
     arguments = sys.argv[1:] if argv is None else argv
+    # Select redaction before argparse can report misplaced options or extra values.
+    command_hint = next(
+        (argument for argument in arguments if argument in ("validate-workspace", "preflight")),
+        None,
+    )
     parser_cls = (
-        _PreflightArgumentParser if arguments and arguments[0] == "preflight"
-        else argparse.ArgumentParser
+        _PreflightArgumentParser if command_hint == "preflight" else argparse.ArgumentParser
     )
     parser = parser_cls(prog="python -m metroliza.app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
