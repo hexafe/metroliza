@@ -80,8 +80,9 @@ for the current database. **Help** provides manuals, release notes and support a
 Use **File → Save workspace…** to save the Reports source and database locations,
 the current page, and any Reports grouping rule draft. For a portable workspace,
 save the file beside your report folder or archive and SQLite database. You can
-also keep those items in subfolders. Copy the whole folder without rearranging
-its contents, then use **File → Open workspace…** on the copied workspace file.
+also keep those items in subfolders. Finish any work using the database before
+saving and copying the workspace. Copy the whole folder without rearranging its
+contents, then use **File → Open workspace…** on the copied workspace file.
 Metroliza checks the copied inputs and can open an unchanged copy without asking
 you to locate each file.
 
@@ -92,6 +93,11 @@ path belongs to the other operating system, whose file is missing, or whose
 contents have changed since saving. Choose the original or an unchanged copy.
 Current versions also open older workspace files with absolute paths. A workspace
 that uses relative paths requires a version of Metroliza that supports them.
+
+The portability check reads the database file and any non-empty SQLite
+write-ahead log. A checkpoint can change those files even when the report rows
+stay the same. If that happens, select the verified original inputs in Reports
+and save a fresh workspace before copying again.
 
 The workspace file holds references and configuration. Your reports and database
 stay in their own files, and credentials stay in their own settings. Share the
