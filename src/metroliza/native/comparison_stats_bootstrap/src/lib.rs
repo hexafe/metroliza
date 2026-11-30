@@ -602,11 +602,6 @@ mod tests {
     use super::mann_whitney_pvalue;
 
     #[test]
-    fn required_ci_gate_negative_control() {
-        panic!("deliberate failing Rust test for issue #914");
-    }
-
-    #[test]
     fn mann_whitney_matches_scipy_exact_for_small_untied_samples() {
         let p_value = mann_whitney_pvalue(&[1.0, 2.0], &[3.0, 4.0]).unwrap();
         assert!((p_value - (1.0 / 3.0)).abs() < 1e-12);
