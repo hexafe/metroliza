@@ -1914,6 +1914,16 @@ jobs:
           tests/test_recipe_flow_diagnostics.py
           tests/test_recipe_qualification.py
 
+      - name: Run the synthetic Reports reference journey on Windows
+        if: ${{ !cancelled() && steps.windows-core-dependencies.outcome == 'success' }}
+        env:
+          PYTHONPATH: src;.
+          QT_QPA_PLATFORM: windows
+          METROLIZA_EXPECT_QT_PLATFORM: windows
+        run: >-
+          python -m pytest -v
+          tests/test_1089_acceptance_analytics.py::test_reports_import_filter_grouping_and_published_output_scope
+
       - name: Run native Windows report workspace tests
         if: ${{ !cancelled() && steps.windows-core-dependencies.outcome == 'success' }}
         env:
