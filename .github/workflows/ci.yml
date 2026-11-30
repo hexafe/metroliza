@@ -1341,11 +1341,32 @@ jobs:
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
         with:
           toolchain: 1.95.0
+          components: rustfmt, clippy
 
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
+
+      - name: Check and test native Rust crates
+        shell: bash
+        run: |
+          git ls-files -z -- ':(top,glob)**/Cargo.toml' | (
+            launcher_tested=false
+            while IFS= read -r -d '' manifest; do
+              printf 'Checking %s\n' "$manifest"
+              cargo fmt --manifest-path "$manifest" --check
+              cargo clippy --locked --all-targets --manifest-path "$manifest"
+              cargo test --locked --manifest-path "$manifest"
+              if [[ "$manifest" == packaging/launcher/Cargo.toml ]]; then
+                launcher_tested=true
+              fi
+            done
+            if [[ "$launcher_tested" != true ]]; then
+              printf '%s\n' 'The tracked native launcher manifest was missing from the Rust checks.' >&2
+              exit 1
+            fi
+          )
 
       - name: Build native wheels
         run: |
@@ -1354,9 +1375,6 @@ jobs:
           python -m maturin build --locked --manifest-path src/metroliza/native/comparison_stats_bootstrap/Cargo.toml --release --out dist/native
           python -m maturin build --locked --manifest-path src/metroliza/native/distribution_fit_ad/Cargo.toml --release --out dist/native
           python -m maturin build --locked --manifest-path src/metroliza/native/chart_renderer/Cargo.toml --release --out dist/native
-
-      - name: Native launcher tests (cross-platform logic)
-        run: cargo test --locked --manifest-path packaging/launcher/Cargo.toml
 
       - name: Install built native wheel
         run: |

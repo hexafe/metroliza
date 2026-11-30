@@ -109,7 +109,10 @@ fn launch(log: &Log) -> Result<i32> {
                 })?;
             log.line(&format!("cache={}", runtime.outcome.as_str()));
             let entry = runtime.dir.join(&payload.manifest.entry);
-            (start_entry(&entry, &args, false, &instance, &splash, log)?, false)
+            (
+                start_entry(&entry, &args, false, &instance, &splash, log)?,
+                false,
+            )
         }
         Err(error) => return Err(error),
     };

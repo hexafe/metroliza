@@ -1,7 +1,7 @@
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::prelude::*;
-use pyo3::types::PyString;
 use pyo3::types::PySequence;
+use pyo3::types::PyString;
 
 #[pyfunction]
 fn coerce_sequence_to_float64<'py>(

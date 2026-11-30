@@ -32,6 +32,31 @@ def test_bug_sweep_validation_jobs_can_resolve_historical_snapshots(job_id):
     assert checkout["with"]["fetch-depth"] == "0"
 
 
+def test_native_crates_are_checked_and_tested_before_wheel_builds():
+    import yaml
+
+    workflow = yaml.load(CI_WORKFLOW_PATH.read_text(), Loader=yaml.BaseLoader)
+    steps = workflow['jobs']['native-artifacts']['steps']
+    setup = next(step for step in steps if step['name'] == 'Setup Rust toolchain')
+    checks = next(step for step in steps if step['name'] == 'Check and test native Rust crates')
+    build = next(step for step in steps if step['name'] == 'Build native wheels')
+    assert setup['with'] == {'toolchain': '1.95.0', 'components': 'rustfmt, clippy'}
+    assert steps.index(setup) < steps.index(checks) < steps.index(build)
+    assert checks['shell'] == 'bash'
+    assert {'continue-on-error', 'if'}.isdisjoint(checks)
+    assert "git ls-files -z -- ':(top,glob)**/Cargo.toml'" in checks['run']
+    assert '"$manifest" == packaging/launcher/Cargo.toml' in checks['run']
+    assert '"$launcher_tested" != true' in checks['run']
+    assert Path('packaging/launcher/Cargo.toml').is_file()
+    commands = (
+        'cargo fmt --manifest-path "$manifest" --check',
+        'cargo clippy --locked --all-targets --manifest-path "$manifest"',
+        'cargo test --locked --manifest-path "$manifest"',
+    )
+    for command in commands:
+        assert command in checks['run'] and command in CI_POLICY_PATH.read_text()
+
+
 def test_native_launcher_fixture_uses_supported_identity_and_actual_pinned_pe_writer():
     import yaml
 
@@ -928,11 +953,6 @@ def test_startup_benchmark_measures_the_shipped_route_not_the_legacy_onefile_spe
     assert upload['with']['path'] == 'startup-artifacts'
     # Packaging smoke still builds the legacy spec; only this job stopped using it.
     assert 'pyinstaller packaging/metroliza_onefile.spec' in text
-
-
-def test_native_artifacts_runs_the_launcher_crate_tests() -> None:
-    workflow = CI_WORKFLOW_PATH.read_text(encoding='utf-8')
-    assert 'cargo test --locked --manifest-path packaging/launcher/Cargo.toml' in workflow
 
 
 def test_ci_workflow_runs_blocking_windows_core_smoke() -> None:

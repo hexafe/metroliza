@@ -124,7 +124,10 @@ mod tests {
         assert!(frames.delays_ms.iter().all(|&d| d == 100));
         for frame in &frames.pixels {
             assert_eq!(frame.len(), 220 * 213);
-            assert!(frame.iter().all(|p| p >> 24 == 0), "pixels stay opaque 0x00RRGGBB");
+            assert!(
+                frame.iter().all(|p| p >> 24 == 0),
+                "pixels stay opaque 0x00RRGGBB"
+            );
         }
         // The animation moves: consecutive frames differ, and some pixels are not background.
         assert!(frames.pixels.windows(2).any(|w| w[0] != w[1]));
