@@ -42,7 +42,9 @@ The current Reports parser measurement type and storage table have no unit
 field. Add explicit unit representation in a later typed contract. Preserve
 the declared unit when available, and require a known, compatible unit before
 converting values across sources. Treat an unspecified unit as unknown in the
-first typed consumer and its report output.
+first typed consumer and in report labels. The policy for comparing or pooling
+observations across sources with unknown units remains open. Resolve how to flag
+or withhold those results before introducing the first typed analysis consumer.
 
 Derive identity from the source/report/row provenance and the accepted grouping
 rules. Keep display names as presentation metadata. For compatibility, carry the
