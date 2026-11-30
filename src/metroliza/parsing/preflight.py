@@ -1027,20 +1027,36 @@ class ParsePreflightService:
     def scan_source(
         self,
         *,
-        source_path: str | Path,
-        database_path: str | Path,
-        metadata_parsing_mode: str,
+        request: ParseRequest | None = None,
+        source_path: str | Path | None = None,
+        database_path: str | Path | None = None,
+        metadata_parsing_mode: str | None = None,
         should_cancel: Callable[[], bool] = lambda: False,
         on_progress: Callable[[int, int, str], None] | None = None,
         workers: int | None = None,
         preserve_existing: bool = False,
     ) -> ParsePreflightResult:
-        """Classify every report below ``source_path`` without writing anything.
+        """Review a parse request without changing its destination database.
+
+        Pass a ``ParseRequest`` to use the same validation as report import.
+        The separate source, database and metadata keywords remain supported.
+        Progress reports inspected files, and cancellation returns the partial review
+        with ``cancelled=True``. Source problems are recorded per file in the result.
 
         ``workers`` is the review-pool size; ``None`` lets the compute budget decide
         (``metroliza.shared.compute_budget.review_workers``) and 0 or 1 keeps the
         inspection in-process.  Results are identical either way.
         """
+
+        if request is not None:
+            if any(value is not None for value in (source_path, database_path, metadata_parsing_mode)):
+                raise TypeError("Pass a ParseRequest or separate source, database and metadata arguments.")
+            request = validate_parse_request(request)
+            source_path = request.source_directory
+            database_path = request.db_file
+            metadata_parsing_mode = request.metadata_parsing_mode
+        elif source_path is None or database_path is None or metadata_parsing_mode is None:
+            raise TypeError("Source, database and metadata arguments are required without a ParseRequest.")
 
         source = Path(source_path).resolve(strict=False)
         database = Path(database_path).resolve(strict=False)

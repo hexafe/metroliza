@@ -118,6 +118,13 @@ owner.
    duplicate/provenance data in one logical transaction.
 6. UI consumes a structured outcome; it does not infer success from partial counters or log text.
 
+The Reports review worker adapts Qt signals and cooperative cancellation to
+`ParsePreflightService.scan_source(request=ParseRequest(...))`. The same in-process call can
+review sources without importing Qt and returns `ParsePreflightResult` with file-level status,
+reason codes and partial results on cancellation. Recipes use the same scanner through their
+existing review port. Review approves an `ImportPlan`, which `ParseReportsThread` uses to
+execute the import.
+
 ### 4.3 Report query, filtering, and grouping
 
 1. UI collects user choices and constructs typed filter/group contracts.
