@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+import math
+from numbers import Real
 from pathlib import Path
 from typing import Any
 
-from metroliza.parsing.parser_plugin_contracts import ParseResultV2
+from metroliza.parsing.parser_plugin_contracts import MeasurementV2, MeasurementValueState, ParseResultV2
 from metroliza.parsing.source_inspection import SourceInspectionContext
 from metroliza.reports.report_identity import build_report_identity_hash
 from metroliza.reports.report_metadata_models import CanonicalReportMetadata, MetadataWarning
@@ -344,6 +346,29 @@ def canonical_metadata_from_parse_result_v2(
     )
 
 
+def _checked_source_value(measurement: MeasurementV2) -> tuple[float | None, MeasurementValueState | None]:
+    state = getattr(measurement, "source_value_state", None)
+    value = measurement.measured
+    if state is None:
+        return value, None
+    if not isinstance(state, MeasurementValueState):
+        raise ParseResultContractError("Unsupported measurement source value state.")
+    if state is not MeasurementValueState.VALID:
+        if value is not None:
+            raise ParseResultContractError("A missing or invalid source measurement must have no numeric value.")
+        return None, state
+
+    numeric = None
+    try:
+        if isinstance(value, Real) and not isinstance(value, bool):
+            numeric = float(value)
+    except (OverflowError, TypeError, ValueError):
+        numeric = None
+    if numeric is None or not math.isfinite(numeric):
+        raise ParseResultContractError("A valid source measurement requires a finite number.")
+    return numeric, state
+
+
 def measurements_from_parse_result_v2(parse_result: ParseResultV2) -> tuple[dict[str, Any], ...]:
     """Convert V2 measurement blocks into repository measurement dictionaries."""
 
@@ -354,7 +379,18 @@ def measurements_from_parse_result_v2(parse_result: ParseResultV2) -> tuple[dict
         header = str(block.header_normalized or "").strip() or " | ".join(header_raw)
         header = header or f"Block {block.block_index}"
         for measurement in block.dimensions:
+            measured, state = _checked_source_value(measurement)
             extensions = dict(measurement.extensions or {})
+            raw_measurement = {
+                "source": "ParseResultV2",
+                "block_index": block.block_index,
+                "header_raw": header_raw,
+                "raw_tokens": tuple(measurement.raw_tokens or ()),
+                "raw_line_refs": tuple(measurement.raw_line_refs or ()),
+                "extensions": extensions,
+            }
+            if state is not None:
+                raw_measurement["source_value_state"] = state.value
             outtol = measurement.out_of_tolerance
             try:
                 outtol_value = None if outtol is None else float(outtol)
@@ -377,19 +413,12 @@ def measurements_from_parse_result_v2(parse_result: ParseResultV2) -> tuple[dict
                     "tol_plus": measurement.tol_plus,
                     "tol_minus": measurement.tol_minus,
                     "bonus": measurement.bonus,
-                    "meas": measurement.measured,
+                    "meas": measured,
                     "dev": measurement.deviation,
                     "outtol": measurement.out_of_tolerance,
                     "is_nok": is_nok,
                     "status_code": status_code,
-                    "raw_measurement_json": {
-                        "source": "ParseResultV2",
-                        "block_index": block.block_index,
-                        "header_raw": header_raw,
-                        "raw_tokens": tuple(measurement.raw_tokens or ()),
-                        "raw_line_refs": tuple(measurement.raw_line_refs or ()),
-                        "extensions": extensions,
-                    },
+                    "raw_measurement_json": raw_measurement,
                 }
             )
             row_order += 1
