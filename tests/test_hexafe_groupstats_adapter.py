@@ -1,3 +1,5 @@
+import pytest
+
 from modules.hexafe_groupstats_adapter import analyze_group_metric
 
 
@@ -53,3 +55,50 @@ def test_groupstats_adapter_passes_optional_simulation_validation() -> None:
     assert validation["iterations"] == 2
     assert validation["seed"] == 7
     assert "pairwise_stability" in validation
+
+
+@pytest.mark.parametrize(("limit_name", "direction", "index_name", "capability_type"), [
+    ("usl", 1, "cpu", "Cpk+"),
+    ("lsl", -1, "cpl", "Cpk-"),
+])
+def test_geometric_capability_respects_group_spec_comparability(
+    limit_name, direction, index_name, capability_type,
+):
+    groups = {
+        "A": [direction * value for value in (0.10, 0.11, 0.12, 0.13)],
+        "B": [direction * value for value in (0.16, 0.17, 0.18, 0.19)],
+    }
+    spec = {"lsl": 0.0, "nominal": 0.0, "usl": 0.0}
+    spec[limit_name] = direction * 0.50
+    other = {**spec, limit_name: direction * 0.75}
+
+    compatible = analyze_group_metric(
+        "Geometric", groups, spec_records=[spec, spec], backend="python",
+        distribution_diagnostics=False,
+    )
+    assert compatible["spec_status"] == "EXACT_MATCH"
+    assert compatible["analysis_policy"]["allow_capability"]
+    assert compatible["capability"]["capability_type"] == capability_type
+    assert compatible["capability"]["cp"] is None
+    assert [row[index_name] for row in compatible["capability_rows"]] == pytest.approx(
+        [9.940657, 8.391464],
+    )
+    assert compatible["capability"]["capability_ci"]["cpk"] is not None
+
+    incompatible = analyze_group_metric(
+        "Geometric", groups, spec_records=[spec, other], backend="python",
+        distribution_diagnostics=False,
+    )
+    assert incompatible["spec_status"] == "LIMIT_MISMATCH"
+    assert incompatible["analysis_policy"]["allow_pairwise"]
+    assert not incompatible["analysis_policy"]["allow_capability"]
+    assert not incompatible["capability_rows"]
+    assert incompatible["capability"]["status"] == "not_applicable"
+    assert incompatible["capability"]["capability"] is None
+    assert incompatible["capability"]["capability_ci"] == {"cp": None, "cpk": None}
+    assert [row["group"] for row in incompatible["descriptive_stats"]] == ["A", "B"]
+    assert all(
+        row["capability"] is None and row["capability_type"] is None
+        for row in incompatible["descriptive_stats"]
+    )
+    assert incompatible["pairwise_rows"] == compatible["pairwise_rows"]
