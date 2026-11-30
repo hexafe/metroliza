@@ -74,6 +74,7 @@ from metroliza.tabular.tabular_analytics_service import (
     export_tabular_analytics_workbook,
     load_tabular_analytics_file,
     materialize_tabular_dataframe,
+    summarize_tabular_grouping,
 )
 
 if TYPE_CHECKING:
@@ -484,6 +485,11 @@ def run_tabular_file_analytics(
     ):
         charts = replace(charts, groupstats=False)
     cohorted = apply_reference_cohorts(grouped.dataframe, cohort)
+    if grouped.applied and len(cohorted.dataframe.index) != len(grouped.dataframe.index):
+        grouped = summarize_tabular_grouping(
+            cohorted.dataframe,
+            default_group=request.grouping_default_group_label,
+        )
     _emit_progress(
         progress_callback,
         "Aggregating metrics...",

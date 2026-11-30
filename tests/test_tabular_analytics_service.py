@@ -1992,6 +1992,10 @@ def test_apply_tabular_grouping_keeps_unassigned_rows_in_population(tmp_path) ->
         "POPULATION",
     ]
     assert [diagnostic.code for diagnostic in grouped.diagnostics] == ["tabular_grouping_applied"]
+    context = grouped.diagnostics[0].context
+    assert context["selected_row_count"] == 6
+    assert context["custom_group_row_count"] == 2
+    assert context["default_group_row_count"] == 4
 
 
 def test_apply_tabular_grouping_omits_population_when_all_rows_are_assigned(tmp_path) -> None:
@@ -2005,7 +2009,15 @@ def test_apply_tabular_grouping_omits_population_when_all_rows_are_assigned(tmp_
 
     assert set(grouped.dataframe[TABULAR_GROUP_COLUMN]) == {"A", "B", "C"}
     assert grouped.diagnostics[0].context["default_group_present"] is False
-    assert grouped.diagnostics[0].message == "Manual grouping applied: 3 custom group(s)."
+    assert grouped.diagnostics[0].message.startswith("Manual grouping applied: 3 custom group(s).")
+    assert grouped.diagnostics[0].context["custom_group_row_count"] == 6
+    assert grouped.diagnostics[0].context["default_group_row_count"] == 0
+
+    empty = apply_tabular_grouping(loaded.dataframe.iloc[:0], grouping_frame)
+    assert empty.group_count == 0
+    assert empty.diagnostics[0].context["selected_row_count"] == 0
+    assert empty.diagnostics[0].context["default_group_row_count"] == 0
+    assert "no selected rows" in empty.diagnostics[0].message
 
 
 def test_tabular_data_reuses_dashboard_and_aggregation_path(tmp_path) -> None:
