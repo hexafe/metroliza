@@ -87,7 +87,9 @@ you to locate each file.
 
 Sources or databases outside that folder and paths with names that cannot be
 used on both Windows and Linux are saved as machine-specific absolute locations.
-If an input is missing, Metroliza asks for the original or an unchanged copy.
+When a portable workspace opens, Metroliza asks you to locate any input whose
+path belongs to the other operating system, whose file is missing, or whose
+contents have changed since saving. Choose the original or an unchanged copy.
 Current versions also open older workspace files with absolute paths. A workspace
 that uses relative paths requires a version of Metroliza that supports them.
 

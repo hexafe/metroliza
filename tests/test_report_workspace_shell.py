@@ -1258,6 +1258,113 @@ def test_workspace_menu_opens_copied_folder_without_relink(window, app, tmp_path
     assert window.navigation_combo.currentData() == "reports"
 
 
+def test_workspace_menu_relinks_foreign_absolute_database_in_a_copied_folder(window, app, tmp_path, monkeypatch):
+    from metroliza.reports.db import SQLiteFileBinding
+    from metroliza.reports.report_grouping_rules import ReportGroupRule, ReportGroupingPreset
+    from metroliza.ui import workspace_files
+
+    original = tmp_path / "original"
+    source = original / "inputs"
+    source.mkdir(parents=True)
+    (source / "Z.pdf").write_bytes(b"synthetic report Z")
+    (source / "a.pdf").write_bytes(b"synthetic report A")
+    database = _create_workspace_reports(tmp_path, "original.sqlite", ("001", "1"))
+    different = _create_workspace_reports(tmp_path, "different.sqlite", ("different",))
+    assert window.set_directory(str(source))
+    assert window.set_db_file(str(database))
+    draft = ReportGroupingPreset("Portable", (
+        ReportGroupRule("3" * 32, "Leading zero", "#aAbBcC", 'Reference = "001"'),
+    ))
+    window.keep_report_grouping_draft(str(database), draft)
+    window._show_workspace_page("reports")
+    document = original / "reports.metroliza-workspace"
+    _save_workspace_menu(window, app, monkeypatch, document)
+
+    copied = shutil.copytree(original, tmp_path / "copy")
+    copied_document = copied / document.name
+    copied_database = copied / "relinked.sqlite"
+    shutil.copyfile(database, copied_database)
+    wire = json.loads(copied_document.read_bytes())
+    foreign_path = "/foreign/original.sqlite" if os.name == "nt" else r"C:\foreign\original.sqlite"
+    assert not Path(foreign_path).is_absolute()
+    assert wire["version"] == 3
+    assert wire["state"]["source"]["relative_path"] == "inputs"
+    saved_database = wire["state"]["database"]
+    if os.name != "nt":
+        # A naive native resolution would find an unchanged copy in the current directory.
+        shutil.copyfile(database, tmp_path / foreign_path)
+    monkeypatch.chdir(tmp_path)
+
+    capture = SQLiteFileBinding.capture
+    probed_paths = []
+
+    def capture_native(path):
+        probed_paths.append(path)
+        assert path != foreign_path
+        return capture(path)
+
+    monkeypatch.setattr(SQLiteFileBinding, "capture", capture_native)
+    window._show_workspace_page("home")
+    retained_draft = replace(draft, name="Current draft")
+    window.keep_report_grouping_draft(str(database), retained_draft)
+    snapshots = []
+    window.workspace_context.snapshot_changed.connect(lambda snapshot, previous: snapshots.append(snapshot))
+    prompts = []
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    monkeypatch.setattr(workspace_files.QFileDialog, "getExistingDirectory", lambda *_: pytest.fail("Source did not match"))
+
+    def open_with(selection):
+        paths = iter((copied_document, selection))
+
+        def choose(_parent, title, *_args):
+            prompts.append(title)
+            return str(next(paths)), ""
+
+        monkeypatch.setattr(workspace_files.QFileDialog, "getOpenFileName", choose)
+        window.open_workspace_action.trigger()
+        wait_until(app, lambda: window._workspace_files().task is None)
+
+    # A native path with the recorded identity still needs its contents checked.
+    different_stat = different.stat()
+    wire["state"]["database"] = {
+        **saved_database, "path": str(different), "device": different_stat.st_dev, "inode": different_stat.st_ino,
+    }
+    copied_document.write_text(json.dumps(wire), encoding="utf-8")
+    open_with("")
+    assert prompts == ["Open workspace", "Locate different.sqlite"]
+    assert probed_paths == [str(different)]
+    assert not snapshots
+    assert not warnings
+    assert window.db_file == str(database)
+    assert window.report_grouping_draft is retained_draft
+
+    prompts.clear()
+    probed_paths.clear()
+    wire["state"]["database"] = {**saved_database, "path": foreign_path}
+    document.write_text(json.dumps(wire), encoding="utf-8")
+    shutil.copyfile(document, copied_document)
+    assert copied_document.read_bytes() == document.read_bytes()
+    open_with("")
+    assert not snapshots
+    assert not warnings
+    assert not probed_paths
+    assert window.db_file == str(database)
+    assert window.report_grouping_draft is retained_draft
+    open_with(different)
+    assert not snapshots
+    assert len(warnings) == 1
+    assert "did not match the saved database" in warnings[0]
+    open_with(copied_database)
+    assert len(warnings) == 1
+    assert prompts == ["Open workspace", "Locate original.sqlite"] * 3
+    assert len(snapshots) == 1
+    assert snapshots[0].source_directory == str((copied / source.name).resolve())
+    assert snapshots[0].database_file == str(copied_database.resolve())
+    assert window.report_grouping_draft == draft
+    assert window.navigation_combo.currentData() == "reports"
+
+
 def test_workspace_menu_round_trips_rule_draft_without_reusing_applied_assignments(window, app, tmp_path, monkeypatch):
     from metroliza.app.workspace_file import read_workspace
     from metroliza.reports.report_query_service import build_measurement_filter_query
@@ -1276,9 +1383,6 @@ def test_workspace_menu_round_trips_rule_draft_without_reusing_applied_assignmen
     _edit_workspace_grouping(app, export, _keep_workspace_draft)
     assert export.df_for_grouping is None
     draft = window.report_grouping_draft
-    saved = tmp_path / "draft.metroliza-workspace"
-    _save_workspace_menu(window, app, monkeypatch, saved)
-    assert read_workspace(saved).report_grouping_draft == draft
 
     def apply(editor):
         assert editor.name_input.text() == draft.name
@@ -1292,6 +1396,9 @@ def test_workspace_menu_round_trips_rule_draft_without_reusing_applied_assignmen
     _edit_workspace_grouping(app, export, apply)
     assert [(row.report_id, row.group) for row in export.df_for_grouping] == [(1, "Leading zero"), (2, "POPULATION")]
 
+    saved = tmp_path / "draft.metroliza-workspace"
+    _save_workspace_menu(window, app, monkeypatch, saved)
+    assert read_workspace(saved).report_grouping_draft == draft
     _open_workspace_menu(window, app, monkeypatch, saved)
     assert window.export_dialog is export
     assert not export._grouping_is_applied()
@@ -1447,9 +1554,9 @@ def test_workspace_save_keeps_previous_file_if_approved_database_is_replaced(win
     elif when == "after_capture":
         capture = workspace_file.WorkspaceLocation.capture
 
-        def replace_after_capture(_cls, path):
-            location = capture(path)
-            if path == str(database):
+        def replace_after_capture(_cls, path, *, portable):
+            location = capture(path, portable=portable)
+            if path == database.resolve():
                 replacement.replace(database)
             return location
 

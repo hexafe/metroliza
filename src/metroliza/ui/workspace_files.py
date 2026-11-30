@@ -97,10 +97,13 @@ class WorkspaceFiles(QObject):
 
     @staticmethod
     def _locations(state):
-        return {name: getattr(state, name).path if getattr(state, name) else None for name in ("source", "database")}
+        return {
+            name: location.local_path if location else None
+            for name, location in (("source", state.source), ("database", state.database))
+        }
 
     def _relink(self, field, location):
-        name = Path(location.path).name
+        name = location.name
         if location.directory:
             return QFileDialog.getExistingDirectory(self.window, f"Locate report folder: {name}")
         file_filter = SQLITE_FILE_FILTER if field == "database" else "Report archives (*.zip *.7z *.tar *.gz);;All files (*)"
@@ -130,6 +133,8 @@ class WorkspaceFiles(QObject):
 
 def _match_location(state, field, path):
     location = getattr(state, field)
+    if path is None or (location.portable and not Path(path).is_absolute()):
+        return False, None
     if field != "database" or state.report_grouping_draft is None:
         return location.matches(path), None
     try:
@@ -149,7 +154,7 @@ def _prepare_workspace(filename):
     for field in ("source", "database"):
         location = getattr(state, field)
         if location:
-            matched, binding = _match_location(state, field, location.path)
+            matched, binding = _match_location(state, field, location.local_path)
             if not matched:
                 missing.append(field)
             if binding is not None:
