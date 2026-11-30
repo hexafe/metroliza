@@ -1021,6 +1021,22 @@ def _consistent_stat_evidence(inspection: SourceInspectionContext) -> dict[str, 
     return {"file_size_bytes": observed[0], "file_modified_ns": observed[1]}
 
 
+def _resolve_scan_arguments(
+    request: ParseRequest | None,
+    source_path: str | Path | None,
+    database_path: str | Path | None,
+    metadata_parsing_mode: str | None,
+) -> tuple[str | Path, str | Path, str]:
+    if request is not None:
+        if any(value is not None for value in (source_path, database_path, metadata_parsing_mode)):
+            raise TypeError("Pass a ParseRequest or separate source, database and metadata arguments.")
+        request = validate_parse_request(request)
+        return request.source_directory, request.db_file, request.metadata_parsing_mode
+    if source_path is None or database_path is None or metadata_parsing_mode is None:
+        raise TypeError("Source, database and metadata arguments are required without a ParseRequest.")
+    return source_path, database_path, metadata_parsing_mode
+
+
 class ParsePreflightService:
     """Discover and classify reports without writing to the destination database."""
 
@@ -1048,15 +1064,9 @@ class ParsePreflightService:
         inspection in-process.  Results are identical either way.
         """
 
-        if request is not None:
-            if any(value is not None for value in (source_path, database_path, metadata_parsing_mode)):
-                raise TypeError("Pass a ParseRequest or separate source, database and metadata arguments.")
-            request = validate_parse_request(request)
-            source_path = request.source_directory
-            database_path = request.db_file
-            metadata_parsing_mode = request.metadata_parsing_mode
-        elif source_path is None or database_path is None or metadata_parsing_mode is None:
-            raise TypeError("Source, database and metadata arguments are required without a ParseRequest.")
+        source_path, database_path, metadata_parsing_mode = _resolve_scan_arguments(
+            request, source_path, database_path, metadata_parsing_mode,
+        )
 
         source = Path(source_path).resolve(strict=False)
         database = Path(database_path).resolve(strict=False)
