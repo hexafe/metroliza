@@ -1270,6 +1270,7 @@ class ParsePreflightService:
             return [], [_unreadable_entry(scan_root.name or str(scan_root), scan_root, "Source does not exist")]
 
         supported_extensions = supported_report_file_extensions(registry_snapshot=registry_snapshot)
+        builtin_only = registry_snapshot is not None
         discovered: list[tuple[Path, str]] = []
         failures: list[ParseFilePreflight] = []
 
@@ -1278,22 +1279,26 @@ class ParsePreflightService:
             failures.append(_unreadable_entry(path.name or str(path), path, str(error)))
 
         candidates = _report_source_paths(
-            scan_root, on_walk_error=record_walk_error if registry_snapshot is not None else None,
+            scan_root, on_walk_error=record_walk_error if builtin_only else None,
         )
         try:
             for path in candidates:
-                if not path.is_file() or path.suffix.lower() not in supported_extensions:
+                if (
+                    (not builtin_only and not path.is_file())
+                    or path.suffix.lower() not in supported_extensions
+                ):
                     continue
-                display_name = (
-                    path.name
-                    if scan_root.is_file()
-                    else str(path.relative_to(scan_root))
-                )
+                display_name = path.name if path == scan_root else str(path.relative_to(scan_root))
                 try:
-                    if path.stat().st_size <= 0:
+                    file_stat = path.stat()
+                    if builtin_only and not stat.S_ISREG(file_stat.st_mode):
+                        continue
+                    if file_stat.st_size <= 0:
                         failures.append(_unreadable_entry(display_name, path, "Source file is empty"))
                         continue
                 except OSError as exc:
+                    if builtin_only and isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+                        continue
                     failures.append(_unreadable_entry(display_name, path, str(exc)))
                     continue
                 discovered.append((path, display_name))
