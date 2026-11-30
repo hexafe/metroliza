@@ -123,9 +123,21 @@ class ReportInfoV2:
     file_path: str
 
 
+class MeasurementValueState(str, Enum):
+    """Validity of the measured value supplied by the source."""
+
+    VALID = "valid"
+    MISSING = "missing"
+    INVALID = "invalid"
+
+
 @dataclass(frozen=True)
 class MeasurementV2:
-    """Canonical measurement row representation."""
+    """Canonical measurement row with optional explicit source value validity.
+
+    Omit the state for legacy producers. An explicitly valid measured value is
+    finite; missing and invalid measured values use None.
+    """
 
     axis_code: str
     nominal: float | None
@@ -138,6 +150,7 @@ class MeasurementV2:
     raw_tokens: tuple[str, ...] = ()
     raw_line_refs: tuple[int, ...] = ()
     extensions: dict[str, str | float | int | bool | None] = field(default_factory=dict)
+    source_value_state: MeasurementValueState | None = None
 
 
 @dataclass(frozen=True)

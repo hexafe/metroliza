@@ -2,6 +2,7 @@ import hashlib
 import json
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 
 import pytest
 
@@ -17,6 +18,7 @@ from metroliza.parsing.parse_result_v2_persistence import (
 from metroliza.parsing.parser_plugin_contracts import (
     MeasurementBlockV2,
     MeasurementV2,
+    MeasurementValueState,
     ParseError,
     ParseMetaV2,
     ParseResultV2,
@@ -27,7 +29,7 @@ from metroliza.parsing.source_inspection import (
     SourceChangedAfterInspectionError,
     SourceInspectionContext,
 )
-from metroliza.reports.report_repository import ReportImportDisposition
+from metroliza.reports.report_repository import ReportImportDisposition, ReportRepository
 
 
 def _parse_result(
@@ -162,6 +164,114 @@ def test_parse_result_v2_payload_maps_warnings_and_measurement_statuses():
     assert payload.measurements[0]["characteristic_name"] == "Length X"
     assert payload.measurements[0]["raw_measurement_json"]["raw_tokens"] == ("X", "10.01")
     assert payload.raw_report_json["source"] == "ParseResultV2"
+
+
+def test_parse_result_v2_persists_distinct_source_states_and_leaves_legacy_null_unclassified(tmp_path):
+    source = tmp_path / "sample.csv"
+    source.write_text("synthetic measurement states", encoding="utf-8")
+    database = tmp_path / "reports.sqlite3"
+    baseline = _persistable_parse_result()
+    block, = baseline.blocks
+    measurement, = block.dimensions
+    dimensions = (
+        replace(
+            measurement, measured=0.0, raw_line_refs=(10,),
+            source_value_state=MeasurementValueState.VALID,
+        ),
+        replace(
+            measurement, measured=None, deviation=None, out_of_tolerance=None,
+            raw_tokens=("X", ""), raw_line_refs=(11,),
+            source_value_state=MeasurementValueState.MISSING,
+        ),
+        replace(
+            measurement, measured=None, deviation=None, out_of_tolerance=0.2,
+            raw_tokens=("X", "invalid-number"), raw_line_refs=(12,),
+            source_value_state=MeasurementValueState.INVALID,
+        ),
+        replace(measurement, measured=None, deviation=None, out_of_tolerance=None, raw_line_refs=(13,)),
+        replace(measurement, measured=2.0, raw_line_refs=(14,)),
+    )
+    parse_result = replace(baseline, blocks=(replace(block, block_index=3, dimensions=dimensions),))
+
+    assert import_parse_result_v2_if_absent(
+        parse_result,
+        source_path=source,
+        database=str(database),
+        source_inspection=SourceInspectionContext.from_path(source, source_format="csv"),
+    ) is ReportImportDisposition.IMPORTED
+
+    with closing(sqlite3.connect(database)) as connection:
+        rows = connection.execute(
+            "SELECT row_order, meas, status_code, raw_measurement_json "
+            "FROM report_measurements ORDER BY row_order"
+        ).fetchall()
+        numeric_summary = connection.execute(
+            "SELECT COUNT(meas), AVG(meas) FROM vw_measurement_export"
+        ).fetchone()
+
+    assert [row[:3] for row in rows] == [
+        (1, 0.0, "ok"),
+        (2, None, "unknown"),
+        (3, None, "nok"),
+        (4, None, "unknown"),
+        (5, 2.0, "ok"),
+    ]
+    assert numeric_summary == (2, 1.0)
+    raw = [json.loads(row[3]) for row in rows]
+    assert [item["source_value_state"] for item in raw[:3]] == ["valid", "missing", "invalid"]
+    assert all("source_value_state" not in item for item in raw[3:])
+    assert [item["block_index"] for item in raw] == [3] * 5
+    assert [item["raw_line_refs"] for item in raw] == [[10], [11], [12], [13], [14]]
+    assert [item["raw_tokens"] for item in raw[1:3]] == [["X", ""], ["X", "invalid-number"]]
+
+    with closing(sqlite3.connect(database)) as connection:
+        (missing_id,) = connection.execute(
+            "SELECT id FROM report_measurements WHERE row_order = 2"
+        ).fetchone()
+    ReportRepository(str(database)).update_measurement_fields(missing_id, {"meas": 3.0})
+    with closing(sqlite3.connect(database)) as connection:
+        corrected = connection.execute(
+            "SELECT meas, status_code, raw_measurement_json FROM report_measurements WHERE id = ?",
+            (missing_id,),
+        ).fetchone()
+    assert corrected[:2] == (3.0, "unknown")
+    assert json.loads(corrected[2])["source_value_state"] == "missing"
+
+
+@pytest.mark.parametrize(
+    ("state", "value", "message"),
+    [
+        ("missing", None, "Unsupported measurement source value state"),
+        (MeasurementValueState.MISSING, 1.0, "must have no numeric value"),
+        (MeasurementValueState.INVALID, 0.0, "must have no numeric value"),
+        (MeasurementValueState.VALID, None, "requires a finite number"),
+        (MeasurementValueState.VALID, True, "requires a finite number"),
+        (MeasurementValueState.VALID, float("nan"), "requires a finite number"),
+        (MeasurementValueState.VALID, float("inf"), "requires a finite number"),
+        (MeasurementValueState.VALID, 10**400, "requires a finite number"),
+    ],
+)
+def test_parse_result_v2_rejects_contradictory_source_states_before_writing(
+    tmp_path, monkeypatch, state, value, message,
+):
+    source = tmp_path / "sample.csv"
+    source.write_text("synthetic invalid state", encoding="utf-8")
+    database = tmp_path / "reports.sqlite3"
+    baseline = _persistable_parse_result()
+    block, = baseline.blocks
+    measurement, = block.dimensions
+    contradictory = replace(measurement, measured=value, source_value_state=state)
+    parse_result = replace(
+        baseline,
+        blocks=(replace(block, dimensions=(measurement, contradictory)),),
+    )
+    repository_calls = _forbid_repository_construction(monkeypatch)
+
+    with pytest.raises(ParseResultContractError, match=message):
+        import_parse_result_v2_if_absent(parse_result, source_path=source, database=str(database))
+
+    assert repository_calls == []
+    assert not database.exists()
 
 
 def test_parse_result_v2_payload_rejects_no_measurements_before_persistence():

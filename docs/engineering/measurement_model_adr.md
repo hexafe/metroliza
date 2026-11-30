@@ -22,12 +22,21 @@ each contract evolve independently while keeping established formats readable.
 | Analytical result and reports | The payload from [`build_group_analysis_payload`](../../src/metroliza/analytics/group_analysis_service.py) and [`ReportExportScope`](../../src/metroliza/exporting/report_export_context.py) | Project structured results and provenance into GUI, workbook and dashboard views under [#917](https://github.com/hexafe/metroliza/issues/917), [#933](https://github.com/hexafe/metroliza/issues/933) and [#934](https://github.com/hexafe/metroliza/issues/934). |
 
 The first typed analysis input should distinguish a finite value, an absent
-source value and a present value that failed validation. The current parser
-fields are nullable and have no missing-versus-invalid state. Reports stores
-an out-of-tolerance status of `ok`, `nok` or `unknown` independently of the
-measurement value. The proposed observation contract carries value validity
-independently of selection. Record a row excluded by selection with a reason,
-distinct from the existing metric-level `metric_excluded` comparability status.
+source value and a present value that failed validation. The decision for
+[#912](https://github.com/hexafe/metroliza/issues/912) retains both unavailable
+states in the measurement records. The generic V2 persistence adapter accepts an
+optional `MeasurementV2.source_value_state` and stores its explicit `valid`,
+`missing` or `invalid` value in the row's `raw_measurement_json`. Missing and
+invalid values both store SQL `NULL` in `meas`, so they add no numeric observation
+to statistics for the measured value. An explicit valid value requires a finite
+number, and contradictory records fail before writing. Legacy records without
+the field remain unclassified. The field describes the imported source value;
+the current numeric value can be edited separately.
+
+The existing tolerance status of `ok`, `nok` or `unknown` keeps its own meaning.
+Selection also keeps its own meaning. Record a row excluded by selection with a
+reason, distinct from the existing metric-level `metric_excluded` comparability
+status.
 
 The current Reports parser measurement type and storage table have no unit
 field. Add explicit unit representation in a later typed contract. Preserve
@@ -49,9 +58,9 @@ Use the [synthetic Reports journey](../../tests/test_1089_acceptance_analytics.p
 [parser persistence tests](../../tests/test_parse_result_v2_persistence.py) and
 [curated edge fixtures](../../tests/fixtures/edge_fixture_manifest.md) to compare
 existing and migrated behavior. The existing dataset covers missing reference
-metadata, selection exclusion, and publication. The first typed consumer must
-also cover a missing measurement, a present invalid measurement, an excluded valid measurement,
-unit identity and stable source/row provenance. Storage treatment for invalid
-rows and the canonical unit representation still need a decision before those
-expectations can be made part of the reference fixture in
-[#912](https://github.com/hexafe/metroliza/issues/912).
+metadata, selection exclusion, and publication. The SQLite persistence tests
+cover explicit missing and invalid states, numeric eligibility and retained
+row provenance. Source parsers still need to emit the states from actual report
+input, and the specialized CMM writer needs to carry them through its own
+persistence path. The first typed analysis consumer needs those parser fixtures,
+selection exclusion and a decision on canonical units.
