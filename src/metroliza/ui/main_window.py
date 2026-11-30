@@ -1810,11 +1810,14 @@ class MainWindow(QMainWindow):
             return
         self._close_deferred_for_realtime = False
         self._cleanup_realtime_session_db()
+        MainWindow._persist_window_preferences(self)
+        self._stop_feature_import_warmup()
+        super().closeEvent(event)
+
+    def _persist_window_preferences(self) -> None:
         if self.ui_preferences.schema_healthy:
             self.ui_preferences.set("windows/main/geometry", self.saveGeometry())
         self._persist_navigation_index(self.navigation_list.currentRow())
-        self._stop_feature_import_warmup()
-        super().closeEvent(event)
 
     def _background_shutdown_allows_close(self):
         if self._defer_close_for_filter_loaders():
