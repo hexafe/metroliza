@@ -363,9 +363,10 @@ that one stored Y-axis row is excluded and that the three selected X-axis values
 dashboard. It also checks the missing-reference warning, report scope and provenance,
 and the published workbook, dashboard and assets. Pytest compares floating-point
 values using `pytest.approx` defaults and checks scope and labels exactly.
-The test uses locally generated reports and opens all artifacts directly.
+The test reads the workbook and offline dashboard and checks that the PNG assets exist.
 
-This journey runs in Linux Unit tests and Windows core smoke. It covers native-text
+This journey runs in Linux Unit tests and Windows core smoke. The Windows run
+asserts that Qt loaded the Windows platform plugin. The journey covers native-text
 parsing and missing reference metadata. The remaining reference cases for invalid
 measurement values, OCR, and the statistical interpretation profile are tracked in
 [#912](https://github.com/hexafe/metroliza/issues/912).
