@@ -107,6 +107,32 @@ concurrency, cancellation exceptions and owner-only qualification predicates are
 The following checks must pass in the full lane on every PR and eligible branch push.
 For docs-only changes the Tier-0 result and explicit heavy-job skips described above apply.
 
+### Verify the applicable checks before merging
+
+For a PR targeting `dev`, read the effective GitHub branch rules and the checks for
+the current PR head:
+
+```sh
+gh api repos/hexafe/metroliza/rules/branches/dev \
+  --jq '.[] | select(.type == "required_status_checks") | .parameters'
+gh pr view PR_NUMBER --repo hexafe/metroliza \
+  --json baseRefName,headRefOid,mergeStateStatus,statusCheckRollup
+gh api repos/hexafe/metroliza/commits/PR_HEAD_SHA/check-runs --paginate \
+  --jq '.check_runs[] | [.name, .app.id, .status, .conclusion] | @tsv'
+```
+
+Compare the returned check names and integration IDs with the GitHub Actions run
+for that PR head and current base. For full CI, require successful terminal
+results for all five required jobs in the table below. For Tier 0, verify the
+classifier chose docs-only and **Static checks** passed its focused checks.
+Record the heavy jobs as skipped. Record an unavailable, cancelled or failed job
+with its actual conclusion. An advisory benchmark or opted-in package job has
+its own result.
+
+The [2026-11-30 full-lane branch run](https://github.com/hexafe/metroliza/actions/runs/46367555366)
+and [Tier-0 pull request run](https://github.com/hexafe/metroliza/actions/runs/46473912512)
+show both patterns. Use the current run and rules when assessing a new PR.
+
 | Requirement | Workflow job name (`ci.yml`) | What it validates |
 |---|---|---|
 | Lint and static validation | `static-checks` | Python compile check, declarative parser profile self-service smoke, Ruff lint, strict mypy checking for new typed boundary modules, release metadata consistency, tracked-file secret scanning, and Bandit enforcement against the reviewed expiring baseline. |
