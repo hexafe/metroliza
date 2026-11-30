@@ -136,14 +136,14 @@ def test_workspace_cli_sanitizes_execution_failure(monkeypatch, capsys, failure,
 
 @pytest.mark.parametrize("case,status,exit_code", [
     ("valid", "ready", 0), ("mixed", "issues", 2),
-    ("denied", "issues", 2), ("denied-file", "issues", 2),
+    ("denied", "issues", 2), ("denied-file", "issues", 2), ("denied-root", "issues", 2),
     ("missing", "issues", 2), ("empty", "empty", 2),
 ])
 def test_source_preflight_cli_is_read_only_and_uses_builtins(tmp_path, case, status, exit_code):
     source = tmp_path / "private-token-1872 report source"
     if case != "missing":
         source.mkdir()
-    denied_file = source / "private-token-1872 denied.pdf"
+    denied_file = source if case == "denied-root" else source / "private-token-1872 denied.pdf"
     report_folder = source
     if case == "denied-file":
         denied_file.write_bytes(REPORT_FIXTURE.read_bytes())
@@ -184,7 +184,7 @@ def test_source_preflight_cli_is_read_only_and_uses_builtins(tmp_path, case, sta
             "PYMUPDF_LOG": f"path:{tmp_path / 'unexpected-pdf-log'}",
             "MUPDF_CPPYY": str(configured_plugin),
             "METROLIZA_TEST_DENIED_FOLDER": str(denied_folder) if case == "denied" else "",
-            "METROLIZA_TEST_DENIED_FILE": str(denied_file) if case == "denied-file" else "",
+            "METROLIZA_TEST_DENIED_FILE": str(denied_file) if case in {"denied-file", "denied-root"} else "",
         },
         text=True, capture_output=True, timeout=15, check=False,
     )
@@ -199,7 +199,7 @@ def test_source_preflight_cli_is_read_only_and_uses_builtins(tmp_path, case, sta
         "counts": {
             "ready": int(has_reports), "duplicate": int(has_reports),
             "unsupported": 0, "ambiguous": 0,
-            "unreadable": {"mixed": 2, "denied": 1, "denied-file": 1, "missing": 1}.get(case, 0),
+            "unreadable": {"mixed": 2, "denied": 1, "denied-file": 1, "denied-root": 1, "missing": 1}.get(case, 0),
         },
     }
     assert not sentinel.exists()
@@ -224,14 +224,20 @@ def test_source_preflight_cli_sanitizes_execution_failure(monkeypatch, capsys, f
     assert stderr == ""
 
 
-@pytest.mark.parametrize("prefix", [[], ["--json"], ["private-token-1872"]])
-def test_source_preflight_usage_errors_omit_arguments(capsys, prefix):
+@pytest.mark.parametrize("arguments", [
+    ["preflight", "reports", "private-token-1872"],
+    ["--json", "preflight", "reports", "private-token-1872"],
+    ["private-token-1872", "preflight", "reports"],
+    ["validate-workspace", "file.metroliza-workspace", "private-token-1872", "--json"],
+    ["private-token-1872", "reports"],
+])
+def test_cli_usage_errors_omit_arguments(capsys, arguments):
     with pytest.raises(SystemExit) as exc:
-        cli.main([*prefix, "preflight", "reports", "private-token-1872"])
+        cli.main(arguments)
     assert exc.value.code == 2
     stdout, stderr = capsys.readouterr()
     assert stdout == ""
-    assert "Invalid report preflight arguments." in stderr
+    assert "Invalid command-line arguments." in stderr
     assert "private-token-1872" not in stderr
 
 

@@ -11,7 +11,7 @@ From a source checkout using the [development setup](../../CONTRIBUTING.md#setup
 run this command to check a saved workspace format without opening the desktop:
 
 ```sh
-PYTHONPATH=src python -m metroliza.app.cli validate-workspace "analysis.metroliza-workspace"
+PYTHONPATH=src python -B -m metroliza.app.cli validate-workspace "analysis.metroliza-workspace"
 ```
 
 In PowerShell, set `$env:PYTHONPATH = "src"` before running the same Python command.
@@ -39,6 +39,9 @@ Exit code 0 (`ready`) means all discovered reports are ready or duplicates withi
 Exit code 2 means no supported reports (`empty`) or there are files that need review (`issues`),
 including a missing source or unreadable files or folders. Exit code 1 means an unexpected error,
 and 130 means cancellation. Counts are `null` when the command could not return a scan result.
+
+For either command, invalid command-line arguments exit 2 with a generic
+message on stderr. No JSON is emitted when argument parsing fails.
 
 **Home** shows the current source and database, the active report task or last result,
 and one recommended next action. Paths are read-only, selectable, and offer **Copy path** in their context menu

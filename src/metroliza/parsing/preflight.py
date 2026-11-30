@@ -1110,15 +1110,20 @@ class ParsePreflightService:
     ) -> ParsePreflightResult:
         """Inspect a source in process without a database or configured parser discovery."""
 
-        source = Path(source_path).resolve(strict=False)
-        return self._scan_source(
-            ParsePreflightResult(str(source), "", "", ()),
-            existing_fingerprints=frozenset(),
-            should_cancel=should_cancel,
-            on_progress=None,
-            workers=0,
-            registry_snapshot=report_parser_factory.builtin_registry_snapshot(),
-        )
+        source = Path(source_path)
+        try:
+            source = source.resolve(strict=False)
+            return self._scan_source(
+                ParsePreflightResult(str(source), "", "", ()),
+                existing_fingerprints=frozenset(),
+                should_cancel=should_cancel,
+                on_progress=None,
+                workers=0,
+                registry_snapshot=report_parser_factory.builtin_registry_snapshot(),
+            )
+        except PermissionError as exc:
+            entry = _unreadable_entry(source.name or "source", source, str(exc))
+            return ParsePreflightResult(str(source), "", "", (entry,), cancelled=bool(should_cancel()))
 
     def _scan_source(
         self,
@@ -1276,7 +1281,8 @@ class ParsePreflightService:
 
         def record_walk_error(error: OSError) -> None:
             path = Path(error.filename or scan_root)
-            failures.append(_unreadable_entry(path.name or str(path), path, str(error)))
+            display_name = (scan_root.name or "source") if path == scan_root else str(path.relative_to(scan_root))
+            failures.append(_unreadable_entry(display_name, path, str(error)))
 
         candidates = _report_source_paths(
             scan_root, on_walk_error=record_walk_error if builtin_only else None,

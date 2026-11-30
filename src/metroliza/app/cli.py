@@ -19,9 +19,9 @@ if TYPE_CHECKING:
     from metroliza.parsing.preflight import ParsePreflightResult
 
 
-class _PreflightArgumentParser(argparse.ArgumentParser):
+class _RedactedArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
-        super().error("Invalid report preflight arguments.")
+        super().error("Invalid command-line arguments.")
 
 
 class _DiscardDiagnostics(TextIOBase):
@@ -106,16 +106,7 @@ def _run_preflight(source: Path, *, as_json: bool) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run a read-only command using the desktop's workspace reader or report scanner."""
-    arguments = sys.argv[1:] if argv is None else argv
-    # Select redaction before argparse can report misplaced options or extra values.
-    command_hint = next(
-        (argument for argument in arguments if argument in ("validate-workspace", "preflight")),
-        None,
-    )
-    parser_cls = (
-        _PreflightArgumentParser if command_hint == "preflight" else argparse.ArgumentParser
-    )
-    parser = parser_cls(prog="python -m metroliza.app.cli")
+    parser = _RedactedArgumentParser(prog="python -m metroliza.app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate-workspace", help="Check saved workspace format.")
     validate.add_argument("workspace", type=Path, help="A saved .metroliza-workspace file.")
@@ -123,7 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     preflight = commands.add_parser("preflight", help="Check a report source with built-in parsers.")
     preflight.add_argument("source", type=Path, help="A report file, folder or supported archive.")
     preflight.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
-    args = parser.parse_args(arguments)
+    args = parser.parse_args(argv)
     if args.command == "preflight":
         return _run_preflight(args.source, as_json=args.json)
 

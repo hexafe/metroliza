@@ -68,6 +68,20 @@ def test_builtin_archive_scan_uses_no_database_or_live_registry(tmp_path, monkey
     assert archive_path.read_bytes() == archive_bytes
 
 
+def test_builtin_scan_keeps_distinct_unreadable_directory_occurrences(tmp_path, monkeypatch):
+    def walk(root, *, onerror):
+        assert root == tmp_path
+        for folder in (root / "a" / "blocked", root / "b" / "blocked"):
+            onerror(PermissionError(13, "Access denied", str(folder)))
+        return iter(())
+
+    monkeypatch.setattr(preflight_module.os, "walk", walk)
+    files = ParsePreflightService().scan_builtin_source(tmp_path).files
+
+    assert [item.status for item in files] == [ParsePreflightStatus.UNREADABLE] * 2
+    assert [item.occurrence_id for item in files] == ["a/blocked", "b/blocked"]
+
+
 def test_typed_preflight_runs_real_review_without_importing_qt(tmp_path):
     source = tmp_path / "reports"
     source.mkdir()
