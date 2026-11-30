@@ -107,32 +107,6 @@ concurrency, cancellation exceptions and owner-only qualification predicates are
 The following checks must pass in the full lane on every PR and eligible branch push.
 For docs-only changes the Tier-0 result and explicit heavy-job skips described above apply.
 
-### Verify the applicable checks before merging
-
-For a PR targeting `dev`, read the effective GitHub branch rules and the checks for
-the current PR head:
-
-```sh
-gh api repos/hexafe/metroliza/rules/branches/dev \
-  --jq '.[] | select(.type == "required_status_checks") | .parameters'
-gh pr view PR_NUMBER --repo hexafe/metroliza \
-  --json baseRefName,headRefOid,mergeStateStatus,statusCheckRollup
-gh api repos/hexafe/metroliza/commits/PR_HEAD_SHA/check-runs --paginate \
-  --jq '.check_runs[] | [.name, .app.id, .status, .conclusion] | @tsv'
-```
-
-Compare the returned check names and integration IDs with the GitHub Actions run
-for that PR head and current base. For full CI, require successful terminal
-results for all five required jobs in the table below. For Tier 0, verify the
-classifier chose docs-only and **Static checks** passed its focused checks.
-Record the heavy jobs as skipped. Record an unavailable, cancelled or failed job
-with its actual conclusion. An advisory benchmark or opted-in package job has
-its own result.
-
-The [2026-11-30 full-lane branch run](https://github.com/hexafe/metroliza/actions/runs/46367555366)
-and [Tier-0 pull request run](https://github.com/hexafe/metroliza/actions/runs/46473912512)
-show both patterns. Use the current run and rules when assessing a new PR.
-
 | Requirement | Workflow job name (`ci.yml`) | What it validates |
 |---|---|---|
 | Lint and static validation | `static-checks` | Python compile check, declarative parser profile self-service smoke, Ruff lint, strict mypy checking for new typed boundary modules, release metadata consistency, tracked-file secret scanning, and Bandit enforcement against the reviewed expiring baseline. |
@@ -141,6 +115,41 @@ show both patterns. Use the current run and rules when assessing a new PR.
 | Windows core smoke | `windows-core-smoke` | Runs cross-platform SQLite, build-helper, packaging-contract, release-metadata, and OAuth-template tests on Python 3.11 under `windows-latest`. The separate `Run native Windows startup diagnostics tests` step selects the complete bootstrap-startup, diagnostic-event, managed-logging, and build-provenance test files, including real safe-sink and typed startup identity assertions. The blocking `Run native Windows supervised incident tests` step also covers the full safe wire/ring/store/transport, real workflow, viewer and qualification-driver test files. These native source tests do not establish packaged EXE qualification. Also runs real industrial Qt lifecycle tests with `QT_QPA_PLATFORM=windows`; the tests require the actual Windows platform plugin and exercise delayed progress, grouping reopen, cancellation, and C++ teardown. The separate `Run native Windows report planner tests` step exercises real review/selection/import against scratch SQLite, keyboard/focus and compact/large layout at scale factors 1, 1.25, 1.5 and 2 with the Windows Qt plugin. This step sets a 1920x1080 display on the disposable hosted VM and the actual Qt screen geometry/DPR verifies that physical size at each scale, so the 720x480 logical window fits. The additive `Run native Windows realtime dashboard scheduling tests` step runs the complete realtime dialog selection with an asserted Windows Qt plugin. It covers the controlled deferred-dispatch fake-worker oracle, a blocked-start negative control, coalescing and shutdown ownership, and real QThread/SQLite/HTML execution. The explicit 3000 ms positive observation bound is test-only; production debounce and runtime deadlines are unchanged. The blocking `Run native Windows grouping-preview lifecycle tests` step runs the complete `tests/test_tabular_analytics_grouping_dialog.py` file with the actual Windows Qt platform plugin. It exercises asynchronous SQLite selector preview, latest-request ownership, close/cancel, and legitimate worker completion before the independent OCR/PowerShell contract step. The blocking `Run native Windows cache publication tests` step exercises real SQLite backup/flush and atomic no-replace publication, including source preservation on failure. `Run native Windows cache lifecycle tests` retains the archive adversarial suite and the real MainWindow save-before-rebind, cancel and active-database protection cases. The named `Run native Windows specialist geometry tests` step configures the disposable VM to 1920x1080, requires the Windows Qt plugin, and records real Qt screen, client-frame, keyboard, and scroll-reachability evidence for Industrial Data, production-source profiles, and industrial sync at DPR 1, 1.25, 1.5, and 2. It validates source Qt widgets only; packaged-EXE and clean-machine acceptance remain separate release evidence. These source tests do not qualify a packaged EXE or clean-machine deployment. |
 | Native artifact build + smoke/parity checks | `native-artifacts` | Builds all native wheels, runs the cross-platform tests of the native launcher crate (`packaging/launcher`, `cargo test --locked`), installs the wheels, runs import/smoke checks for each native module plus explicit fallback checks, executes native chart planner/parity smoke checks, runs an export-runtime fast-path contract smoke for extended summary charts, and runs native parser parity tests. |
 | CMM parser perf guardrail + trend gate | `cmm-parser-perf-gate` | Runs `scripts/benchmark_paths.py` for `cmm_parser_backend_compare` with fixed synthetic workload, enforces native speed/usage guardrails, and compares measured medians to checked-in baseline via `scripts/benchmark_trend_compare.py`. |
+
+
+### Verify the applicable checks before merging
+
+For a PR targeting `dev`, read the active ruleset rules, the current base
+and the checks on the candidate head. If the repository uses classic branch
+protection as well, read its rules separately.
+
+```sh
+gh api repos/hexafe/metroliza/rules/branches/dev \
+  --jq '.[] | select(.type == "required_status_checks") | .parameters'
+gh api repos/hexafe/metroliza/branches/dev --jq '.commit.sha'
+gh pr view PR_NUMBER --repo hexafe/metroliza \
+  --json baseRefName,baseRefOid,headRefOid,mergeStateStatus,statusCheckRollup
+gh api repos/hexafe/metroliza/commits/PR_HEAD_SHA/check-runs --paginate \
+  --jq '.check_runs[] | [.name, .app.id, .status, .conclusion] | @tsv'
+gh run view RUN_ID --repo hexafe/metroliza --json event,headSha,conclusion,jobs
+gh run view RUN_ID --repo hexafe/metroliza --job CLASSIFIER_JOB_ID --log
+```
+
+Use the run for the current PR head and base. In strict mode the candidate
+must be current with `dev`. Match each rule's context and `integration_id`
+to the check run's displayed name and `.app.id` when a rule specifies an
+integration. The five full-lane contexts are **Static checks** (`static-checks`),
+**Unit tests** (`unit-tests`), **Windows core smoke** (`windows-core-smoke`),
+**Native wheel build and smoke checks** (`native-artifacts`) and
+**CMM parser perf guardrail** (`cmm-parser-perf-gate`).
+
+Require success for every required check in the full lane. In Tier 0, verify
+that the classifier log says `docs_only=true` and the **Focused documentation
+and policy checks** step passed in **Static checks**. Then record the skipped
+heavy jobs as skipped by design. The job conclusion alone cannot distinguish
+that path from a cancellation or an upstream failure. Record advisory and
+opt-in jobs with their actual conclusions and use the PR's merge state to
+verify that GitHub accepts the result.
 
 
 The additive `Run native Windows recipe flow contracts` step in `windows-core-smoke`
