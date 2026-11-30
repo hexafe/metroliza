@@ -5,6 +5,22 @@
 The main window groups work into **Home**, **Reports**, the domain workspaces and
 **Tools**. Use the sidebar in a large window or the workspace selector in a compact window.
 
+### Validate a workspace from the command line
+
+From a source checkout using the [development setup](../../CONTRIBUTING.md#setup),
+run this command to check a saved workspace format without opening the desktop:
+
+```sh
+PYTHONPATH=src python -m metroliza.app.cli validate-workspace "analysis.metroliza-workspace"
+```
+
+In PowerShell, set `$env:PYTHONPATH = "src"` before running the same Python command.
+Add `--json` for a single result with schema version 1, command name and status.
+Exit code 0 means the workspace format is supported, 2 means it could not be
+read or is unsupported, 1 indicates an unexpected error, and 130 means
+validation was interrupted. The command reads only the workspace file. Opening
+it in Reports checks whether its referenced inputs are still available and match.
+
 **Home** shows the current source and database, the active report task or last result,
 and one recommended next action. Paths are read-only, selectable, and offer **Copy path** in their context menu
 with the full path on hover. After a successful import or opening a database containing
