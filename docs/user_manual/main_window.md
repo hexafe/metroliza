@@ -81,6 +81,10 @@ Arrow keys preview a launcher; Enter opens it. Repeating activation raises the e
 session. Previous-page restoration selects the saved page without opening a child window.
 The Tools page is database maintenance; the broader Tools menu also opens work modules.
 
+If Metroliza finds invalid display settings, it starts with defaults and shows a notice.
+Use **View** to choose display settings. If the notice identifies settings from a newer release,
+display choices apply for this session. Open the newer version to use your saved settings.
+
 Reports Tab order follows source, destination, metadata mode, Review, search/filters,
 selection/table, metadata actions, Import, outcome and downstream database actions.
 Shift+Tab reverses it; hidden and disabled controls are skipped.

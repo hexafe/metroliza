@@ -1370,6 +1370,21 @@ class MainWindow(QMainWindow):
         if not geometry.isEmpty():
             self.restoreGeometry(geometry)
 
+        if self.ui_preferences.schema_is_newer:
+            notice = (
+                "Display settings came from a newer version. Started with defaults. "
+                "Display choices apply for this session. Open the newer Metroliza version to use your saved settings."
+            )
+        elif not self.ui_preferences.schema_healthy or self.ui_preferences.corrupt_keys:
+            notice = (
+                "Some display settings could not be restored. Defaults are active for those settings."
+            )
+        else:
+            return
+        self.workspace_notice_label.setText(notice)
+        set_status_variant(self.workspace_notice_label, "warning")
+        self.workspace_notice_label.show()
+
     def _set_theme_mode(self, mode: str, *, persist: bool = True) -> None:
         if mode not in self.theme_actions:
             mode = "system"
@@ -1379,7 +1394,7 @@ class MainWindow(QMainWindow):
             self.ui_preferences.set("theme/mode", mode)
 
     def _persist_navigation_index(self, index: int) -> None:
-        if index >= 0 and hasattr(self, "ui_preferences"):
+        if index >= 0 and hasattr(self, "ui_preferences") and self.ui_preferences.schema_healthy:
             self.ui_preferences.set("presentation/navigation/current", int(index))
             self.ui_preferences.set("presentation/navigation/page", self.navigation_combo.itemData(index))
 
@@ -1794,10 +1809,14 @@ class MainWindow(QMainWindow):
             return
         self._close_deferred_for_realtime = False
         self._cleanup_realtime_session_db()
-        self.ui_preferences.set("windows/main/geometry", self.saveGeometry())
-        self._persist_navigation_index(self.navigation_list.currentRow())
+        MainWindow._persist_window_preferences(self)
         self._stop_feature_import_warmup()
         super().closeEvent(event)
+
+    def _persist_window_preferences(self) -> None:
+        if self.ui_preferences.schema_healthy:
+            self.ui_preferences.set("windows/main/geometry", self.saveGeometry())
+        self._persist_navigation_index(self.navigation_list.currentRow())
 
     def _background_shutdown_allows_close(self):
         if self._defer_close_for_filter_loaders():
