@@ -11,6 +11,9 @@ updates:
       python-dependencies:
         patterns:
           - "*"
+        # Ruff upgrades need their own rule review and pre-commit pin update.
+        exclude-patterns:
+          - "ruff"
 
   - package-ecosystem: "github-actions"
     directory: "/"
