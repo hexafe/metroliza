@@ -108,6 +108,9 @@ class UiPreferences:
         effective_type = expected_type
         if effective_type is None and default is not None:
             effective_type = type(default)
+        if value is None and effective_type is list:
+            # QSettings can encode a saved empty list as @Invalid() on disk.
+            value = []
         if effective_type is not None and not isinstance(value, effective_type):
             self._corrupt_keys.add(normalized_key)
             self._last_error = f"Invalid value type for UI preference {normalized_key!r}."

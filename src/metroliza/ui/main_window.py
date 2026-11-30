@@ -1373,12 +1373,11 @@ class MainWindow(QMainWindow):
         if self.ui_preferences.schema_is_newer:
             notice = (
                 "Display settings came from a newer version. Started with defaults. "
-                "Open the newer Metroliza version to use your saved settings."
+                "Display choices apply for this session. Open the newer Metroliza version to use your saved settings."
             )
         elif not self.ui_preferences.schema_healthy or self.ui_preferences.corrupt_keys:
             notice = (
-                "Some display settings could not be restored. Defaults are active for those settings. "
-                "Use the View menu to choose display settings."
+                "Some display settings could not be restored. Defaults are active for those settings."
             )
         else:
             return

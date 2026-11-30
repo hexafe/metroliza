@@ -267,6 +267,22 @@ def test_ui_preferences_fall_back_on_wrong_value_type(tmp_path) -> None:
     assert reloaded.corrupt_keys == ("theme/mode",)
 
 
+
+def test_ui_preferences_preserve_an_empty_list_reopened_from_ini(tmp_path):
+    settings_path = tmp_path / "empty-favorites.ini"
+    # Qt writes empty lists as @Invalid() in an INI file. Start with those
+    # real serialized bytes to avoid the same-process QSettings value cache.
+    key = "presentation/recipes/favorites_v2"
+    settings_path.write_text(
+        "[metroliza_ui]\n_schema_version=1\nv1\\presentation\\recipes\\favorites_v2=@Invalid()\n",
+        encoding="utf-8",
+    )
+    preferences = UiPreferences(_settings(settings_path))
+
+    assert preferences.get(key, ["built-in"], expected_type=list) == []
+    assert preferences.corrupt_keys == ()
+
+
 def test_ui_preferences_protect_a_newer_schema_from_write_remove_and_reset(tmp_path):
     settings_path = tmp_path / "newer.ini"
     raw = _settings(settings_path)
