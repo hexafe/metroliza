@@ -60,9 +60,10 @@ the release-check documents.
 The original 2026-10-27 source cut under #1153, the
 [2026-08-22 branch-transition decision](../release_checks/rc2_branch_transition_decision_2026-08-22.md)
 and [release status](../release_checks/release_status.md) retain their historical evidence and
-separate qualification/release gates. References to [#901](https://github.com/hexafe/metroliza/issues/901)
-below identify the historical June RC2 cycle, closed without a release; its closure does not satisfy
-current candidate promotion gates.
+separate qualification and release gates. The [Product Owner's #901 closure decision](https://github.com/hexafe/metroliza/issues/901#issuecomment-6640162330)
+ended the June RC2 cycle without a release. Each future candidate follows the
+[release candidate checklist](../release_checks/release_candidate_checklist.md), with exact-build
+evidence and dispositions linked from [release status](../release_checks/release_status.md).
 
 ## 2.1. Version targets and the 1.0 boundary
 
@@ -106,8 +107,8 @@ Audyt dotyczy wersji lokalnej `feature/workflow-top10` (`fcff1b9c`). Odtworzenia
 w Qt na Linuksie z danymi syntetycznymi. Zgłoszenia sprawdzono na GitHubie. Gałąź integracyjna
 `dev` wskazywała `1b539c75`. Poniższe tabele i kolejność zachowują propozycję z dnia audytu.
 Na 2026-11-30 wszystkie zgłoszenia z tabeli 20 poprawek były zamknięte jako zrealizowane.
-W drugim zestawieniu część zgłoszeń pozostaje otwarta. Bieżący zakres i stan są w podlinkowanych
-zgłoszeniach oraz w tabelach faz.
+W drugim zestawieniu na 2026-11-30 zamknięte były #930, #931, #954, #1088, #1239, #1089, #929, #928,
+#936 i #937. Bieżący zakres i stan są w podlinkowanych zgłoszeniach oraz w tabelach faz.
 
 #### Top 20 poprawek z audytu
 
@@ -166,6 +167,9 @@ Każdy wpis wskazuje pierwszy użyteczny zakres z istniejącego zgłoszenia. Pe�
 
 #### Kolejność proponowana w dniu audytu
 
+Poniższe zalecenia zachowują kolejność z dnia audytu. Dalsze prace mają zakres opisany w aktualnie
+otwartych zgłoszeniach.
+
 1. **Zabezpiecz poprawność wyników i danych.** Zacznij od [#1255](https://github.com/hexafe/metroliza/issues/1255), [#1238](https://github.com/hexafe/metroliza/issues/1238), [#1248](https://github.com/hexafe/metroliza/issues/1248) i [#1246](https://github.com/hexafe/metroliza/issues/1246).
    Następnie sprawdź domknięcie przypadku [#1089](https://github.com/hexafe/metroliza/issues/1089) od importu po wynik oraz odzyskanie bazy z [#930](https://github.com/hexafe/metroliza/issues/930).
 2. **Skróć powtarzalną pracę.** Usuń utratę ustawień w CSV ([#1247](https://github.com/hexafe/metroliza/issues/1247), [#1159](https://github.com/hexafe/metroliza/issues/1159)) i recepturach ([#1252](https://github.com/hexafe/metroliza/issues/1252), [#1253](https://github.com/hexafe/metroliza/issues/1253)).
@@ -190,7 +194,7 @@ is complete early:
 | #917 result/provenance/error schema | baseline contracts begin in Phase 1 and support Phase 2 services | complete cross-renderer/report integration in Phase 3 |
 | #920 compatibility/version/platform policy | version and compatibility rules begin in Phase 1 | packaged-platform and release-process closeout in Phase 7 |
 | #944 diagnostics/redaction | #1011 safe-event/managed-log foundation and S1a startup/build events [#1039](https://github.com/hexafe/metroliza/issues/1039) | Supervised V1 [#1046](https://github.com/hexafe/metroliza/issues/1046) and the closed #944 diagnostic bundle record. Downstream Issues own their individual workflow evidence. |
-| #952 performance envelopes | Closed shared workload, telemetry and bounded-behavior contract | [#939](https://github.com/hexafe/metroliza/issues/939), [#940](https://github.com/hexafe/metroliza/issues/940) and [#941](https://github.com/hexafe/metroliza/issues/941) own workflow-specific evidence. Open #903/#904 track further structural decomposition. |
+| #952 performance envelopes | The [closeout](https://github.com/hexafe/metroliza/issues/952#issuecomment-7222194015) records the shared envelope, responsive report export, XLSX row limits, and CSV cancellation and cleanup, with Linux synthetic workload measurements. | [#939](https://github.com/hexafe/metroliza/issues/939), [#940](https://github.com/hexafe/metroliza/issues/940) and [#941](https://github.com/hexafe/metroliza/issues/941) own their workflow-specific size, load, freshness and recovery evidence as applicable. Open #903/#904 track further structural decomposition. |
 | #946 accessibility | cross-product hardening required by #947 occurs in Phase 5 | complete manual release evidence in Phase 7 |
 
 ### #944 diagnostic delivery record
@@ -199,13 +203,15 @@ The [PO acceptance](https://github.com/hexafe/metroliza/issues/1037#issuecomment
 supervised V1's direction. #1011 introduced the partial managed-log foundation, and
 [#1046](https://github.com/hexafe/metroliza/issues/1046) implemented supervised V1.
 [S1a #1039](https://github.com/hexafe/metroliza/issues/1039) adds safe correlated startup/provenance
-events using current managed logs. V1 now composes selected import/export adapters, a supervisor,
-bounded local store, operator preview/export and migration away from dual home/CWD logs only for
-the supervised Windows onedir route. Closed [#944](https://github.com/hexafe/metroliza/issues/944)
-records the integrated diagnostic-bundle path and its tested Windows package. Each downstream Issue
-owns any additional workflow, responsiveness, sensitive native capture or packager evidence. S1a
-records startup events and provenance. The crash-surviving local incident store is in V1. Existing
-#917/#920 provenance and platform obligations remain in force.
+events using current managed logs. V1 composes selected import/export adapters, a supervisor,
+a bounded, crash-surviving local incident store, operator preview/export and migration away from
+dual home/CWD logs for the supervised Windows onedir route.
+The [#944 closeout](https://github.com/hexafe/metroliza/issues/944#issuecomment-7204118277) records
+the integrated sanitized bundle and the frozen Windows EXE check for Help, preview and ZIP export,
+including selected-incident export. Source CI and the scoped EXE check have their own receipts.
+Candidate qualification and acceptance use the exact-build evidence in
+[release status](../release_checks/release_status.md). Downstream Issues define any further workflow
+payloads and evidence within their own scope. #917/#920 provenance and platform obligations still apply.
 
 ## 4. Phase 0 — Project control and branch truth
 
@@ -524,8 +530,8 @@ Turn repeatable interactive work into durable, scriptable, reviewable engineerin
 
 | Issue | Recorded scope |
 |---:|---|
-| [#944](https://github.com/hexafe/metroliza/issues/944) | Downstream workflow payload integration over the shared diagnostic foundation |
-| [#952](https://github.com/hexafe/metroliza/issues/952) | Workflow-specific bounded automation, sharing and cleanup evidence |
+| [#944](https://github.com/hexafe/metroliza/issues/944) | Integrated sanitized bundle and selected-incident export. Any additional workflow payloads follow the applicable Issue scope. |
+| [#952](https://github.com/hexafe/metroliza/issues/952) | Shared workload, cancellation and cleanup envelope with Linux synthetic evidence. Phase 5 workflows apply it within their own Issue scope. |
 
 ### Delivery sequence
 
@@ -621,7 +627,7 @@ Ship a stable, supported product identity and close scope that otherwise remains
 | Issue | Recorded scope |
 |---:|---|
 | [#901](https://github.com/hexafe/metroliza/issues/901) | Historical exact-build Windows, Google, notices/hashes and legal gates for the June RC2 cycle, closed without a release. |
-| [#952](https://github.com/hexafe/metroliza/issues/952) | Supported workload and packaged resource-behavior evidence |
+| [#952](https://github.com/hexafe/metroliza/issues/952) | Shared workload envelope and Linux synthetic resource measurements. Exact-build packaged evidence belongs in [release status](../release_checks/release_status.md). |
 
 ### Exit criteria
 

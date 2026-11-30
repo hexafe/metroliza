@@ -71,7 +71,9 @@ Start here for current product scope, architecture, planning, and development pr
 
 The [project roadmap](project/roadmap.md) links current work to open GitHub Issues. The records
 below stay at their existing paths to preserve citations. Dates, checklists and outstanding work in
-those records describe their original scope. Follow the linked Issues for current scope and approval.
+those records describe their original checkpoints, including branch and handoff instructions. Current
+Issues can cite these records for design, safety, rollback and promotion criteria. Follow the linked
+Issues for current scope and approval.
 
 | Roadmap | Status | Notes |
 |---|---|---|
@@ -147,7 +149,7 @@ Canonical release operations docs (release gate/source-of-truth set):
 
 Historical RC/rc2 evidence:
 
-- [`release_checks/rc2_branch_transition_decision_2026-08-22.md`](release_checks/rc2_branch_transition_decision_2026-08-22.md) — historical branch decision, automatic validation and the `master` no-go at that checkpoint. The June RC2 cycle closed without promotion under [#901](https://github.com/hexafe/metroliza/issues/901).
+- [`release_checks/rc2_branch_transition_decision_2026-08-22.md`](release_checks/rc2_branch_transition_decision_2026-08-22.md) — historical branch decision, automatic validation and the `master` no-go at that checkpoint. The [Product Owner's #901 decision](https://github.com/hexafe/metroliza/issues/901#issuecomment-6640162330) closed the June RC2 cycle without a release.
 - [`release_checks/rc2_audit_pass2_release_check_2026-07-11.md`](release_checks/rc2_audit_pass2_release_check_2026-07-11.md) — build `260711` audit fixes, local CI-parity validation and manual gates outstanding at that checkpoint.
 - [`release_checks/rc2_full_repo_hardening_2026-07-09.md`](release_checks/rc2_full_repo_hardening_2026-07-09.md) — build `260709` first-pass audit implementation and local validation.
 - `release_checks/rc2_release_audit_2026-05-17.md` — historical RC2 release audit evidence and blocker summary.
