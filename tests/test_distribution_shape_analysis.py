@@ -1,3 +1,4 @@
+import os
 import unittest
 import warnings
 from unittest.mock import patch
@@ -172,13 +173,16 @@ class TestDistributionShapeAnalysis(unittest.TestCase):
             'B': rng.normal(loc=1.0, scale=0.7, size=20),
         }
 
-        batch_rows = build_distribution_profile_rows('M-parity', grouped_values, values_are_clean=True)
-
-        with patch(
-            'metroliza.analytics.distribution_shape_analysis.fit_measurement_distribution',
-            side_effect=distribution_shape_analysis._fit_measurement_distribution,
-        ):
-            single_rows = build_distribution_profile_rows('M-parity', grouped_values, values_are_clean=True)
+        # Test exact projection on the Python reference. Native numerical parity
+        # uses its own tolerance in test_distribution_fit_native_parity.py.
+        with patch.dict(os.environ, {'METROLIZA_DISTRIBUTION_FIT_KERNEL': 'python'}):
+            batch_rows = build_distribution_profile_rows('M-parity', grouped_values, values_are_clean=True)
+            with patch.object(
+                distribution_shape_analysis,
+                'fit_measurement_distribution',
+                side_effect=distribution_shape_analysis._fit_measurement_distribution,
+            ):
+                single_rows = build_distribution_profile_rows('M-parity', grouped_values, values_are_clean=True)
 
         self.assertEqual(batch_rows, single_rows)
 
