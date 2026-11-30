@@ -215,6 +215,41 @@ after cleanup fails, an explicit failure notification clears pending automatic-c
 intent and leaves the parent/storage available for manual retry. Stale-owner signals and
 an earlier queued child-close retry cannot close the parent after that failure.
 
+### Verify the applicable checks before merging
+
+For a PR targeting `dev`, read the active ruleset rules, the current base
+and the checks on the candidate head. If the repository uses classic branch
+protection as well, read its rules separately.
+
+```sh
+gh api repos/hexafe/metroliza/rules/branches/dev \
+  --jq '.[] | select(.type == "required_status_checks") | .parameters'
+gh api repos/hexafe/metroliza/branches/dev --jq '.commit.sha'
+gh pr view PR_NUMBER --repo hexafe/metroliza \
+  --json baseRefName,baseRefOid,headRefOid,mergeStateStatus,statusCheckRollup
+gh api repos/hexafe/metroliza/commits/PR_HEAD_SHA/check-runs --paginate \
+  --jq '.check_runs[] | [.name, .app.id, .status, .conclusion] | @tsv'
+gh run view RUN_ID --repo hexafe/metroliza --json event,headSha,conclusion,jobs
+gh run view RUN_ID --repo hexafe/metroliza --job CLASSIFIER_JOB_ID --log
+```
+
+Use the run for the current PR head and base. In strict mode the candidate
+must be current with `dev`. Match each rule's context and `integration_id`
+to the check run's displayed name and `.app.id` when a rule specifies an
+integration. The five full-lane workflow contexts are **Static checks** (`static-checks`),
+**Unit tests** (`unit-tests`), **Windows core smoke** (`windows-core-smoke`),
+**Native wheel build and smoke checks** (`native-artifacts`) and
+**CMM parser perf guardrail** (`cmm-parser-perf-gate`).
+
+Require success for every required check in the full lane. In Tier 0, require
+a successful run and **Classify CI changes** job. Use that job's `databaseId`
+from the run view as `CLASSIFIER_JOB_ID`. Verify its log says `docs_only=true`
+and the **Focused documentation and policy checks** step passed in **Static
+checks**. Then record the skipped heavy jobs as skipped by design. The job conclusion alone cannot distinguish
+that path from a cancellation or an upstream failure. Record advisory and
+opt-in jobs with their actual conclusions and use the PR's merge state to
+verify that GitHub accepts the result.
+
 ## Optional/manual checks (non-blocking)
 
 These checks are explicitly non-blocking for normal PR CI:
