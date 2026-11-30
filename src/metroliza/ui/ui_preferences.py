@@ -35,10 +35,9 @@ class UiPreferenceKeyError(ValueError):
 class UiPreferences:
     """Read and write versioned UI-only values with safe fallback behavior.
 
-    Values are stored under a schema-specific namespace.  Invalid or future
-    schema metadata is never interpreted as the current schema; reads return
-    their supplied defaults until a write intentionally activates the current
-    namespace.
+    Values are stored under a schema-specific namespace. Reads use the supplied
+    defaults for invalid or incompatible schema metadata. An explicit write can
+    recover an invalid schema. Newer schemas are protected from writes and reset.
     """
 
     VERSION_KEY = "_schema_version"
@@ -76,6 +75,10 @@ class UiPreferences:
     @property
     def schema_healthy(self) -> bool:
         return self._schema_healthy
+
+    @property
+    def schema_is_newer(self) -> bool:
+        return self._stored_schema_version is not None and self._stored_schema_version > self._schema_version
 
     @property
     def corrupt_keys(self) -> tuple[str, ...]:
@@ -140,6 +143,8 @@ class UiPreferences:
     def reset(self) -> bool:
         """Remove this UI group only and initialize a clean current schema."""
 
+        if self.schema_is_newer:
+            return False
         with self._in_group():
             self._settings.remove("")
             self._settings.setValue(self.VERSION_KEY, self._schema_version)
@@ -170,6 +175,9 @@ class UiPreferences:
                 raw_version = self._settings.value(self.VERSION_KEY)
         parsed_version = _strict_positive_int(raw_version)
         self._stored_schema_version = parsed_version
+        if self.schema_is_newer:
+            self._last_error = "UI preference schema is newer than this application version."
+            return
         if parsed_version != self._schema_version:
             self._last_error = "UI preference schema is invalid or incompatible."
             return
@@ -178,7 +186,7 @@ class UiPreferences:
     def _ensure_current_schema(self) -> bool:
         if self._schema_healthy:
             return True
-        if self._settings.status() is not QSettings.Status.NoError:
+        if self.schema_is_newer or self._settings.status() is not QSettings.Status.NoError:
             return False
         with self._in_group():
             self._settings.remove(f"v{self._schema_version}")
@@ -220,8 +228,11 @@ def _strict_positive_int(value: object) -> int | None:
         return None
     if isinstance(value, int):
         return value if value >= 1 else None
-    if isinstance(value, str) and value.isdigit():
-        parsed = int(value)
+    if isinstance(value, str) and value.isdecimal():
+        try:
+            parsed = int(value)
+        except ValueError:
+            return None
         return parsed if parsed >= 1 else None
     return None
 

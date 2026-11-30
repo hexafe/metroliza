@@ -229,24 +229,28 @@ def test_ui_preferences_round_trip_typed_ui_only_values(tmp_path) -> None:
         reloaded.set("database/last_path", "not-ui-state")
 
 
-def test_ui_preferences_use_safe_fallback_for_corrupt_schema_and_values(tmp_path) -> None:
+@pytest.mark.parametrize("schema_marker", ["broken", "²", "8" * 4500], ids=["text", "superscript", "oversized"])
+def test_ui_preferences_use_safe_fallback_for_corrupt_schema_and_values(tmp_path, schema_marker) -> None:
     settings_path = tmp_path / "corrupt-ui.ini"
     raw = _settings(settings_path)
     raw.beginGroup("metroliza_ui")
-    raw.setValue("_schema_version", "broken")
+    raw.setValue("_schema_version", schema_marker)
     raw.setValue("v3/theme/mode", {"unexpected": "mapping"})
+    raw.setValue("v9/theme/mode", "light")
     raw.endGroup()
     raw.setValue("domain/value", "preserve-me")
     raw.sync()
 
     preferences = UiPreferences(_settings(settings_path), schema_version=3)
     assert preferences.schema_healthy is False
+    assert preferences.stored_schema_version is None
     assert preferences.get("theme/mode", "light", expected_type=str) == "light"
 
     assert preferences.set("theme/mode", "dark") is True
     assert preferences.schema_healthy is True
     assert preferences.stored_schema_version == 3
     assert preferences.get("theme/mode", "light", expected_type=str) == "dark"
+    assert _settings(settings_path).value("metroliza_ui/v9/theme/mode") == "light"
     assert preferences.reset() is True
     assert _settings(settings_path).value("domain/value") == "preserve-me"
 
@@ -261,6 +265,65 @@ def test_ui_preferences_fall_back_on_wrong_value_type(tmp_path) -> None:
     reloaded = UiPreferences(_settings(settings_path))
     assert reloaded.get("theme/mode", "system", expected_type=str) == "system"
     assert reloaded.corrupt_keys == ("theme/mode",)
+
+
+def test_ui_preferences_protect_a_newer_schema_from_write_remove_and_reset(tmp_path):
+    settings_path = tmp_path / "newer.ini"
+    raw = _settings(settings_path)
+    raw.setValue("metroliza_ui/_schema_version", 9)
+    raw.setValue("metroliza_ui/v9/theme/mode", "dark")
+    raw.setValue("metroliza_ui/v1/theme/mode", "light")
+    raw.sync()
+    before = settings_path.read_bytes()
+
+    preferences = UiPreferences(_settings(settings_path))
+    assert preferences.schema_is_newer and not preferences.schema_healthy
+    assert preferences.stored_schema_version == 9
+    assert "newer" in preferences.last_error
+    assert preferences.get("theme/mode", "system") == "system"
+    assert not preferences.set("theme/mode", "system")
+    assert not preferences.remove("theme/mode")
+    assert not preferences.reset()
+    assert settings_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(("schema_marker", "notice"), [
+    ("²", "could not be restored"), ("8" * 4500, "could not be restored"), (9, "newer version"),
+], ids=["superscript", "oversized", "newer"])
+def test_main_window_starts_with_defaults_and_does_not_persist_unsafe_preferences(
+    tmp_path, qapplication_session, schema_marker, notice,
+):
+    from metroliza.ui.main_window import MainWindow
+
+    settings_path = tmp_path / "window.ini"
+    raw = _settings(settings_path)
+    raw.setValue("metroliza_ui/_schema_version", schema_marker)
+    raw.setValue("metroliza_ui/v1/theme/mode", "dark")
+    raw.setValue("metroliza_ui/v1/presentation/navigation/page", "reports")
+    raw.setValue("metroliza_ui/v9/theme/mode", "light")
+    raw.setValue("metroliza_recent/_schema_version", 1)
+    raw.setValue("metroliza_recent/v1/databases", [str(tmp_path / "private-synthetic.sqlite")])
+    raw.sync()
+    before = settings_path.read_bytes()
+
+    window = MainWindow("synthetic", None, ui_preferences=UiPreferences(_settings(settings_path)))
+    try:
+        window.show()
+        qapplication_session.processEvents()
+        assert window.isVisible() and window.workspace_notice_label.isVisible()
+        assert notice in window.workspace_notice_label.text()
+        assert "private-synthetic" not in window.workspace_notice_label.text()
+        assert window.theme_actions["system"].isChecked()
+        assert window.navigation_combo.currentData() == "home"
+
+        window._show_workspace_page("tools")
+        assert window.navigation_combo.currentData() == "tools"
+        assert window.close()
+        assert settings_path.read_bytes() == before
+    finally:
+        window.close()
+        window.deleteLater()
+        _flush_deferred_deletes(qapplication_session)
 
 
 def test_window_coordinator_reuses_and_cleans_modeless_windows(

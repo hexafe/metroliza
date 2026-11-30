@@ -1370,6 +1370,22 @@ class MainWindow(QMainWindow):
         if not geometry.isEmpty():
             self.restoreGeometry(geometry)
 
+        if self.ui_preferences.schema_is_newer:
+            notice = (
+                "Display settings came from a newer version. Started with defaults. "
+                "Open the newer Metroliza version to use your saved settings."
+            )
+        elif not self.ui_preferences.schema_healthy or self.ui_preferences.corrupt_keys:
+            notice = (
+                "Some display settings could not be restored. Defaults are active for those settings. "
+                "Use the View menu to choose display settings."
+            )
+        else:
+            return
+        self.workspace_notice_label.setText(notice)
+        set_status_variant(self.workspace_notice_label, "warning")
+        self.workspace_notice_label.show()
+
     def _set_theme_mode(self, mode: str, *, persist: bool = True) -> None:
         if mode not in self.theme_actions:
             mode = "system"
@@ -1379,7 +1395,7 @@ class MainWindow(QMainWindow):
             self.ui_preferences.set("theme/mode", mode)
 
     def _persist_navigation_index(self, index: int) -> None:
-        if index >= 0 and hasattr(self, "ui_preferences"):
+        if index >= 0 and hasattr(self, "ui_preferences") and self.ui_preferences.schema_healthy:
             self.ui_preferences.set("presentation/navigation/current", int(index))
             self.ui_preferences.set("presentation/navigation/page", self.navigation_combo.itemData(index))
 
@@ -1794,7 +1810,8 @@ class MainWindow(QMainWindow):
             return
         self._close_deferred_for_realtime = False
         self._cleanup_realtime_session_db()
-        self.ui_preferences.set("windows/main/geometry", self.saveGeometry())
+        if self.ui_preferences.schema_healthy:
+            self.ui_preferences.set("windows/main/geometry", self.saveGeometry())
         self._persist_navigation_index(self.navigation_list.currentRow())
         self._stop_feature_import_warmup()
         super().closeEvent(event)
