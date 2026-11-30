@@ -175,7 +175,13 @@ class TestDistributionShapeAnalysis(unittest.TestCase):
 
         # Test exact projection on the Python reference. Native numerical parity
         # uses its own tolerance in test_distribution_fit_native_parity.py.
-        with patch.dict(os.environ, {'METROLIZA_DISTRIBUTION_FIT_KERNEL': 'python'}):
+        with (
+            patch.dict(os.environ, {'METROLIZA_DISTRIBUTION_FIT_KERNEL': 'python'}),
+            patch(
+                'metroliza.analytics.distribution_fit_service.compute_ad_ks_statistics_native',
+                return_value=None,
+            ) as native_ad_ks,
+        ):
             batch_rows = build_distribution_profile_rows('M-parity', grouped_values, values_are_clean=True)
             with patch.object(
                 distribution_shape_analysis,
@@ -184,6 +190,7 @@ class TestDistributionShapeAnalysis(unittest.TestCase):
             ):
                 single_rows = build_distribution_profile_rows('M-parity', grouped_values, values_are_clean=True)
 
+        self.assertGreater(native_ad_ks.call_count, 0)
         self.assertEqual(batch_rows, single_rows)
 
 if __name__ == '__main__':
