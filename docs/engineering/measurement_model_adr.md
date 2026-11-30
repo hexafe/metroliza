@@ -47,9 +47,14 @@ first typed consumer and its report output.
 Derive identity from the source/report/row provenance and the accepted grouping
 rules. Keep display names as presentation metadata. For compatibility, carry the
 existing row order, numeric tolerances and parser provenance through migration.
-The existing recipe format and method versions keep their own meanings. A new
-measurement projection must declare its own compatibility rules without
-changing the preset, recipe or database wire formats implicitly.
+Declarative profiles report their declared plugin version in `ParseMetaV2`.
+The proposed replay record also binds the inspected source digest to the exact
+revision of the profile used for the run, using a digest of the profile definition.
+Replaying with a different revision requires revalidation before comparing results.
+
+The measurement projection, database schema, presets, recipe format and analysis
+method versions evolve independently. A persisted analysis run binds the relevant
+versions in its provenance. Consumers can validate that combination before replay.
 Native engines receive validated numerical arrays and return method/result data.
 Keep source tokens, exclusions, and structured diagnostics at the Python
 boundary. Conformance must compare the same eligible rows and grouping.
