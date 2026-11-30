@@ -8,6 +8,7 @@ import pytest
 
 from metroliza.parsing.metadata_review import MODE_FAST, MODE_OCR, MetadataReviewReader, MetadataReadSummary
 from metroliza.parsing.preflight import ParsePreflightService
+from metroliza.shared.parse_contracts import ParseRequest
 from metroliza.shared.safe_bugreport import (
     BugReportAction,
     BugReportCategory,
@@ -57,7 +58,7 @@ def _preflight(source, database):
 
 
 def test_real_preflight_worker_records_completed_scan_without_source_identity(
-    qapplication_session, trace, tmp_path
+    qapplication_session, trace, tmp_path, monkeypatch
 ):
     marker = "private_preflight_marker_173"
     source = tmp_path / marker
@@ -65,6 +66,14 @@ def test_real_preflight_worker_records_completed_scan_without_source_identity(
     shutil.copyfile(FIXTURE, source / f"{marker}.pdf")
     database = tmp_path / f"{marker}.sqlite"
     completed = []
+    received_requests = []
+    scan_source = ParsePreflightService.scan_source
+
+    def observe_scan(service, *, request, **kwargs):
+        received_requests.append(request)
+        return scan_source(service, request=request, **kwargs)
+
+    monkeypatch.setattr(ParsePreflightService, "scan_source", observe_scan)
     worker = ParsePreflightThread(
         source_path=str(source), database_path=str(database), metadata_parsing_mode="light"
     )
@@ -72,6 +81,7 @@ def test_real_preflight_worker_records_completed_scan_without_source_identity(
 
     _wait_for_worker(qapplication_session, worker)
 
+    assert received_requests == [ParseRequest(str(source), str(database), "light")]
     assert len(completed) == 1 and not completed[0].cancelled
     assert [event.action for event in trace.snapshot().events] == [
         BugReportAction.REPORT_PREFLIGHT_STARTED,
