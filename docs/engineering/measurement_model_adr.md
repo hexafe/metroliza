@@ -31,7 +31,7 @@ Native engines receive validated numerical arrays and return method/result data.
 Keep source tokens, exclusions, and structured diagnostics at the Python
 boundary. Conformance must compare the same eligible rows and grouping.
 
-Use the [synthetic Reports journey](../project/development_workflow.md#tier-2--subsystem-integration),
+Use the [synthetic Reports journey](../../tests/test_1089_acceptance_analytics.py),
 [parser persistence tests](../../tests/test_parse_result_v2_persistence.py) and
 [curated edge fixtures](../../tests/fixtures/edge_fixture_manifest.md) to compare
 existing and migrated behavior. The first typed consumer must cover a missing
