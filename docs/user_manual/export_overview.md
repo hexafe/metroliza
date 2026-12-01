@@ -442,7 +442,7 @@ If you enabled Google Sheets export, Metroliza also attempts that extra output, 
 ### Completion message
 
 When export finishes, Metroliza shows a completion message. Depending on the result, this
-message offers **Open workbook**, **Open dashboard**, and **Show in folder** for the files
+message offers **Open workbook**, **Open dashboard**, **Show in folder**, and **Copy paths** for the files
 this run produced. File links open the file they name; Google Sheet links work as before.
 The completion message includes the same analysed row count and warnings as the generated files.
 Diagnostics and omission details remain available in the message.
@@ -451,6 +451,11 @@ After you acknowledge the message, the **Last export** row keeps the outcome, lo
 artifact names, and the same actions until the next export starts in this window. Use **Analysis history**
 to reopen recorded results between sessions. If a file was moved or deleted, an action warns you with its
 path; locate the file or export again. Keep dashboard HTML and its assets together.
+
+**Copy paths** copies the full local path of each workbook or dashboard file in the message or
+**Last export** row to the clipboard, one per line, in the order shown. It never copies a
+Google Sheet or other web link. Metroliza checks every file again when you click; if one was
+moved, deleted or replaced, it warns you and leaves the clipboard unchanged.
 
 Reports without a reference can still be exported. Group Analysis omits those measurements
 from comparisons that require a reference and reports the omission. Add a reference to the
