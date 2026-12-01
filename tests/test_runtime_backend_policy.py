@@ -1,6 +1,11 @@
 import sys
 
-from modules import cmm_native_parser, comparison_stats_native, distribution_fit_candidate_native, group_stats_native
+from metroliza.native_bridges import (
+    cmm_native_parser,
+    comparison_stats_native,
+    distribution_fit_candidate_native,
+    group_stats_native,
+)
 from modules.runtime_backend_policy import should_prefer_python_backend_in_auto_mode
 
 

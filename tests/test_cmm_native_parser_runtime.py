@@ -1,6 +1,6 @@
 import importlib
 
-from modules import cmm_native_parser
+from metroliza.native_bridges import cmm_native_parser
 
 
 def _sample_lines():

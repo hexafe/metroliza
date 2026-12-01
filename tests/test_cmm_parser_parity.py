@@ -12,7 +12,7 @@ from metroliza.parsing.source_inspection import (
     SourceInspectionContext,
 )
 from modules.cmm_report_parser import CMMReportParser
-from modules.cmm_native_parser import (
+from metroliza.native_bridges.cmm_native_parser import (
     native_backend_available,
     native_persistence_backend_available,
     normalize_measurement_rows,
