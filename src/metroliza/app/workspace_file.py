@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 import hashlib
 import json
@@ -321,3 +322,96 @@ def inspect_workspace(filename) -> WorkspaceFormatInspection:
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise ValueError("This file is not a Metroliza workspace.") from exc
     return WorkspaceFormatInspection(version, version in _SUPPORTED_WORKSPACE_VERSIONS)
+
+
+def _match_location(state, field, path):
+    location = getattr(state, field)
+    if path is None or (location.portable and not Path(path).is_absolute()):
+        return False, None
+    if field != "database" or state.report_grouping_draft is None:
+        return location.matches(path), None
+    from metroliza.reports.db import DatabaseSourceChanged, SQLiteFileBinding
+
+    try:
+        binding = SQLiteFileBinding.capture(path)
+        if binding.identity is not None and location.matches(path):
+            binding.require(path)
+            return True, binding
+    except (DatabaseSourceChanged, OSError, ValueError):
+        pass
+    return False, None
+
+
+def prepare_workspace(filename: str | Path) -> tuple[SavedWorkspace, list[str], SQLiteFileBinding | None]:
+    """Read a workspace and identify references that need relinking.
+
+    Before using a verified database, recheck any returned binding against its local path.
+    """
+    state = read_workspace(filename)
+    missing = []
+    database_binding = None
+    for field in ("source", "database"):
+        location = getattr(state, field)
+        if location:
+            matched, binding = _match_location(state, field, location.local_path)
+            if not matched:
+                missing.append(field)
+            if binding is not None:
+                database_binding = binding
+    return state, missing, database_binding
+
+
+_RELINK_FIELDS = ("source", "database")
+
+
+def _relink_choices(
+    state: SavedWorkspace, selected: Mapping[str, str | Path | None],
+) -> dict[str, str | Path | None]:
+    """Copy and validate the selection without touching any file."""
+    if not isinstance(selected, Mapping):
+        raise ValueError('Relink choices must be a mapping with "source" and "database" keys.')
+    requested = dict(selected)
+    unknown = sorted(repr(key) for key in requested if key not in _RELINK_FIELDS)
+    if unknown:
+        raise ValueError(f'Unsupported relink field: {", ".join(unknown)}. Use only "source" and "database".')
+    choices = {}
+    for field in _RELINK_FIELDS:
+        path = requested.get(field)
+        if getattr(state, field) is None:
+            if path is not None:
+                raise ValueError(f"The saved workspace has no {field} to relink. Omit it or pass None.")
+        elif path is None or (isinstance(path, str) and not path):
+            raise ValueError(f"Choose the {field} location to verify against the saved workspace.")
+        elif not isinstance(path, (str, Path)):
+            raise ValueError(f"The selected {field} location must be a path.")
+        elif not Path(path).is_absolute():
+            raise ValueError(f"Choose an absolute {field} location to verify against the saved workspace.")
+        choices[field] = path
+    return choices
+
+
+def verify_workspace_relinks(
+    state: SavedWorkspace,
+    selected: Mapping[str, str | Path | None],
+) -> tuple[dict[str, str | Path | None], SavedWorkspace, SQLiteFileBinding | None]:
+    """Check the selected locations once against the saved fingerprints.
+
+    ``selected`` may only use the keys ``"source"`` and ``"database"``. Each location saved in
+    ``state`` needs an absolute path that matches its fingerprint. A location that was not saved accepts an
+    omitted key or ``None``. Invalid selection shape raises ``ValueError`` before fingerprinting.
+
+    Returns a new mapping that always has both keys, with the verified path or ``None``, then
+    ``state`` and the database binding. The binding is not ``None`` only when a grouping draft
+    depends on the database. Files can change after this single check. Recheck a returned
+    binding with ``binding.require(database_path)`` immediately before using the database.
+    """
+    choices = _relink_choices(state, selected)
+    database_binding = None
+    for field in _RELINK_FIELDS:
+        if getattr(state, field) is not None:
+            matched, binding = _match_location(state, field, choices[field])
+            if not matched:
+                raise ValueError(f"The selected location did not match the saved {field}. Choose the original or an unchanged copy.")
+            if binding is not None:
+                database_binding = binding
+    return choices, state, database_binding
