@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import types
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -254,6 +256,331 @@ def test_saved_export_options_reopen_preview_and_apply(monkeypatch, tmp_path):
         assert result.options.export_type == "scatter" and result.options.sorting_parameter == "sample #"
         assert result.options.violin_plot_min_samplesize == 15 and result.options.summary_plot_scale == 2
         assert result.options.hide_ok_results and result.options.generate_html_dashboard
+    finally:
+        dialog.close()
+
+
+def test_export_skips_unreadable_profiles_and_keeps_supported_settings(monkeypatch, tmp_path):
+    from PyQt6.QtCore import QSettings
+    from metroliza.ui import export_option_profiles
+
+    monkeypatch.setattr(export_option_profiles, "local_metroliza_directory", lambda: tmp_path / "settings")
+    store = export_option_profiles.ExportOptionProfiles()
+    valid = export_option_profiles.ExportOptionProfile(
+        "Good settings", "full_report", "line", "date", 6, 0, False, True, False, False,
+    )
+    store.save(valid)
+    settings = QSettings(str(store.path), QSettings.Format.IniFormat)
+    settings.setValue("export_options_v1/broken", '{"name":"private profile contents",')
+    settings.setValue("export_options_v2/unsupported", "private future contents")
+    settings.sync()
+    before = store.path.read_bytes()
+
+    dialog = _build_dialog(monkeypatch, tmp_path, db_file=str(tmp_path / "source.db"))
+    try:
+        warning = dialog.preset_load_warning_label
+        assert not warning.isHidden()
+        assert "invalid" in warning.text()
+        assert "unsupported version" in warning.text()
+        assert "private" not in warning.text()
+        dialog.preset_combobox.setCurrentText("Good settings (saved)")
+        dialog.apply_preset_button.click()
+        assert dialog._selected_preset_options()["generate_summary_sheet"]
+        assert dialog.generate_html_dashboard_checkbox.isChecked()
+        assert store.path.read_bytes() == before
+    finally:
+        dialog.close()
+
+
+def _portable_export_profile():
+    from metroliza.ui.export_option_profiles import ExportOptionProfile
+
+    return ExportOptionProfile("Zmiana Nocna", "full_report", "scatter", "sample #", 15, 2, True, True, True, False)
+
+
+def test_portable_export_profile_menu_roundtrip_previews_without_applying(monkeypatch, tmp_path):
+    import pandas as pd
+    from metroliza.ui import export_option_profiles as profiles
+
+    monkeypatch.setattr(profiles, "local_metroliza_directory", lambda: tmp_path / "settings")
+    profile = _portable_export_profile()
+    incoming = tmp_path / "incoming.json"
+    outgoing = tmp_path / "outgoing.json"
+    profiles.write_export_option_profile(incoming, profile)
+    monkeypatch.setattr(export_dialog.QFileDialog, "getOpenFileName", lambda *_: (str(incoming), ""))
+    monkeypatch.setattr(export_dialog.QFileDialog, "getSaveFileName", lambda *_: (str(outgoing), ""))
+    source = tmp_path / "private-source.db"
+    output = tmp_path / "private-output.xlsx"
+    dialog = _build_dialog(monkeypatch, tmp_path, db_file=str(source))
+    try:
+        dialog._set_output_path(output, remember=True)
+        filters = dialog.filter_state = FilterState(ax_values=("X",))
+        grouping = pd.DataFrame({"GROUP_KEY": ["test-report"], "GROUP": ["Group A"]})
+        dialog.set_df_for_grouping(grouping)
+        import_action, export_action = dialog.profile_files_button.menu().actions()
+        assert not export_action.isEnabled()
+        import_action.trigger()
+
+        assert profiles.ExportOptionProfiles().load() == [profile]
+        assert dialog.preset_combobox.currentData() == profile.profile_id
+        assert "Scatter" in dialog.preset_preview_label.text()
+        assert "Google Sheets: On" in dialog.preset_preview_label.text()
+        assert dialog.export_type_combobox.currentText() == "Line"
+        assert not dialog.include_google_sheets_checkbox.isChecked()
+        assert dialog.apply_preset_button.isEnabled() and not dialog.export_button.isEnabled()
+        assert dialog.filter_state is filters and dialog.df_for_grouping is grouping
+        assert (dialog.db_file, dialog.excel_file) == (str(source), output)
+
+        assert export_action.isEnabled()
+        export_action.trigger()
+        assert profiles.read_export_option_profile(outgoing) == profile
+        assert json.loads(outgoing.read_text(encoding="utf-8"))["version"] == 1
+        assert source.name not in outgoing.read_text() and output.name not in outgoing.read_text()
+        dialog.apply_preset_button.click()
+        assert dialog.export_type_combobox.currentText() == "Scatter"
+        assert dialog.include_google_sheets_checkbox.isChecked()
+    finally:
+        dialog.close()
+
+
+@pytest.mark.parametrize("outcome", ["cancel", "reject", "save-error", "replace"])
+def test_import_replacing_applied_export_profile_keeps_active_options(monkeypatch, tmp_path, outcome):
+    from metroliza.ui import export_option_profiles as profiles
+
+    monkeypatch.setattr(profiles, "local_metroliza_directory", lambda: tmp_path / "settings")
+    original = replace(_portable_export_profile(), base_preset="fast_diagnostics", export_type="line", google_sheets=False)
+    replacement = _portable_export_profile()
+    store = profiles.ExportOptionProfiles()
+    store.save(original)
+    before = store.path.read_bytes()
+    path = tmp_path / "replacement.json"
+    profiles.write_export_option_profile(path, replacement)
+    monkeypatch.setattr(export_dialog.QFileDialog, "getOpenFileName",
+                        lambda *_: (str(path) if outcome != "cancel" else "", ""))
+    questions = []
+    warnings = []
+
+    def question(*args):
+        questions.append(args[-1])
+        return export_dialog.QMessageBox.StandardButton.No if outcome == "reject" else export_dialog.QMessageBox.StandardButton.Yes
+
+    def fail_save(_profile):
+        raise OSError("synthetic save failure")
+
+    monkeypatch.setattr(export_dialog.QMessageBox, "question", question)
+    monkeypatch.setattr(export_dialog.QMessageBox, "warning", lambda *_: warnings.append(True))
+    dialog = _build_dialog(monkeypatch, tmp_path)
+    try:
+        dialog.preset_combobox.setCurrentIndex(dialog.preset_combobox.findData(original.profile_id))
+        dialog.apply_preset_button.click()
+        if outcome == "save-error":
+            monkeypatch.setattr(dialog._export_option_profiles, "save", fail_save)
+        dialog.profile_files_button.menu().actions()[0].trigger()
+
+        assert questions == ([] if outcome == "cancel" else [export_dialog.QMessageBox.StandardButton.No])
+        assert warnings == ([True] if outcome == "save-error" else [])
+        assert dialog._active_preset() == (original.profile_id, original)
+        assert dialog.export_type_combobox.currentText() == "Line"
+        assert not dialog.include_google_sheets_checkbox.isChecked()
+        if outcome == "replace":
+            assert store.load() == [replacement]
+            assert dialog.apply_preset_button.isEnabled()
+            assert "Scatter" in dialog.preset_preview_label.text()
+            dialog.preset_combobox.setCurrentIndex(dialog.preset_combobox.findData("full_report"))
+            assert dialog._active_preset() == (original.profile_id, original)
+            dialog.preset_combobox.setCurrentIndex(dialog.preset_combobox.findData(replacement.profile_id))
+            assert dialog.apply_preset_button.isEnabled()
+            dialog.apply_preset_button.click()
+            assert dialog._active_preset() == (replacement.profile_id, replacement)
+            assert dialog.export_type_combobox.currentText() == "Scatter"
+            assert dialog.include_google_sheets_checkbox.isChecked()
+        else:
+            assert store.path.read_bytes() == before
+            assert dialog._saved_presets[original.profile_id] == original
+            assert not dialog.apply_preset_button.isEnabled()
+    finally:
+        dialog.close()
+
+
+def test_save_options_replacing_applied_profile_keeps_live_options(monkeypatch, tmp_path):
+    from PyQt6.QtWidgets import QInputDialog
+    from metroliza.ui import export_option_profiles as profiles
+
+    monkeypatch.setattr(profiles, "local_metroliza_directory", lambda: tmp_path / "settings")
+    original = _portable_export_profile()
+    store = profiles.ExportOptionProfiles()
+    store.save(original)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_: (original.name, True))
+    monkeypatch.setattr(export_dialog.QMessageBox, "question", lambda *_: export_dialog.QMessageBox.StandardButton.Yes)
+    dialog = _build_dialog(monkeypatch, tmp_path)
+    try:
+        dialog.preset_combobox.setCurrentIndex(dialog.preset_combobox.findData(original.profile_id))
+        dialog.apply_preset_button.click()
+        dialog.export_type_combobox.setCurrentText("Line")
+        dialog.save_options_button.click()
+        saved, = store.load()
+        assert saved.export_type == "line"
+        assert dialog._selected_preset_options()["export_type"] == "line"
+        assert not dialog.apply_preset_button.isEnabled() and dialog.save_options_button.isEnabled()
+        assert dialog.preset_preview_label.text() == f"Saved profile: {original.name}."
+    finally:
+        dialog.close()
+
+
+@pytest.mark.parametrize("outcome", ["identical", "replace", "reject", "ambiguous"])
+def test_portable_export_profile_matches_existing_composed_or_decomposed_name(monkeypatch, tmp_path, outcome):
+    from unicodedata import normalize
+    from metroliza.ui import export_option_profiles as profiles
+
+    monkeypatch.setattr(profiles, "local_metroliza_directory", lambda: tmp_path / "settings")
+    composed = "Żółć"
+    decomposed = normalize("NFD", composed)
+    original = replace(_portable_export_profile(), name=decomposed)
+    store = profiles.ExportOptionProfiles()
+    store.save(original)
+    if outcome == "ambiguous":
+        store.save(replace(original, name=composed))
+    before = store.path.read_bytes()
+    incoming = original if outcome == "identical" else replace(original, name=composed.upper(), export_type="line")
+    path = tmp_path / "unicode.json"
+    profiles.write_export_option_profile(path, incoming)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert document["profile"]["name"] == normalize("NFC", incoming.name)
+    if outcome == "identical":
+        document["profile"]["name"] = decomposed
+        path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    assert profiles.read_export_option_profile(path).name == normalize("NFC", incoming.name)
+    monkeypatch.setattr(export_dialog.QFileDialog, "getOpenFileName", lambda *_: (str(path), ""))
+    questions, warnings = [], []
+
+    def question(*args):
+        questions.append(args[-1])
+        return export_dialog.QMessageBox.StandardButton.No if outcome == "reject" else export_dialog.QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(export_dialog.QMessageBox, "question", question)
+    monkeypatch.setattr(export_dialog.QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    dialog = _build_dialog(monkeypatch, tmp_path)
+    try:
+        dialog.profile_files_button.menu().actions()[0].trigger()
+        if outcome in {"identical", "replace"}:
+            saved, = store.load()
+            assert saved.name == decomposed and saved.profile_id == original.profile_id
+            assert dialog.preset_combobox.currentData() == original.profile_id
+            assert dialog.apply_preset_button.isEnabled()
+            assert saved.export_type == ("line" if outcome == "replace" else "scatter")
+        else:
+            assert store.path.read_bytes() == before
+            assert dialog.preset_combobox.currentData() == "fast_diagnostics"
+        if outcome == "identical":
+            assert store.path.read_bytes() == before
+        assert questions == ([export_dialog.QMessageBox.StandardButton.No] if outcome in {"replace", "reject"} else [])
+        if outcome == "ambiguous":
+            assert warnings == ["More than one saved export profile matches this name. Rename the incoming profile and retry."]
+        else:
+            assert not warnings
+    finally:
+        dialog.close()
+
+
+def test_profile_file_actions_are_locked_with_export_settings(monkeypatch, tmp_path):
+    from metroliza.ui import export_option_profiles as profiles
+
+    monkeypatch.setattr(profiles, "local_metroliza_directory", lambda: tmp_path / "settings")
+    profile = _portable_export_profile()
+    profiles.ExportOptionProfiles().save(profile)
+    monkeypatch.setattr(export_dialog.QFileDialog, "getOpenFileName", lambda *_: pytest.fail("locked import picker"))
+    monkeypatch.setattr(export_dialog.QFileDialog, "getSaveFileName", lambda *_: pytest.fail("locked export picker"))
+    dialog = _build_dialog(monkeypatch, tmp_path)
+    try:
+        dialog.preset_combobox.setCurrentIndex(dialog.preset_combobox.findData(profile.profile_id))
+        dialog.apply_preset_button.click()
+        assert dialog.profile_files_button.isEnabled() and dialog.save_options_button.isEnabled()
+        dialog._export_starting = True
+        dialog._refresh_background_controls()
+        assert not dialog.profile_files_button.isEnabled() and not dialog.save_options_button.isEnabled()
+        for action in dialog.profile_files_button.menu().actions():
+            action.trigger()
+    finally:
+        dialog._export_starting = False
+        dialog.close()
+
+
+def test_export_profile_file_preserves_existing_destination_on_failed_commit(monkeypatch, tmp_path):
+    from metroliza.ui import export_option_profiles as profiles
+
+    original_save_file = profiles.QSaveFile
+
+    class FailedSaveFile(original_save_file):
+        def commit(self):
+            assert not self.directWriteFallback()
+            self.cancelWriting()
+            return super().commit()
+
+    target = tmp_path / "existing.json"
+    target.write_bytes(b"previous destination")
+    monkeypatch.setattr(profiles, "QSaveFile", FailedSaveFile)
+    with pytest.raises(OSError, match="Could not save the export profile file"):
+        profiles.write_export_option_profile(target, _portable_export_profile())
+    assert target.read_bytes() == b"previous destination"
+
+
+def test_export_profile_store_restores_pending_replacement_on_failed_sync(monkeypatch, tmp_path):
+    from metroliza.ui import export_option_profiles as profiles
+
+    store = profiles.ExportOptionProfiles(tmp_path / "profiles.ini")
+    original = _portable_export_profile()
+    store.save(original)
+    before = store.path.read_bytes()
+    settings = store._settings()
+    statuses = iter((profiles.QSettings.Status.NoError, profiles.QSettings.Status.AccessError))
+    failed_settings = types.SimpleNamespace(
+        beginGroup=settings.beginGroup, value=settings.value, setValue=settings.setValue,
+        remove=settings.remove, status=lambda: next(statuses), sync=lambda: None,
+    )
+    monkeypatch.setattr(store, "_settings", lambda: failed_settings)
+    with pytest.raises(OSError, match="Could not save the export option profile"):
+        store.save(replace(original, export_type="line"))
+    settings.endGroup()
+    settings.sync()
+    assert store.path.read_bytes() == before
+    assert profiles.ExportOptionProfiles(store.path).load() == [original]
+
+
+@pytest.mark.parametrize(("mutation", "message"), [
+    (lambda raw: raw.replace(b'"version": 1', b'"version": 2'), "Unsupported export profile version"),
+    (lambda raw: raw.replace(b'"version": 1', b'"version": true'), "Unsupported export profile version"),
+    (lambda raw: raw.replace(b'"version": 1', b'"version": 1, "version": 1'), "duplicate JSON field"),
+    (lambda raw: raw.replace(b'"profile": {', b'"unknown": false, "profile": {'), "Expected a Metroliza"),
+    (lambda raw: raw.replace(b'"profile": {', b'"profile": {"google_sheets": false,'), "duplicate JSON field"),
+    (lambda raw: raw.replace(b'"profile": {', b'"profile": {"source_path": "private.db",'), "supported settings"),
+    (lambda raw: raw.replace(b'"google_sheets": true', b'"google_sheets": 1'), "invalid settings"),
+    (lambda raw: raw.replace(b'"Zmiana Nocna"', b'" Zmiana Nocna"'), "invalid name"),
+    (lambda raw: raw.replace(b'"Zmiana Nocna"', b'"Zmiana Nocna "'), "invalid name"),
+    (lambda raw: raw.replace(b'"Zmiana Nocna"', b'"Zmiana\\tNocna"'), "invalid name"),
+    (lambda raw: raw.replace(b'"Zmiana Nocna"', b'"Zmiana\\u2028Nocna"'), "invalid name"),
+    (lambda raw: raw.replace(b'"Zmiana Nocna"', b'"Zmiana\\u2029Nocna"'), "invalid name"),
+    (lambda raw: raw.replace(b'"Zmiana Nocna"', b'"Zmiana\\u202eNocna"'), "invalid name"),
+    (lambda raw: raw.replace(b'"Zmiana Nocna"', b'"Zmiana\\u2067Nocna"'), "invalid name"),
+    (lambda raw: b'\xff' + raw, "valid UTF-8 JSON"),
+    (lambda raw: raw + b' ' * 16_384, "16 KiB limit"),
+])
+def test_import_rejects_malformed_portable_profiles_before_preferences_write(monkeypatch, tmp_path, mutation, message):
+    from metroliza.ui import export_option_profiles as profiles
+
+    monkeypatch.setattr(profiles, "local_metroliza_directory", lambda: tmp_path / "settings")
+    input_path = tmp_path / "malformed.json"
+    profiles.write_export_option_profile(input_path, _portable_export_profile())
+    input_path.write_bytes(mutation(input_path.read_bytes()))
+    monkeypatch.setattr(export_dialog.QFileDialog, "getOpenFileName", lambda *_: (str(input_path), ""))
+    warnings = []
+    monkeypatch.setattr(export_dialog.QMessageBox, "warning", lambda *_args: warnings.append(_args[-1]))
+    dialog = _build_dialog(monkeypatch, tmp_path)
+    try:
+        before = dialog.preset_combobox.currentData()
+        dialog.profile_files_button.menu().actions()[0].trigger()
+        assert len(warnings) == 1 and message in warnings[0] and "private.db" not in warnings[0]
+        assert not profiles.ExportOptionProfiles().path.exists()
+        assert dialog.preset_combobox.currentData() == before and not dialog.apply_preset_button.isEnabled()
     finally:
         dialog.close()
 

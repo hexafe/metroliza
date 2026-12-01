@@ -143,9 +143,15 @@ class TestDialogParentNoneSafety(unittest.TestCase):
             _import_fresh('modules.filter_dialog')
             _import_fresh('modules.data_grouping')
             ExportDialog = _import_fresh('modules.export_dialog').ExportDialog
-            with patch.object(ExportDialog, 'init_widgets', return_value=None), patch.object(
-                ExportDialog, 'init_layout', return_value=None
-            ), patch.object(ExportDialog, '_load_dialog_config', return_value={'selected_preset': 'fast_diagnostics'}):
+            with (
+                patch.object(ExportDialog, 'init_widgets', return_value=None),
+                patch.object(ExportDialog, 'init_layout', return_value=None),
+                patch.object(ExportDialog, '_load_dialog_config', return_value={'selected_preset': 'fast_diagnostics'}),
+                patch(
+                    'metroliza.ui.export_option_profiles.ExportOptionProfiles.load_with_diagnostics',
+                    return_value=([], ()),
+                ),
+            ):
                 ExportDialog(parent=None, db_file='')
 
     def test_filter_dialog_constructor_with_none_parent(self):
