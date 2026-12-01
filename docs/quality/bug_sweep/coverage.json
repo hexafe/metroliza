@@ -1016,7 +1016,8 @@
       "id": "python-build-manifests",
       "include": [
         "pyproject.toml",
-        "requirements*.txt"
+        "requirements*.txt",
+        "requirements-linux-py311.lock"
       ],
       "exclude": [],
       "class": "packaging/build",
