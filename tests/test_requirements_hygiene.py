@@ -28,6 +28,47 @@ class RequirementsHygieneTests(unittest.TestCase):
                     name = canonicalize_name(requirement.name)
                     self.assertEqual(pins.setdefault(name, pin), pin, 'duplicate pins must agree')
 
+    def test_linux_reference_lock_matches_canonical_direct_pins(self):
+        lock = pathlib.Path('requirements-linux-py311.lock')
+        locked = {}
+        locked_sources = set()
+        manifests = ('requirements.txt', 'requirements-dev.txt', 'requirements-build.txt')
+        current_package = None
+        for line in lock.read_text(encoding='utf-8').splitlines():
+            entry, _, annotation = line.partition('#')
+            if not entry.strip():
+                # uv annotates direct inputs under their package, including shared pins.
+                parts = annotation.split()
+                if parts[-2:-1] == ['-r'] and parts[-1] in manifests:
+                    locked_sources.add((parts[-1], current_package))
+                continue
+            requirement = Requirement(entry.strip())
+            current_package = canonicalize_name(requirement.name)
+            with self.subTest(locked=current_package):
+                self.assertNotIn(current_package, locked)
+                self.assertIsNone(requirement.marker)
+                if requirement.url:
+                    self.assertRegex(requirement.url, r'^git\+https://[^@\s]+@[0-9a-f]{40}$')
+                else:
+                    self.assertRegex(str(requirement.specifier), r'^==[^*,]+$')
+                locked[current_package] = requirement
+
+        direct_sources = set()
+        for filename in manifests:
+            for line in pathlib.Path(filename).read_text(encoding='utf-8').splitlines():
+                entry = line.split('#', 1)[0].strip()
+                if not entry or entry.startswith('-r '):
+                    continue
+                direct = Requirement(entry)
+                name = canonicalize_name(direct.name)
+                direct_sources.add((filename, name))
+                with self.subTest(path=filename, requirement=name):
+                    self.assertIn(name, locked)
+                    self.assertEqual(locked[name].url, direct.url)
+                    self.assertEqual(locked[name].specifier, direct.specifier)
+
+        self.assertEqual(locked_sources, direct_sources, 'regenerate after changing direct inputs')
+
     def _runtime_requirements(self) -> list[str]:
         lines = pathlib.Path('requirements.txt').read_text(encoding='utf-8').splitlines()
         entries: list[str] = []
