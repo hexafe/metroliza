@@ -154,8 +154,26 @@ def test_repository_pin_is_immutable_and_covers_every_linked_manual() -> None:
     ref = checker.pinned_docs_ref(REPO_ROOT)
     assert checker.FULL_COMMIT_SHA.fullmatch(ref), ref
     linked = {item.path for item in checker.linked_paths(REPO_ROOT)}
-    assert "docs/user_manual/recipes.md" in linked
-    assert len([path for path in linked if path.startswith("docs/user_manual/") and path.count("/") == 2]) == 13
+    top_level_manuals = {
+        Path(path).name for path in linked if path.startswith("docs/user_manual/") and path.count("/") == 2
+    }
+    assert top_level_manuals == {
+        "characteristic_name_matching.md",
+        "csv_summary.md",
+        "dashboard_visuals.md",
+        "diagnostic_incidents.md",
+        "export_filtering.md",
+        "export_grouping.md",
+        "export_overview.md",
+        "help_startup_and_license.md",
+        "industrial_data.md",
+        "main_window.md",
+        "modify_database.md",
+        "parser_profiles.md",
+        "parsing.md",
+        "realtime_industrial_monitoring.md",
+        "recipes.md",
+    }
     assert "docs/user_manual/group_analysis/user_manual.pdf" in linked
 
     available = subprocess.run(

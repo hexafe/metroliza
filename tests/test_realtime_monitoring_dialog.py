@@ -17,10 +17,12 @@ from PyQt6.QtGui import QKeySequence
 from PyQt6.QtTest import QSignalSpy, QTest
 from PyQt6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QMessageBox, QPlainTextEdit
 
-from metroliza.ui import help_menu
 from metroliza.ui.realtime_industrial_monitoring_dialog import (
     RealtimeIndustrialMonitoringDialog,
+    attach_help_menu_to_layout,
 )
+
+from tests.qt_key_input import press_key
 
 from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
 from metroliza.industrial.industrial_source_config import (
@@ -191,7 +193,9 @@ def test_realtime_help_opens_the_pinned_monitor_and_diagnostics_manuals(qapp, tm
         opened.append(url.toString())
         return True
 
-    monkeypatch.setattr(help_menu.QDesktopServices, "openUrl", open_url)
+    # Stub-heavy tests can leave a separate help_menu module under the same name.
+    help_globals = attach_help_menu_to_layout.__globals__
+    monkeypatch.setitem(help_globals, "QDesktopServices", SimpleNamespace(openUrl=open_url))
     dialog = RealtimeIndustrialMonitoringDialog(None, str(tmp_path / "dialog.db"))
     try:
         help_action, = dialog.layout().menuBar().actions()
@@ -201,9 +205,10 @@ def test_realtime_help_opens_the_pinned_monitor_and_diagnostics_manuals(qapp, tm
         assert monitor_manual in dialog.actions()
         assert diagnostic_manual.shortcut().isEmpty()
 
-        monitor_manual.trigger()
+        dialog.show()
+        press_key(qapp, dialog, "F1")
         diagnostic_manual.trigger()
-        pin = help_menu.GITHUB_RENDERED_DOCS_REF
+        pin = help_globals["GITHUB_RENDERED_DOCS_REF"]
         assert opened == [
             f"https://github.com/hexafe/metroliza/blob/{pin}/docs/user_manual/realtime_industrial_monitoring.md",
             f"https://github.com/hexafe/metroliza/blob/{pin}/docs/user_manual/diagnostic_incidents.md",
