@@ -37,6 +37,27 @@ def test_groupstats_adapter_exposes_rc3_summary_and_row_adapters() -> None:
     }.issubset(pairwise)
 
 
+def test_groupstats_adapter_confidence_level_changes_bootstrap_bounds() -> None:
+    groups = {
+        "A": [1.0, 3.1, 4.5, 6.0, 8.6, 9.0, 10.1, 12.0],
+        "B": [4.1, 6.4, 8.0, 8.1, 10.9, 12.3, 14.6, 15.0],
+    }
+    bounds = []
+    for level in (0.90, 0.95):
+        payload = analyze_group_metric(
+            "Width", groups, spec_records=[], backend="python",
+            include_effect_size_ci=True, ci_level=level, ci_bootstrap_iterations=1000,
+        )
+        pair, = payload["pairwise_rows"]
+        assert (pair["group_a"], pair["group_b"]) == ("A", "B")
+        assert pair["effect_size_ci_level"] == level
+        assert pair["effect_size_ci_method"] == "percentile_bootstrap"
+        bounds.append(pair["effect_size_ci"])
+
+    (lower_90, upper_90), (lower_95, upper_95) = bounds
+    assert lower_95 < lower_90 < upper_90 < upper_95
+
+
 def test_groupstats_adapter_passes_optional_simulation_validation() -> None:
     payload = analyze_group_metric(
         "Length",

@@ -132,6 +132,14 @@ Persistence selection is controlled by `METROLIZA_CMM_PERSIST_BACKEND` with the 
 - In `auto`, unavailable native symbols produce `None` so Python callers execute fallback logic.
 - In `native`, unavailable symbols raise `RuntimeError`.
 
+The compatibility bootstrap kernel uses NumPy's generator with the reference seed and draw order.
+Cohen's d, eta squared and omega squared draw one group at a time. Cliff's delta draws both
+samples per replicate. Each call in a batch starts a fresh stream for its pair. The native kernel
+processes one pair at a time and draws at most 32,768 indices per chunk, or one larger replicate
+when a sample exceeds that size. Eta and omega squared replay the same draws to calculate
+between-group sums of squares in the reference order after finding the grand means. The parity
+tests compare the returned percentile endpoints with the Python implementation for the same draws.
+
 ### Chart renderer (`src/metroliza/charts/chart_renderer.py`)
 
 - Backend selection is controlled by `METROLIZA_CHART_RENDERER_BACKEND` (`matplotlib`/`auto`/`native`).

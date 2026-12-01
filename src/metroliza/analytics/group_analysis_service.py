@@ -1030,6 +1030,11 @@ def _build_pairwise_rows_from_source_rows(
                 'comparison_estimate_label': row.get('comparison_estimate_label'),
                 'comparison_ci': row.get('comparison_ci'),
                 'effect_size_ci': row.get('effect_size_ci'),
+                **{
+                    key: row[key]
+                    for key in ('effect_size_ci_level', 'effect_size_ci_method')
+                    if key in row
+                },
                 'warnings': list(row.get('warnings') or []),
                 'test_rationale': _build_pairwise_test_rationale(group_count=group_count, test_used=row.get('test_used')),
                 'takeaway': _pairwise_takeaway(adjusted_p_value=rounded_adj_p, effect_size=rounded_effect_size, flags=flags_text),
