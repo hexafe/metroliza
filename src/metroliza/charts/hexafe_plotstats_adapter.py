@@ -388,8 +388,6 @@ def _histogram_reference_traces(
     limits: Any,
     mean_precision: int | None = None,
 ) -> list[dict[str, Any]]:
-    traces: list[dict[str, Any]] = []
-    limits_mapping = limits if isinstance(limits, Mapping) else {}
     reference_values: list[tuple[str, float | None, str]] = [
         ("Min", float(np.min(values)), "#7c3aed"),
         ("Q1", float(np.quantile(values, 0.25)), "#7c3aed"),
@@ -397,10 +395,26 @@ def _histogram_reference_traces(
         ("Mean", float(np.mean(values)), "#2563eb"),
         ("Q3", float(np.quantile(values, 0.75)), "#7c3aed"),
         ("Max", float(np.max(values)), "#7c3aed"),
+        *_histogram_limit_reference_values(limits),
+    ]
+    return _histogram_reference_traces_from_values(reference_values, mean_precision=mean_precision)
+
+
+def _histogram_limit_reference_values(limits: Any) -> list[tuple[str, float | None, str]]:
+    limits_mapping = limits if isinstance(limits, Mapping) else {}
+    return [
         ("LSL", _optional_float(limits_mapping.get("lsl")), "#b91c1c"),
         ("Nominal", _optional_float(limits_mapping.get("nominal")), "#0f766e"),
         ("USL", _optional_float(limits_mapping.get("usl")), "#b91c1c"),
     ]
+
+
+def _histogram_reference_traces_from_values(
+    reference_values: list[tuple[str, float | None, str]],
+    *,
+    mean_precision: int | None,
+) -> list[dict[str, Any]]:
+    traces: list[dict[str, Any]] = []
     for label, value, color in reference_values:
         if value is None or not math.isfinite(value):
             continue
@@ -423,6 +437,24 @@ def _histogram_reference_traces(
             trace["visible"] = "legendonly"
         traces.append(trace)
     return traces
+
+
+def _append_absent_histogram_limit_traces(data: list[Any], limits: Any) -> None:
+    """Use the normalized specification when Plotstats supplies only shapes."""
+    limit_traces = _histogram_reference_traces_from_values(
+        _histogram_limit_reference_values(limits), mean_precision=None,
+    )
+    if not limit_traces:
+        return
+    present = {
+        _histogram_reference_trace_label_and_value(trace)[0]
+        for trace in data
+        if isinstance(trace, Mapping)
+    }
+    data.extend(
+        trace for trace in limit_traces
+        if _histogram_reference_trace_label_and_value(trace)[0] not in present
+    )
 
 
 def _payload_int(value: Any) -> int | None:
@@ -604,7 +636,7 @@ def build_plotstats_dashboard_spec(
     _normalize_payload_limit_trace_labels(spec, payload)
     _apply_payload_histogram_bins_to_spec(spec, payload)
     _normalize_payload_group_stat_trace_names(spec, payload)
-    _ensure_group_histogram_mean_annotations(spec, payload)
+    _ensure_group_histogram_mean_annotations(spec, payload, include_limits=True)
     normalized = _trim_plotly_spec(spec)
     if not _is_histogram_plotly_spec(normalized):
         _normalize_reference_trace_names_and_annotations(
@@ -1955,7 +1987,9 @@ def _semantic_trace_label_base(label: str) -> str:
     return str(label or "").split("=", 1)[0].strip()
 
 
-def _ensure_group_histogram_mean_annotations(spec: Mapping[str, Any], payload: Mapping[str, Any]) -> None:
+def _ensure_group_histogram_mean_annotations(
+    spec: Mapping[str, Any], payload: Mapping[str, Any], *, include_limits: bool = False,
+) -> None:
     if str(payload.get("type") or "").strip().casefold() != "histogram":
         return
     groups = _histogram_payload_groups(payload)
@@ -1993,6 +2027,8 @@ def _ensure_group_histogram_mean_annotations(spec: Mapping[str, Any], payload: M
             }
         )
         existing_names.add(name)
+    if include_limits:
+        _append_absent_histogram_limit_traces(data, payload.get("limits"))
 
 
 def _ensure_histogram_group_trace_color(spec: Mapping[str, Any], label: str, index: int) -> str:

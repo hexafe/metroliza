@@ -364,6 +364,8 @@ Helpful reminders:
 - Group Analysis needs comparable specifications to show capability. When limits differ across
   groups, capability values and intervals are unavailable. Descriptive statistics and any
   permitted pairwise comparisons are still shown.
+- Plots comparing groups show specification reference lines only when all displayed groups share
+  the same valid specification. The measured values remain visible when these lines are omitted.
 - A `Cpk (ref)` label flags a reference estimate. Check the fitted model, the number of usable
   observations and the quality warning before using it to make a process decision.
 - Read observed NOK separately from estimated NOK. The first counts measured failures in the
