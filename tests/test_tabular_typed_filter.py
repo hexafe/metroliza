@@ -3,18 +3,22 @@
 from dataclasses import replace
 import json
 from pathlib import Path
+import re
 
 import pandas as pd
 import pytest
+from openpyxl import load_workbook
 
 from metroliza.industrial.contracts import IndustrialAnalyticsRequest, validate_industrial_analytics_request
-from metroliza.industrial.industrial_analytics_state import ProductionAggregationState
+from metroliza.industrial.industrial_analytics_service import aggregate_production_frame
+from metroliza.industrial.industrial_analytics_state import ProductionAggregationState, ProductionChartSelection
 from metroliza.industrial.industrial_analytics_workflow import run_tabular_file_analytics
 from metroliza.recipes.contracts import ParameterKey
 from metroliza.recipes.tabular_adapter import capture
 from metroliza.shared.typed_filter import FilterPreview, PandasFilterAdapter
 from metroliza.tabular.tabular_analytics_service import (
-    cleanup_tabular_load_result, load_tabular_analytics_file, load_tabular_analytics_files, materialize_tabular_dataframe,
+    TabularAnalyticsLoadResult, cleanup_tabular_load_result, load_tabular_analytics_file,
+    load_tabular_analytics_files, materialize_tabular_dataframe,
 )
 from metroliza.tabular.tabular_typed_filter import prepare_tabular_typed_filter, tabular_typed_filter_fields
 
@@ -271,3 +275,102 @@ def test_mixed_csv_and_workbook_use_inferred_number_for_exact_combined_rows(tmp_
         assert result["rate_2"].tolist() == [10.4, 11.5]
     finally:
         cleanup_tabular_load_result(loaded)
+
+
+def test_csv_typed_filter_grouped_workbook_matches_in_memory_reference(tmp_path):
+    source = tmp_path / "measurements.csv"
+    source.write_text(
+        "Batch;Reading mm;Reading-mm;Reading mm;Disposition\n"
+        "001;90;900;1,5;\n"
+        "1;91;901;2,5;\n"
+        "001;92;902;0,5;\n"
+        "1;93;903;bad;retain\n"
+        "001;94;904;;retain\n"
+        "1;95;905;;\n"
+        "001;96;906;3,5;\n"
+        "1;97;907;4,5;\n"
+        "010;98;908;6,0;\n",
+        encoding="utf-8",
+    )
+    identities = (("Batch", 1), ("Reading mm", 1), ("Reading-mm", 1), ("Reading mm", 2), ("Disposition", 1))
+    loaded = load_tabular_analytics_file(source, column_types={identities[0]: "text", identities[3]: "number"})
+    store_path = Path(loaded.sqlite_store.path)
+    try:
+        assert loaded.storage_mode == "sqlite"
+        assert store_path.is_file()
+        batch, first_reading, other_reading, reading, disposition = (
+            loaded.source_column_identities[identity] for identity in identities
+        )
+        assert len({reading, first_reading, other_reading}) == 3
+        scope = prepare_tabular_typed_filter(
+            loaded, 'Batch IN ("001", "1") AND (`Reading mm (occurrence 2)` >= 1.5 OR Disposition = "retain")',
+        )
+
+        # Independently read the same small file into the shared typed in-memory adapter.
+        memory = pd.read_csv(
+            source, sep=";", header=0, names=(batch, first_reading, other_reading, reading, disposition),
+            dtype=str, keep_default_na=False,
+        )
+        memory.insert(0, "source_row_number", range(1, len(memory) + 1))
+        memory[disposition] = memory[disposition].replace("", None)
+        for column in (first_reading, other_reading, reading):
+            memory[column] = pd.to_numeric(memory[column].str.replace(",", ".", regex=False), errors="coerce")
+        fields = {field.label: field.field_id for field in tabular_typed_filter_fields(loaded)}
+        adapter_frame = memory.rename(columns={
+            batch: fields["Batch"], reading: fields["Reading mm (occurrence 2)"], disposition: fields["Disposition"],
+        })
+        reference = PandasFilterAdapter(adapter_frame, "source_row_number").prepare(scope.expression)
+        expected_ids = (1, 2, 4, 5, 7, 8)
+        assert tuple(reference.iter_row_ids()) == expected_ids
+        assert scope.preview() == reference.preview() == FilterPreview(6, expected_ids)
+
+        raw_columns = ("source_row_number", batch, first_reading, other_reading, reading, disposition)
+        selected_reference = memory.set_index("source_row_number", drop=False).loc[list(expected_ids)]
+        in_memory = materialize_tabular_dataframe(
+            TabularAnalyticsLoadResult(selected_reference, loaded.metric_candidates), required_columns=raw_columns,
+        ).dataframe.reset_index(drop=True)
+        sqlite = materialize_tabular_dataframe(loaded, typed_scope=scope, required_columns=raw_columns).dataframe
+        pd.testing.assert_frame_equal(in_memory, sqlite, check_dtype=False)
+
+        metrics = tuple(candidate.to_selection() for candidate in loaded.metric_candidates if candidate.field_name == reading)
+        assert len(metrics) == 1
+        aggregation = ProductionAggregationState(group_fields=(batch,))
+        expected_groups = [("001", 3, 2.5), ("1", 3, 3.5)]
+        aggregate_columns = (batch, "raw_row_count", f"{reading}__mean")
+        for frame in (in_memory, sqlite):
+            aggregated = aggregate_production_frame(frame, aggregation, metrics).dataframe
+            assert list(aggregated.loc[:, list(aggregate_columns)].itertuples(index=False, name=None)) == expected_groups
+
+        dashboard, workbook = tmp_path / "summary.html", tmp_path / "summary.xlsx"
+        result = run_tabular_file_analytics(
+            input_file=str(source), output_dashboard_file=str(dashboard), output_workbook_file=str(workbook),
+            tabular_load_result=loaded, tabular_typed_filter=scope, metric_selection=metrics,
+            aggregation_state=aggregation, chart_selection=ProductionChartSelection(time_series=False),
+        )
+        assert (result.row_count, result.aggregate_row_count) == (6, 2)
+        charts = re.search(
+            r'<script id="production-dashboard-charts" type="application/json">(.*?)</script>',
+            dashboard.read_text(encoding="utf-8"),
+            re.DOTALL,
+        )
+        assert charts is not None
+        histogram = next(chart for chart in json.loads(charts[1]) if chart["id"] == f"histogram-{reading}")
+        assert {
+            series["name"]: sum(bucket[2] for bucket in series["customdata"])
+            for series in histogram["plotly_spec"]["data"] if series["type"] == "bar"
+        } == {"001": 2, "1": 2}
+        exported = load_workbook(workbook, read_only=True)
+        try:
+            table_rows = exported["Table Data"].values
+            table_headers = next(table_rows)
+            projected_table = [tuple(row[table_headers.index(column)] for column in raw_columns) for row in table_rows]
+            assert projected_table == list(in_memory.astype(object).where(in_memory.notna(), None).itertuples(index=False, name=None))
+            aggregate_rows = exported["Aggregates"].values
+            aggregate_headers = next(aggregate_rows)
+            assert [tuple(row[aggregate_headers.index(column)] for column in aggregate_columns)
+                    for row in aggregate_rows] == expected_groups
+        finally:
+            exported.close()
+    finally:
+        cleanup_tabular_load_result(loaded)
+    assert all(not Path(f"{store_path}{suffix}").exists() for suffix in ("", "-wal", "-shm"))

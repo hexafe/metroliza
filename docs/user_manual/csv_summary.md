@@ -127,8 +127,9 @@ After a valid file is loaded:
 - dashboard and optional workbook output can be created.
 
 The source status row tells you what Metroliza detected, including row count,
-source file count, metric count, detected time column, detected Part / ID column,
-and whether a large-file row store is being used.
+source file count, metric count, detected time column, and detected Part / ID column.
+CSV Summary imports file rows into a temporary SQLite store for both small and large
+inputs. Typed previews and exports use the same loaded rows.
 
 You can select multiple CSV and Excel files (`.csv`, `.xlsx`, `.xls`) together. For
 a multi-file selection, Metroliza uses the first worksheet in each Excel workbook.
@@ -202,6 +203,10 @@ types. Select a source field and use **Insert field** to identify the exact occu
 headers repeat. Build a comparison such as `>= 10.5`, a list such as `IN (2, 4)`, or combine
 conditions with `AND`, `OR`, and parentheses. Use a decimal dot in the expression.
 Quote text such as `"001"` to keep its leading zeros.
+
+Set identifier columns such as batch codes to **Text** when leading zeros are meaningful.
+Grouping then keeps `001` and `1` separate. If a filter retains rows with missing or invalid
+measurements, the group row count includes them and the measurement mean uses only valid numbers.
 
 Select **Preview rows** to see the exact match count and up to 20 source row IDs. Select
 **Apply typed filter** to use that previewed rule when creating the dashboard and workbook.
