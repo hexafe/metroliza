@@ -2689,7 +2689,8 @@ def test_w1_csv_last_run_survives_completion(monkeypatch, tmp_path, outcome):
     monkeypatch.setattr(export_ui, "show_export_result_message", lambda *a, **kw: completion_calls.append(kw))
     monkeypatch.setattr(export_ui.QDesktopServices, "openUrl", lambda url: opened.append(url) or True)
     monkeypatch.setattr(export_ui, "reveal_file_in_explorer", lambda file: revealed.append(file))
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: None)
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(a[1]))
     monkeypatch.setattr(QMessageBox, "information", lambda *a: None)
     dialog = IndustrialAnalyticsDialog(source_kind=SOURCE_TABULAR_FILE)
     try:
@@ -2717,6 +2718,13 @@ def test_w1_csv_last_run_survives_completion(monkeypatch, tmp_path, outcome):
             assert [url.toLocalFile() for url in opened] == [str(path)]
             assert revealed == [path]
             assert QApplication.clipboard().text() == str(path.absolute())
+            replacement = tmp_path / "replacement.html"
+            replacement.write_text("replacement", encoding="utf-8")
+            replacement.replace(path)
+            QApplication.clipboard().setText("previous")
+            buttons["Copy paths"].click()
+            assert QApplication.clipboard().text() == "previous"
+            assert warnings == ["Output changed"]
         else:
             assert not row.findChildren(export_ui.QPushButton)
     finally:

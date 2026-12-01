@@ -92,6 +92,14 @@ def _reveal(path):
     reveal_file_in_explorer(path)
 
 
+def _result_file_stamp(path):
+    try:
+        entry = path.stat()
+    except OSError:
+        return None
+    return entry.st_dev, entry.st_ino, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns
+
+
 def add_result_actions(parent, paths, add_button, *, labels=("Open workbook", "Open dashboard", "Show in folder"),
                        validate=None, copy_label=None):
     """Use the same labels, URLs and safety checks in messages and retained rows.
@@ -115,7 +123,17 @@ def add_result_actions(parent, paths, add_button, *, labels=("Open workbook", "O
             button = add_button(copy_label)
             button.setAccessibleName(copy_label)
             button.setToolTip("\n".join(str(path) for path in paths))
-            button.clicked.connect(partial(copy_result_paths, parent, paths, validate=validate))
+            displayed_stamps = {path: _result_file_stamp(path) for path in paths}
+
+            def validate_copy_path(path):
+                displayed = displayed_stamps[path]
+                return (
+                    displayed is not None
+                    and (validate is None or validate(path))
+                    and _result_file_stamp(path) == displayed
+                )
+
+            button.clicked.connect(partial(copy_result_paths, parent, paths, validate=validate_copy_path))
 
 
 class LastResultRow(QWidget):

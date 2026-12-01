@@ -1243,6 +1243,31 @@ def test_w1_completion_actions_only_for_produced_files(monkeypatch, tmp_path, pr
     assert QApplication.clipboard().text() == ("\n".join(map(str, paths)) if produced else "previous")
 
 
+def test_export_result_copy_rejects_replaced_artifact(monkeypatch, tmp_path):
+    _app()
+    dashboard = tmp_path / "dash.html"
+    workbook = tmp_path / "book.xlsx"
+    dashboard.touch()
+    workbook.write_bytes(b"first")
+    replacement = tmp_path / "replacement.xlsx"
+    replacement.write_bytes(b"later")
+    clipboard = QApplication.clipboard()
+    clipboard.setText("previous")
+    warnings = []
+    monkeypatch.setattr(export_dialog.QMessageBox, "warning", lambda *args: warnings.append(args[1]))
+
+    def acknowledge(box):
+        replacement.replace(workbook)
+        copy, = (button for button in box.buttons() if button.text() == "Copy paths")
+        copy.click()
+        return 0
+
+    monkeypatch.setattr(export_dialog.QMessageBox, "exec", acknowledge)
+    export_dialog.show_export_result_message(None, "info", "Done", "Done", artifacts=(dashboard, workbook))
+    assert clipboard.text() == "previous"
+    assert warnings == ["Output changed"]
+
+
 @pytest.mark.parametrize("modeless", [False, True])
 @pytest.mark.parametrize(("level", "details", "offers_guide"), [
     ("warning", "terminal_failure=ExportError", True),
@@ -1394,6 +1419,14 @@ def test_w1_export_retains_typed_outcome_after_acknowledge(monkeypatch, tmp_path
             warnings = []
             monkeypatch.setattr(export_dialog.QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
             QApplication.clipboard().setText("previous")
+            replacement = tmp_path / "replacement.xlsx"
+            replacement.touch()
+            replacement.replace(path)
+            copy, = (button for button in row.findChildren(export_dialog.QPushButton) if button.text() == "Copy paths")
+            copy.click()
+            assert QApplication.clipboard().text() == "previous"
+            assert len(warnings) == 1 and "replaced after the analysis" in warnings[0]
+            warnings.clear()
             path.unlink()
             for button in row.findChildren(export_dialog.QPushButton):
                 button.click()
