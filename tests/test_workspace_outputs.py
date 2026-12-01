@@ -3,6 +3,7 @@
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 import json
+import os
 import shutil
 from zipfile import ZipFile
 
@@ -25,10 +26,15 @@ def test_saved_workspace_matches_unchanged_copy_and_refuses_same_name_replacemen
     (source / "sample.pdf").write_bytes(b"REPORT ORIGINAL")
     database = tmp_path / "source.sqlite"
     database.write_bytes(b"DATABASE")
-    location = tmp_path / "report.metroliza-workspace"
+    project = tmp_path / "project"
+    project.mkdir()
+    location = project / "report.metroliza-workspace"
     write_workspace(location, WorkspaceSnapshot(1, str(source), str(database)), "reports")
     saved = read_workspace(location)
-    assert json.loads(location.read_bytes())["version"] == 1
+    wire = json.loads(location.read_bytes())
+    assert wire["version"] == 1
+    assert wire["state"]["source"]["path"] == str(source.resolve())
+    assert wire["state"]["database"]["path"] == str(database.resolve())
     assert saved.report_grouping_draft is None
 
     moved_directory = shutil.copytree(source, tmp_path / "elsewhere")
@@ -55,7 +61,9 @@ def test_workspace_v2_embeds_only_the_versioned_ordered_rule_definition(tmp_path
     database = tmp_path / "source.sqlite"
     database.write_bytes(b"SYNTHETIC DATABASE")
     snapshot = WorkspaceSnapshot(1, None, str(database))
-    output = tmp_path / "grouping.metroliza-workspace"
+    project = tmp_path / "project"
+    project.mkdir()
+    output = project / "grouping.metroliza-workspace"
     draft = _rule_draft()
     with pytest.raises(ValueError, match="Select the Reports database"):
         write_workspace(output, snapshot, "reports", report_grouping_draft=draft)
@@ -80,12 +88,14 @@ def test_workspace_v2_embeds_only_the_versioned_ordered_rule_definition(tmp_path
 def test_workspace_v2_rejects_incompatible_or_ambiguous_drafts(tmp_path, change):
     database = tmp_path / "source.sqlite"
     database.write_bytes(b"SYNTHETIC DATABASE")
-    output = tmp_path / "grouping.metroliza-workspace"
+    project = tmp_path / "project"
+    project.mkdir()
+    output = project / "grouping.metroliza-workspace"
     write_workspace(output, WorkspaceSnapshot(1, None, str(database)), "reports", report_grouping_draft=_rule_draft(),
                     database_binding=SQLiteFileBinding.capture(database))
     payload = json.loads(output.read_bytes())
     if change == "future":
-        payload["version"] = 3
+        payload["version"] = 4
     elif change == "nested_future":
         payload["state"]["report_grouping_draft"]["version"] = 99
     elif change == "tampered_rule":
@@ -99,6 +109,217 @@ def test_workspace_v2_rejects_incompatible_or_ambiguous_drafts(tmp_path, change)
 
     with pytest.raises(ValueError, match="supported Metroliza workspace|grouping draft is invalid"):
         read_workspace(output)
+
+
+def test_portable_workspace_reopens_unchanged_copy_with_grouping_draft(tmp_path):
+    project = tmp_path / "original"
+    source = project / "inputs" / "Zażółć reporty"
+    source.mkdir(parents=True)
+    (source / "sample.pdf").write_bytes(b"SYNTHETIC REPORT")
+    database = project / "reports.sqlite"
+    database.write_bytes(b"SYNTHETIC DATABASE")
+    document = project / "run.metroliza-workspace"
+    binding = SQLiteFileBinding.capture(database)
+    write_workspace(document, WorkspaceSnapshot(1, str(source), str(database)), "reports",
+                    report_grouping_draft=_rule_draft(), database_binding=binding)
+
+    wire = json.loads(document.read_bytes())
+    assert wire["version"] == 3
+    assert wire["state"]["source"]["relative_path"] == "inputs/Zażółć reporty"
+    assert wire["state"]["database"]["relative_path"] == "reports.sqlite"
+    assert "path" not in wire["state"]["source"] and "path" not in wire["state"]["database"]
+    assert str(project.resolve()) not in document.read_text(encoding="utf-8")
+    copied = shutil.copytree(project, tmp_path / "copied")
+    copied_document = copied / document.name
+    assert copied_document.read_bytes() == document.read_bytes()
+
+    reopened = read_workspace(copied_document)
+    assert reopened.page == "reports"
+    assert reopened.report_grouping_draft == _rule_draft()
+    copied_source = copied / source.relative_to(project)
+    copied_database = copied / database.name
+    assert reopened.source.path == str(copied_source.resolve())
+    assert reopened.database.path == str(copied_database.resolve())
+    assert reopened.source.matches(reopened.source.path)
+    assert reopened.database.matches(reopened.database.path)
+
+    (copied_source / "sample.pdf").write_bytes(b"EDITED REPORT")
+    copied_database.write_bytes(b"EDITED DATABASE")
+    assert not reopened.source.matches(reopened.source.path)
+    assert not reopened.database.matches(reopened.database.path)
+
+
+def test_portable_workspace_folder_digest_is_independent_of_native_path_order(tmp_path, monkeypatch):
+    source = tmp_path / "input"
+    source.mkdir()
+    (source / "Z.pdf").write_bytes(b"REPORT Z")
+    (source / "a.pdf").write_bytes(b"REPORT A")
+    document = tmp_path / "run.metroliza-workspace"
+    write_workspace(document, WorkspaceSnapshot(1, str(source), None), "reports")
+
+    copied_source = shutil.copytree(source, tmp_path / "copy")
+    native_path = type(copied_source)
+    monkeypatch.setattr(native_path, "__lt__", lambda left, right: left.name.casefold() < right.name.casefold())
+    assert [path.name for path in sorted(copied_source.iterdir())] == ["a.pdf", "Z.pdf"]
+    copied_document = copied_source.parent / "copy.metroliza-workspace"
+    write_workspace(copied_document, WorkspaceSnapshot(1, str(copied_source), None), "reports")
+
+    expected = sha256()
+    for name in ("Z.pdf", "a.pdf"):
+        expected.update(json.dumps((name, sha256((source / name).read_bytes()).hexdigest())).encode("utf-8"))
+        expected.update(b"\n")
+    assert read_workspace(document).source.digest == expected.hexdigest()
+    assert read_workspace(copied_document).source.digest == expected.hexdigest()
+    assert read_workspace(document).source.matches(copied_source)
+
+
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_workspace_identity_does_not_override_the_portable_fingerprint(tmp_path, version):
+    source = tmp_path / "input"
+    source.mkdir()
+    report = source / "sample.pdf"
+    report.write_bytes(b"REPORT ORIGINAL")
+    database = tmp_path / "database.sqlite"
+    database.write_bytes(b"DATABASE ORIGINAL")
+    project = tmp_path if version == 3 else tmp_path / "project"
+    project.mkdir(exist_ok=True)
+    document = project / "run.metroliza-workspace"
+    draft = _rule_draft() if version == 2 else None
+    binding = SQLiteFileBinding.capture(database) if draft is not None else None
+    write_workspace(document, WorkspaceSnapshot(1, str(source), str(database)), "reports",
+                    report_grouping_draft=draft, database_binding=binding)
+
+    assert json.loads(document.read_bytes())["version"] == version
+    moved_source = source.rename(tmp_path / "moved-input")
+    moved_database = database.rename(tmp_path / "moved.sqlite")
+    saved = read_workspace(document)
+    for location, path in ((saved.source, moved_source), (saved.database, moved_database)):
+        assert (location.device, location.inode) == (path.stat().st_dev, path.stat().st_ino)
+        assert location.matches(path)
+
+    (moved_source / report.name).write_bytes(b"REPORT REPLACED")
+    moved_database.write_bytes(b"DATABASE REPLACED")
+    assert saved.source.matches(moved_source) == (version < 3)
+    assert saved.database.matches(moved_database) == (version < 3)
+
+
+def test_workspace_can_reference_its_own_report_folder_and_an_external_database(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "sample.pdf").write_bytes(b"SYNTHETIC REPORT")
+    database = tmp_path / "external.sqlite"
+    database.write_bytes(b"SYNTHETIC DATABASE")
+    document = project / "run.metroliza-workspace"
+    write_workspace(document, WorkspaceSnapshot(1, str(project), str(database)), "reports")
+
+    wire = json.loads(document.read_bytes())
+    assert wire["version"] == 3
+    assert wire["state"]["source"]["relative_path"] == "."
+    assert wire["state"]["database"]["path"] == str(database.resolve())
+    copied_document = shutil.copytree(project, tmp_path / "copied") / document.name
+    reopened = read_workspace(copied_document)
+    assert reopened.source.path == str(copied_document.parent.resolve())
+    assert reopened.source.matches(reopened.source.path)
+    assert reopened.database.path == str(database.resolve())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows cannot create this filename.")
+def test_nonportable_native_filename_keeps_its_absolute_path(tmp_path):
+    database = tmp_path / "example:local.sqlite"
+    database.write_bytes(b"SYNTHETIC DATABASE")
+    document = tmp_path / "run.metroliza-workspace"
+    write_workspace(document, WorkspaceSnapshot(1, None, str(database)), "reports")
+
+    wire = json.loads(document.read_bytes())
+    assert wire["version"] == 1
+    assert wire["state"]["database"]["path"] == str(database.resolve())
+    assert read_workspace(document).database.matches(database)
+
+
+@pytest.mark.parametrize("relative", [
+    None, "", ".", "..", "../outside.sqlite", "data/../database.sqlite", "data/.. /database.sqlite",
+    "data//database.sqlite", "/database.sqlite", "//host/share/db", r"\\host\share\db",
+    r"\database.sqlite", "C:database.sqlite", "C:/database.sqlite", r"C:\database.sqlite",
+    r"data\database.sqlite", "data/db.sqlite:stream", "data/AUX.sqlite", "data/a\x00b",
+])
+def test_workspace_rejects_unsafe_relative_database_paths(tmp_path, relative):
+    database = tmp_path / "database.sqlite"
+    database.write_bytes(b"SYNTHETIC DATABASE")
+    document = tmp_path / "run.metroliza-workspace"
+    write_workspace(document, WorkspaceSnapshot(1, None, str(database)), "reports")
+    assert read_workspace(document).database.path == str(database.resolve())
+
+    wire = json.loads(document.read_bytes())
+    wire["state"]["database"]["relative_path"] = relative
+    document.write_text(json.dumps(wire), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="supported Metroliza workspace"):
+        read_workspace(document)
+
+
+def test_workspace_rejects_two_locations_and_relative_fields_in_legacy_versions(tmp_path):
+    database = tmp_path / "database.sqlite"
+    database.write_bytes(b"SYNTHETIC DATABASE")
+    document = tmp_path / "run.metroliza-workspace"
+    write_workspace(document, WorkspaceSnapshot(1, None, str(database)), "reports")
+    wire = json.loads(document.read_bytes())
+
+    for legacy in (1, 2):
+        document.write_text(json.dumps({**wire, "version": legacy}), encoding="utf-8")
+        with pytest.raises(ValueError, match="supported Metroliza workspace"):
+            read_workspace(document)
+
+    wire["state"]["database"]["path"] = str(database.resolve())
+    document.write_text(json.dumps(wire), encoding="utf-8")
+    with pytest.raises(ValueError, match="supported Metroliza workspace"):
+        read_workspace(document)
+
+
+@pytest.mark.parametrize("absolute", ["database.sqlite", r"C:database.sqlite", r"\database.sqlite", "/a\0b"])
+def test_portable_workspace_rejects_invalid_absolute_fallback(tmp_path, absolute):
+    database = tmp_path / "database.sqlite"
+    database.write_bytes(b"SYNTHETIC DATABASE")
+    document = tmp_path / "run.metroliza-workspace"
+    write_workspace(document, WorkspaceSnapshot(1, None, str(database)), "reports")
+
+    wire = json.loads(document.read_bytes())
+    del wire["state"]["database"]["relative_path"]
+    wire["state"]["database"]["path"] = absolute
+    document.write_text(json.dumps(wire), encoding="utf-8")
+    with pytest.raises(ValueError, match="supported Metroliza workspace"):
+        read_workspace(document)
+
+
+def test_workspace_rejects_relative_symlink_escape_but_keeps_missing_paths_for_relink(tmp_path):
+    project = tmp_path / "project"
+    data = project / "data"
+    data.mkdir(parents=True)
+    database = data / "database.sqlite"
+    database.write_bytes(b"SYNTHETIC DATABASE")
+    document = project / "run.metroliza-workspace"
+    write_workspace(document, WorkspaceSnapshot(1, None, str(database)), "reports")
+    assert read_workspace(document).database.matches(database)
+
+    outside = tmp_path / "outside"
+    data.rename(outside)
+    missing = read_workspace(document).database
+    assert missing.path == str(database.resolve())
+    assert not missing.matches(missing.path)
+    assert missing.matches(outside / database.name)
+
+    try:
+        data.symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"Directory symlinks are unavailable: {exc}")
+    with pytest.raises(ValueError, match="supported Metroliza workspace") as error:
+        read_workspace(document)
+    assert str(error.value.__cause__) == "The workspace relative path leaves its folder."
+
+    saved_external = project / "external.metroliza-workspace"
+    write_workspace(saved_external, WorkspaceSnapshot(1, None, str(database)), "reports")
+    wire = json.loads(saved_external.read_bytes())
+    assert wire["version"] == 1
+    assert wire["state"]["database"]["path"] == str((outside / database.name).resolve())
 
 
 def test_workspace_size_limit_leaves_previous_file_intact(tmp_path, monkeypatch):

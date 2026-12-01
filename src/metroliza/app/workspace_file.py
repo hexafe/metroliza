@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
+import re
 import tempfile
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,8 @@ if TYPE_CHECKING:
 
 WORKSPACE_FILTER = "Metroliza workspace (*.metroliza-workspace)"
 _MAX_WORKSPACE_BYTES = 64 * 1024
+_PORTABLE_PATH_VERSION = 3
+_NON_PORTABLE_PATH_CHARACTERS = re.compile(r'[\x00-\x1f<>:"\\|?*]')
 
 
 @dataclass(frozen=True)
@@ -27,25 +30,41 @@ class WorkspaceLocation:
     device: int
     inode: int
     digest: str
+    portable: bool = False
 
     @classmethod
-    def capture(cls, value):
-        if not value:
+    def capture(cls, path: Path | None, *, portable: bool):
+        if path is None:
             return None
-        path = Path(value).resolve(strict=True)
         info = path.stat()
         directory = path.is_dir()
-        return cls(str(path), directory, info.st_dev, info.st_ino, _fingerprint(path, directory))
+        digest = _fingerprint(path, directory, portable=portable)
+        return cls(str(path), directory, info.st_dev, info.st_ino, digest, portable=portable)
+
+    @property
+    def local_path(self) -> str | None:
+        return self.path if Path(self.path).is_absolute() else None
+
+    @property
+    def name(self) -> str:
+        if self.local_path is not None:
+            return Path(self.path).name
+        windows_path = PureWindowsPath(self.path)
+        return windows_path.name if windows_path.is_absolute() else PurePosixPath(self.path).name
 
     def matches(self, path):
         try:
-            candidate = Path(path).resolve(strict=True)
+            candidate = Path(path)
+            if self.portable and not candidate.is_absolute():
+                return False
+            candidate = candidate.resolve(strict=True)
             if self.directory != candidate.is_dir():
                 return False
-            info = candidate.stat()
-            if info.st_ino and (self.device, self.inode) == (info.st_dev, info.st_ino):
-                return True
-            return self.digest == _fingerprint(candidate, self.directory)
+            if not self.portable:
+                info = candidate.stat()
+                if info.st_ino and (self.device, self.inode) == (info.st_dev, info.st_ino):
+                    return True
+            return self.digest == _fingerprint(candidate, self.directory, portable=self.portable)
         except (OSError, ValueError):
             return False
 
@@ -68,7 +87,7 @@ def _file_digest(path):
     return digest
 
 
-def _fingerprint(path, directory):
+def _fingerprint(path, directory, *, portable):
     if not directory:
         # An active database may hold committed changes in its write-ahead log.
         wal = path.with_name(path.name + "-wal")
@@ -77,7 +96,9 @@ def _fingerprint(path, directory):
 
     extensions = supported_report_file_extensions()
     digest = hashlib.sha256()
-    for child in sorted(path.rglob("*")):
+    # Native Path ordering folds case on Windows. V3 orders raw relative names.
+    sort_key = (lambda child: child.relative_to(path).as_posix()) if portable else None
+    for child in sorted(path.rglob("*"), key=sort_key):
         if child.suffix.lower() in extensions and child.is_file() and not child.is_symlink():
             name_and_content = (child.relative_to(path).as_posix(), _file_digest(child))
             digest.update(json.dumps(name_and_content).encode("utf-8"))
@@ -85,11 +106,50 @@ def _fingerprint(path, directory):
     return digest.hexdigest()
 
 
-def _workspace_payload(state, report_grouping_draft):
+def _portable_path_parts(value: str, directory: bool) -> list[str]:
+    """Validate the slash-separated path on both Windows and POSIX."""
+    if not isinstance(value, str):
+        raise ValueError("The workspace relative path must be text.")
+    if value == "." and directory:
+        return []
+    parts = value.split("/")
+    if any(
+        not part or part.endswith((".", " "))
+        or _NON_PORTABLE_PATH_CHARACTERS.search(part)
+        or PureWindowsPath(part).is_reserved()
+        for part in parts
+    ):
+        raise ValueError("The workspace contains an unsafe relative path.")
+    return parts
+
+
+def _relative_location_path(path: Path | None, root: Path) -> str | None:
+    if path is None:
+        return None
+    try:
+        relative = path.relative_to(root).as_posix()
+        _portable_path_parts(relative, relative == "." and path.is_dir())
+    except ValueError:
+        return None
+    return relative
+
+
+def _serialize_location(location: WorkspaceLocation | None, relative: str | None) -> dict | None:
+    if location is None:
+        return None
+    serialized = asdict(location)
+    del serialized["portable"]
+    if relative is not None:
+        serialized["relative_path"] = relative
+        del serialized["path"]
+    return serialized
+
+
+def _workspace_payload(state, report_grouping_draft, relative_source, relative_database):
     serialized = {
         "page": state.page,
-        "source": asdict(state.source) if state.source is not None else None,
-        "database": asdict(state.database) if state.database is not None else None,
+        "source": _serialize_location(state.source, relative_source),
+        "database": _serialize_location(state.database, relative_database),
     }
     version = 1
     if report_grouping_draft is not None:
@@ -99,6 +159,8 @@ def _workspace_payload(state, report_grouping_draft):
             raise ValueError("Select the Reports database before saving its grouping draft.")
         serialized["report_grouping_draft"] = json.loads(dump_grouping_preset(report_grouping_draft))
         version = 2
+    if relative_source is not None or relative_database is not None:
+        version = _PORTABLE_PATH_VERSION
     payload = json.dumps({"version": version, "state": serialized}, ensure_ascii=False).encode("utf-8")
     if len(payload) > _MAX_WORKSPACE_BYTES:
         raise ValueError("The workspace exceeds the 64 KiB file limit. Simplify the grouping draft and try again.")
@@ -118,10 +180,18 @@ def write_workspace(path, snapshot, page, consents=(), report_grouping_draft=Non
             database_binding.require(database_path)
         return False
 
+    target = Path(path)
+    destination = target.parent.resolve(strict=True) / target.name
     check_database()
-    source = WorkspaceLocation.capture(snapshot.source_directory)
+    source_path = snapshot.source_directory
+    resolved_source = Path(source_path).resolve(strict=True) if source_path else None
+    resolved_database = Path(database_path).resolve(strict=True) if database_path else None
+    relative_source = _relative_location_path(resolved_source, destination.parent)
+    relative_database = _relative_location_path(resolved_database, destination.parent)
+    portable = relative_source is not None or relative_database is not None
+    source = WorkspaceLocation.capture(resolved_source, portable=portable)
     check_database()
-    database = WorkspaceLocation.capture(database_path)
+    database = WorkspaceLocation.capture(resolved_database, portable=portable)
     check_database()
     if database_binding is not None and database is not None and (
         Path(database.path) != database_binding.path
@@ -131,25 +201,44 @@ def write_workspace(path, snapshot, page, consents=(), report_grouping_draft=Non
 
         raise DatabaseSourceChanged("The selected database was replaced or removed.")
     state = SavedWorkspace(page, source, database)
-    target = Path(path)
-    payload = _workspace_payload(state, report_grouping_draft)
-    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+    payload = _workspace_payload(state, report_grouping_draft, relative_source, relative_database)
+    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
         staged = Path(stream.name)
     try:
         staged.write_bytes(payload)
         # The shared publisher calls the check inside its destination lock.
         guard = {"should_cancel": check_database} if database_binding is not None else {}
-        publish_output(staged, target, consents=consents, **guard)
+        publish_output(staged, destination, consents=consents, **guard)
     finally:
         staged.unlink(missing_ok=True)
     return target
 
 
-def _read_location(value):
+def _read_location(value, root: Path | None):
     if value is None:
         return None
-    location = WorkspaceLocation(**value)
-    if not Path(location.path).is_absolute() or type(location.directory) is not bool:
+    if isinstance(value, dict) and "relative_path" in value:
+        if root is None or "path" in value:
+            raise ValueError("The workspace contains an ambiguous or unsupported relative location.")
+        value = value.copy()
+        parts = _portable_path_parts(value.pop("relative_path"), value.get("directory") is True)
+        try:
+            # Missing paths still need to pass to the normal relink flow.
+            path = root.joinpath(*parts).resolve()
+        except (OSError, RuntimeError) as exc:
+            raise ValueError("Could not resolve a workspace relative path.") from exc
+        if not path.is_relative_to(root):
+            raise ValueError("The workspace relative path leaves its folder.")
+        value["path"] = str(path)
+    location = WorkspaceLocation(**value, portable=root is not None)
+    if not isinstance(location.path, str) or type(location.directory) is not bool:
+        raise ValueError("The saved workspace contains an invalid location.")
+    if location.portable and "\0" in location.path:
+        raise ValueError("The saved workspace contains an invalid location.")
+    if location.local_path is None and not (
+        location.portable
+        and (PurePosixPath(location.path).is_absolute() or PureWindowsPath(location.path).is_absolute())
+    ):
         raise ValueError("The saved workspace contains an invalid location.")
     if not isinstance(location.digest, str) or not all(
         type(number) is int for number in (location.device, location.inode)
@@ -179,25 +268,27 @@ def _read_grouping_draft(raw, database):
 
 def read_workspace(filename):
     try:
-        with Path(filename).open("rb") as stream:
+        filename = Path(filename).resolve(strict=True)
+        with filename.open("rb") as stream:
             content = stream.read(_MAX_WORKSPACE_BYTES + 1)
         if len(content) > _MAX_WORKSPACE_BYTES:
             raise ValueError
         payload = json.loads(content, object_pairs_hook=_unique_members)
         version = payload["version"]
-        if type(version) is not int or version not in {1, 2}:
+        if type(version) is not int or version not in {1, 2, _PORTABLE_PATH_VERSION}:
             raise ValueError
         state = payload["state"]
         if not isinstance(state["page"], str):
             raise ValueError
-        source = _read_location(state["source"])
-        database = _read_location(state["database"])
+        root = filename.parent if version == _PORTABLE_PATH_VERSION else None
+        source = _read_location(state["source"], root)
+        database = _read_location(state["database"], root)
         if database is not None and database.directory:
             raise ValueError
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise ValueError("This file is not a supported Metroliza workspace.") from exc
     draft = None
-    if version == 2:
+    if version in {2, _PORTABLE_PATH_VERSION}:
         try:
             if set(payload) != {"version", "state"} or set(state) - {"page", "source", "database", "report_grouping_draft"}:
                 raise ValueError("Unsupported workspace fields.")

@@ -478,8 +478,13 @@ def ensure_industrial_data_schema(
         _ensure_realtime_stream_event_idempotency_scope(cursor)
         for statement in SCHEMA_INDEX_STATEMENTS:
             cursor.execute(statement)
+        # Opening a current database must leave its workspace fingerprint intact.
         cursor.execute(
-            "INSERT OR REPLACE INTO app_schema (key, value) VALUES (?, ?)",
+            """
+            INSERT INTO app_schema (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            WHERE app_schema.value IS NOT excluded.value
+            """,
             ("industrial_schema_version", SCHEMA_VERSION),
         )
 
