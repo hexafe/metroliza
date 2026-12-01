@@ -2070,6 +2070,20 @@ jobs:
           tests/test_main_window_metadata_ui.py::TestMainWindowMetadataUi::test_realtime_temp_session_rebind_cancel_keeps_operator_data
           tests/test_main_window_metadata_ui.py::TestMainWindowMetadataUi::test_realtime_temp_session_archive_cannot_replace_active_database
 
+      - name: Run native Windows source CLI subprocess contracts
+        if: ${{ !cancelled() && steps.windows-core-dependencies.outcome == 'success' }}
+        env:
+          PYTHONPATH: src;.
+        run: >-
+          python -m pytest -v
+          "tests/test_workspace_cli.py::test_runtime_diagnostics_reads_package_metadata_without_loading_the_pdf_backend"
+          "tests/test_workspace_cli.py::test_validate_workspace_cli_uses_desktop_format_without_qt[valid-0]"
+          "tests/test_workspace_cli.py::test_validate_workspace_cli_uses_desktop_format_without_qt[unsupported-2]"
+          "tests/test_workspace_cli.py::test_inspect_workspace_cli_reports_version_without_loading_state[current-supported-3]"
+          "tests/test_workspace_cli.py::test_inspect_workspace_cli_reports_version_without_loading_state[future-newer-99]"
+          "tests/test_workspace_cli.py::test_source_preflight_cli_is_read_only_and_uses_builtins[valid-ready-0]"
+          "tests/test_workspace_cli.py::test_source_preflight_cli_is_read_only_and_uses_builtins[mixed-issues-2]"
+
   windows-startup-benchmark:
     name: Windows startup benchmark (manual/opt-in)
     runs-on: windows-latest

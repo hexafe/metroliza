@@ -316,7 +316,7 @@ def test_native_windows_cache_publication_preserves_required_real_lifecycle() ->
     )[1].split('- name:', 1)[0]
     lifecycle = workflow.split(
         '- name: Run native Windows cache lifecycle tests', 1
-    )[1].split('  windows-startup-benchmark:', 1)[0]
+    )[1].split('  windows-startup-benchmark:', 1)[0].split('- name:', 1)[0]
     assert 'tests/test_industrial_cache_publication.py' in publication
     assert 'tests/test_industrial_cache_lifecycle.py' in lifecycle
     assert 'QT_QPA_PLATFORM: windows' in lifecycle
@@ -968,6 +968,8 @@ def test_ci_workflow_runs_blocking_windows_core_smoke() -> None:
 
 
 def test_windows_core_collects_independent_ui_evidence_after_failure_but_stays_blocking() -> None:
+    import shlex
+
     import yaml
 
     workflow = yaml.load(CI_WORKFLOW_PATH.read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
@@ -987,6 +989,7 @@ def test_windows_core_collects_independent_ui_evidence_after_failure_but_stays_b
         'Run native Windows report workspace tests',
         'Run native Windows specialist geometry tests',
         'Run native Windows grouping-preview lifecycle tests',
+        'Run native Windows source CLI subprocess contracts',
     }
     assert {step['name'] for step in steps if 'if' in step} == independent
     for step in steps:
@@ -1010,6 +1013,25 @@ def test_windows_core_collects_independent_ui_evidence_after_failure_but_stays_b
         'python', '-m', 'pytest', '-v',
         'tests/test_1089_acceptance_analytics.py::test_reports_import_filter_grouping_and_published_output_scope',
     ]
+    # Native Python source subprocesses need no desktop Qt, so this step sets no Qt platform.
+    source_cli = next(step for step in steps if step['name'] == 'Run native Windows source CLI subprocess contracts')
+    assert source_cli['env'] == {'PYTHONPATH': 'src;.'}
+    # Run the blocking CLI cases after the existing smoke probes.
+    step_names = [step['name'] for step in steps]
+    cache_lifecycle = step_names.index('Run native Windows cache lifecycle tests')
+    assert step_names.index(source_cli['name']) > cache_lifecycle
+    cli_tests = 'tests/test_workspace_cli.py::'
+    validate = cli_tests + 'test_validate_workspace_cli_uses_desktop_format_without_qt'
+    inspect = cli_tests + 'test_inspect_workspace_cli_reports_version_without_loading_state'
+    preflight = cli_tests + 'test_source_preflight_cli_is_read_only_and_uses_builtins'
+    assert shlex.split(source_cli['run']) == [
+        'python', '-m', 'pytest', '-v',
+        cli_tests + 'test_runtime_diagnostics_reads_package_metadata_without_loading_the_pdf_backend',
+        validate + '[valid-0]', validate + '[unsupported-2]',
+        inspect + '[current-supported-3]', inspect + '[future-newer-99]',
+        preflight + '[valid-ready-0]', preflight + '[mixed-issues-2]',
+    ]
+    assert 'Run native Windows source CLI subprocess contracts' in CI_POLICY_PATH.read_text(encoding='utf-8')
 
 
 def test_ci_workflow_keeps_native_windows_specialist_geometry_contract() -> None:
