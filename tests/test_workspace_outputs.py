@@ -6,6 +6,9 @@ from hashlib import sha256
 import json
 import os
 import shutil
+from pathlib import Path
+import subprocess
+import sys
 from zipfile import ZipFile
 
 import pytest
@@ -15,7 +18,9 @@ from metroliza.app.analysis_history import (
     load_recent_analyses, recent_analyses,
     record_analysis, result_still_matches,
 )
-from metroliza.app.workspace_file import WorkspaceLocation, read_workspace, write_workspace
+from metroliza.app.workspace_file import (
+    WorkspaceLocation, read_workspace, verify_workspace_relinks, write_workspace,
+)
 from metroliza.reports.db import SQLiteFileBinding
 from metroliza.reports.report_grouping_rules import ReportGroupRule, ReportGroupingPreset
 from metroliza.ui.workspace_context import WorkspaceSnapshot
@@ -178,6 +183,178 @@ def test_portable_workspace_reopens_unchanged_copy_with_grouping_draft(tmp_path)
     copied_database.write_bytes(b"EDITED DATABASE")
     assert not reopened.source.matches(reopened.source.path)
     assert not reopened.database.matches(reopened.database.path)
+
+
+
+def test_workspace_relink_service_can_open_and_validate_without_qt(tmp_path):
+    source = tmp_path / "input"
+    source.mkdir()
+    (source / "sample.pdf").write_bytes(b"SYNTHETIC REPORT")
+    database = tmp_path / "reports.sqlite"
+    database.write_bytes(b"SYNTHETIC DATABASE")
+    document = tmp_path / "run.metroliza-workspace"
+    write_workspace(document, WorkspaceSnapshot(1, str(source), str(database)), "reports",
+                    report_grouping_draft=_rule_draft(), database_binding=SQLiteFileBinding.capture(database))
+    moved_source = source.rename(tmp_path / "moved-input")
+    moved_database = database.rename(tmp_path / "moved.sqlite")
+    wrong_database = tmp_path / "unmatched.sqlite"
+    wrong_database.write_bytes(b"DIFFERENT SYNTHETIC DATABASE")
+
+    program = '''import importlib.abc
+from pathlib import Path
+import sys
+
+class NoQt(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, *args):
+        if name == 'PyQt6' or name.startswith('PyQt6.'):
+            raise AssertionError(f'Qt import attempted: {name}')
+
+sys.meta_path.insert(0, NoQt())
+from metroliza.app.workspace_file import prepare_workspace, verify_workspace_relinks
+
+document, source, database, wrong_database = map(Path, sys.argv[1:])
+workspace, missing, binding = prepare_workspace(document)
+assert missing == ['source', 'database']
+assert binding is None
+assert workspace.report_grouping_draft is not None
+try:
+    verify_workspace_relinks(workspace, {'source': source, 'database': wrong_database})
+except ValueError as exc:
+    assert 'did not match the saved database' in str(exc)
+else:
+    raise AssertionError('The workspace service accepted a changed database')
+
+selection = {'source': source, 'database': database}
+verified, state, binding = verify_workspace_relinks(workspace, selection)
+assert verified == {'source': source, 'database': database}
+assert state is workspace
+assert binding is not None and binding.identity is not None
+binding.require(database)
+'''
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", program, str(document), str(moved_source),
+         str(moved_database), str(wrong_database)],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
+
+
+def _relink_workspace(tmp_path, *, source=True, database=True):
+    """Save a workspace and return it with unchanged copies to use as relink choices."""
+    original_source = tmp_path / "input"
+    original_source.mkdir()
+    (original_source / "sample.pdf").write_bytes(b"SYNTHETIC REPORT")
+    original_database = tmp_path / "reports.sqlite"
+    original_database.write_bytes(b"SYNTHETIC DATABASE")
+    document = tmp_path / "run.metroliza-workspace"
+    write_workspace(document, WorkspaceSnapshot(
+        1, str(original_source) if source else None, str(original_database) if database else None,
+    ), "reports")
+    copied_source = shutil.copytree(original_source, tmp_path / "copied-input")
+    copied_database = shutil.copyfile(original_database, tmp_path / "copied.sqlite")
+    return read_workspace(document), copied_source, Path(copied_database)
+
+
+def _forbid_fingerprints(monkeypatch):
+    from metroliza.app import workspace_file
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("A fingerprint was read for an invalid relink selection.")
+
+    monkeypatch.setattr(workspace_file, "_match_location", unexpected)
+    monkeypatch.setattr(workspace_file, "_fingerprint", unexpected)
+
+
+@pytest.mark.parametrize("build, message", [
+    pytest.param(lambda source, database: {"database": database}, "Choose the source", id="omitted-source"),
+    pytest.param(lambda source, database: {"source": source}, "Choose the database", id="omitted-database"),
+    pytest.param(lambda source, database: {"source": None, "database": database},
+                 "Choose the source", id="none-source"),
+    pytest.param(lambda source, database: {"source": source, "database": None},
+                 "Choose the database", id="none-database"),
+    pytest.param(lambda source, database: {"source": source, "database": ""},
+                 "Choose the database", id="empty-database"),
+    pytest.param(lambda source, database: {"source": 1, "database": database},
+                 "source location must be a path", id="non-path-source"),
+    pytest.param(lambda source, database: {"source": source, "database": database, "page": source},
+                 "Unsupported relink field: 'page'", id="unsupported-key"),
+])
+def test_workspace_relink_rejects_an_invalid_selection_before_reading_files(
+    tmp_path, monkeypatch, build, message,
+):
+    workspace, source, database = _relink_workspace(tmp_path)
+    selection = build(source, database)
+    before = dict(selection)
+    _forbid_fingerprints(monkeypatch)
+
+    with pytest.raises(ValueError, match=message):
+        verify_workspace_relinks(workspace, selection)
+    assert selection == before
+
+
+@pytest.mark.parametrize("unsaved", ["source", "database"])
+def test_workspace_relink_rejects_a_path_for_a_location_that_was_not_saved(tmp_path, monkeypatch, unsaved):
+    workspace, source, database = _relink_workspace(
+        tmp_path, source=unsaved != "source", database=unsaved != "database",
+    )
+    assert getattr(workspace, unsaved) is None
+    _forbid_fingerprints(monkeypatch)
+
+    with pytest.raises(ValueError, match=f"no {unsaved} to relink"):
+        verify_workspace_relinks(workspace, {"source": source, "database": database})
+
+
+@pytest.mark.parametrize("unsaved", ["source", "database"])
+def test_workspace_relink_accepts_omitted_or_none_for_unsaved_location_and_returns_a_snapshot(
+    tmp_path, unsaved,
+):
+    workspace, source, database = _relink_workspace(
+        tmp_path, source=unsaved != "source", database=unsaved != "database",
+    )
+    saved = "database" if unsaved == "source" else "source"
+    path = {"source": source, "database": database}[saved]
+
+    for selection in ({saved: path}, {saved: path, unsaved: None}):
+        verified, state, binding = verify_workspace_relinks(workspace, selection)
+        assert verified == {saved: path, unsaved: None}
+        assert verified is not selection
+        assert state is workspace
+        assert binding is None
+
+    selection = {saved: path}
+    verified, _, _ = verify_workspace_relinks(workspace, selection)
+    selection[saved] = tmp_path / "other"
+    selection[unsaved] = tmp_path / "unexpected"
+    assert verified == {saved: path, unsaved: None}
+
+
+@pytest.mark.parametrize("relative", [Path("input"), Path(".")], ids=["relative-name", "cwd"])
+def test_workspace_relink_requires_absolute_choices_for_legacy_locations(tmp_path, monkeypatch, relative):
+    from metroliza.app.workspace_file import SavedWorkspace
+
+    source = tmp_path / "input"
+    source.mkdir()
+    (source / "sample.pdf").write_bytes(b"REPORT")
+    workspace = SavedWorkspace("reports", WorkspaceLocation.capture(source, portable=False), None)
+    monkeypatch.chdir(source if relative == Path(".") else tmp_path)
+    assert workspace.source.matches(relative)
+
+    with pytest.raises(ValueError, match="Choose an absolute source location"):
+        verify_workspace_relinks(workspace, {"source": relative})
+    verified, _state, _binding = verify_workspace_relinks(workspace, {"source": source})
+    assert verified == {"source": source, "database": None}
+
+
+def test_workspace_relink_still_reports_a_source_that_does_not_match(tmp_path):
+    workspace, source, database = _relink_workspace(tmp_path)
+    verified, _, binding = verify_workspace_relinks(workspace, {"source": source, "database": database})
+    assert verified == {"source": source, "database": database}
+    assert binding is None
+
+    (source / "sample.pdf").write_bytes(b"CHANGED REPORT")
+    with pytest.raises(ValueError, match="did not match the saved source"):
+        verify_workspace_relinks(workspace, {"source": source, "database": database})
 
 
 def test_portable_workspace_folder_digest_is_independent_of_native_path_order(tmp_path, monkeypatch):

@@ -94,6 +94,20 @@ Package-owned request contracts live with their workflows: parsing, exporting, i
 tabular. Shared compatibility facades may re-export contracts but must not become the canonical
 owner.
 
+`metroliza.app.workspace_file.prepare_workspace` reads a saved workspace and reports the
+references that need relinking. Call `verify_workspace_relinks` to validate replacement
+locations against the saved fingerprints. The selection uses the `source` and `database`
+keys. Every saved location needs an absolute local path. For an unsaved location, omit the
+key or use `None`. Invalid keys and paths raise `ValueError` before fingerprinting. The
+result is a new mapping with both keys, holding each verified path or `None`.
+
+Callers can read and fingerprint workspaces without Qt. The desktop uses its local-file
+worker and applies verified locations while its workspace context still matches. When
+preparation or relinking returns a database binding, call `binding.require(database_path)`
+immediately before use. Use the saved local database path after preparation or the
+verified database path after relinking. The source fingerprint describes the state
+at verification time.
+
 ## 4. Core runtime flows
 
 ### 4.1 Startup and window lifecycle

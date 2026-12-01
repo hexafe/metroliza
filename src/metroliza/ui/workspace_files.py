@@ -5,8 +5,13 @@ from pathlib import Path
 from PyQt6.QtCore import QObject
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
-from metroliza.app.workspace_file import WORKSPACE_FILTER, read_workspace, write_workspace
-from metroliza.reports.db import DatabaseSourceChanged, SQLiteFileBinding
+from metroliza.app.workspace_file import (
+    WORKSPACE_FILTER,
+    prepare_workspace as _prepare_workspace,
+    verify_workspace_relinks as _verify_relinks,
+    write_workspace,
+)
+from metroliza.reports.db import DatabaseSourceChanged
 from metroliza.shared.sqlite_paths import SQLITE_FILE_FILTER
 from metroliza.ui.analysis_history_dialog import collect_output_consent
 from metroliza.ui.local_file_task import LocalFileTask
@@ -129,47 +134,3 @@ class WorkspaceFiles(QObject):
             selected["database"], selected["source"], state.page, report_grouping_draft=state.report_grouping_draft,
         ):
             self.window.statusBar().showMessage("Workspace restored", 6000)
-
-
-def _match_location(state, field, path):
-    location = getattr(state, field)
-    if path is None or (location.portable and not Path(path).is_absolute()):
-        return False, None
-    if field != "database" or state.report_grouping_draft is None:
-        return location.matches(path), None
-    try:
-        binding = SQLiteFileBinding.capture(path)
-        if binding.identity is not None and location.matches(path):
-            binding.require(path)
-            return True, binding
-    except (DatabaseSourceChanged, OSError, ValueError):
-        pass
-    return False, None
-
-
-def _prepare_workspace(filename):
-    state = read_workspace(filename)
-    missing = []
-    database_binding = None
-    for field in ("source", "database"):
-        location = getattr(state, field)
-        if location:
-            matched, binding = _match_location(state, field, location.local_path)
-            if not matched:
-                missing.append(field)
-            if binding is not None:
-                database_binding = binding
-    return state, missing, database_binding
-
-
-def _verify_relinks(state, selected):
-    database_binding = None
-    for field, path in selected.items():
-        location = getattr(state, field)
-        if location is not None:
-            matched, binding = _match_location(state, field, path)
-            if not matched:
-                raise ValueError(f"The selected location did not match the saved {field}. Choose the original or an unchanged copy.")
-            if binding is not None:
-                database_binding = binding
-    return selected, state, database_binding
