@@ -88,16 +88,19 @@ you to locate each file.
 
 Sources or databases outside that folder and paths with names that cannot be
 used on both Windows and Linux are saved as machine-specific absolute locations.
-When a portable workspace opens, Metroliza asks you to locate any input whose
-path belongs to the other operating system, whose file is missing, or whose
-contents have changed since saving. Choose the original or an unchanged copy.
-Current versions also open older workspace files with absolute paths. A workspace
-that uses relative paths requires a version of Metroliza that supports them.
+All new workspaces use the version 3 content check for relative and absolute
+paths. When opening a workspace, Metroliza asks you to locate an input if its
+path belongs to the other operating system, if it is missing, or if its contents
+have changed since saving. Choose the original or an unchanged copy.
+Metroliza can still open older workspace files. Save a workspace again to use
+the current content check. Opening a newly saved workspace requires support
+for workspace version 3.
 
-The portability check reads the database file and any non-empty SQLite
-write-ahead log. A checkpoint can change those files even when the report rows
-stay the same. If that happens, select the verified original inputs in Reports
-and save a fresh workspace before copying again.
+Opening may take longer for a large report folder or database. The content check
+reads the database file and any non-empty SQLite write-ahead log. A checkpoint
+can change those files even when the report rows stay the same. If that affects
+reopening or copying, select the verified original inputs in Reports and save
+a fresh workspace once the inputs are idle.
 
 The workspace file holds references and configuration. Your reports and database
 stay in their own files, and credentials stay in their own settings. Share the

@@ -1277,6 +1277,36 @@ def test_workspace_menu_opens_copied_folder_without_relink(window, app, tmp_path
     assert first_open_bytes == copied_database_bytes == copied_database.read_bytes()
 
 
+def test_workspace_menu_rejects_an_edited_absolute_database(window, app, tmp_path, monkeypatch):
+    database = _create_workspace_reports(tmp_path, "original.sqlite", ("Original",))
+    other = _create_workspace_reports(tmp_path, "current.sqlite", ("Current",))
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    document = documents / "saved.metroliza-workspace"
+    assert window.set_db_file(str(database))
+    window._show_workspace_page("reports")
+    _save_workspace_menu(window, app, monkeypatch, document)
+    saved_location = json.loads(document.read_bytes())["state"]["database"]
+    assert saved_location["path"] == str(database.resolve())
+
+    assert window.set_db_file(str(other))
+    window._show_workspace_page("home")
+    current = window.workspace_context.snapshot
+    inode = database.stat().st_ino
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE report_metadata SET reference = ?", ("Edited",))
+    assert database.stat().st_ino == inode
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    _open_workspace_menu(window, app, monkeypatch, document, database)
+
+    assert warnings == [
+        "The selected location did not match the saved database. Choose the original or an unchanged copy."
+    ]
+    assert window.workspace_context.snapshot == current
+    assert window.navigation_combo.currentData() == "home"
+
+
 def test_workspace_menu_relinks_foreign_absolute_database_in_a_copied_folder(window, app, tmp_path, monkeypatch):
     from metroliza.reports.db import SQLiteFileBinding
     from metroliza.reports.report_grouping_rules import ReportGroupRule, ReportGroupingPreset
@@ -1412,7 +1442,9 @@ def test_workspace_menu_round_trips_rule_draft_without_reusing_applied_assignmen
     legacy = tmp_path / "documents" / "legacy.metroliza-workspace"
     legacy.parent.mkdir()
     _save_workspace_menu(window, app, monkeypatch, legacy)
-    assert json.loads(legacy.read_bytes())["version"] == 1
+    legacy_payload = json.loads(legacy.read_bytes())
+    legacy_payload["version"] = 1
+    legacy.write_text(json.dumps(legacy_payload), encoding="utf-8")
 
     window.launch_export_dialog(whole_database=True)
     export = window.export_dialog

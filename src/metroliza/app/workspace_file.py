@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 WORKSPACE_FILTER = "Metroliza workspace (*.metroliza-workspace)"
 _MAX_WORKSPACE_BYTES = 64 * 1024
-_PORTABLE_PATH_VERSION = 3
+_WORKSPACE_VERSION = 3
 _NON_PORTABLE_PATH_CHARACTERS = re.compile(r'[\x00-\x1f<>:"\\|?*]')
 
 
@@ -151,17 +151,13 @@ def _workspace_payload(state, report_grouping_draft, relative_source, relative_d
         "source": _serialize_location(state.source, relative_source),
         "database": _serialize_location(state.database, relative_database),
     }
-    version = 1
     if report_grouping_draft is not None:
         from metroliza.reports.report_grouping_rules import ReportGroupingPreset, dump_grouping_preset
 
         if type(report_grouping_draft) is not ReportGroupingPreset or state.database is None:
             raise ValueError("Select the Reports database before saving its grouping draft.")
         serialized["report_grouping_draft"] = json.loads(dump_grouping_preset(report_grouping_draft))
-        version = 2
-    if relative_source is not None or relative_database is not None:
-        version = _PORTABLE_PATH_VERSION
-    payload = json.dumps({"version": version, "state": serialized}, ensure_ascii=False).encode("utf-8")
+    payload = json.dumps({"version": _WORKSPACE_VERSION, "state": serialized}, ensure_ascii=False).encode("utf-8")
     if len(payload) > _MAX_WORKSPACE_BYTES:
         raise ValueError("The workspace exceeds the 64 KiB file limit. Simplify the grouping draft and try again.")
     return payload
@@ -188,10 +184,9 @@ def write_workspace(path, snapshot, page, consents=(), report_grouping_draft=Non
     resolved_database = Path(database_path).resolve(strict=True) if database_path else None
     relative_source = _relative_location_path(resolved_source, destination.parent)
     relative_database = _relative_location_path(resolved_database, destination.parent)
-    portable = relative_source is not None or relative_database is not None
-    source = WorkspaceLocation.capture(resolved_source, portable=portable)
+    source = WorkspaceLocation.capture(resolved_source, portable=True)
     check_database()
-    database = WorkspaceLocation.capture(resolved_database, portable=portable)
+    database = WorkspaceLocation.capture(resolved_database, portable=True)
     check_database()
     if database_binding is not None and database is not None and (
         Path(database.path) != database_binding.path
@@ -275,12 +270,12 @@ def read_workspace(filename):
             raise ValueError
         payload = json.loads(content, object_pairs_hook=_unique_members)
         version = payload["version"]
-        if type(version) is not int or version not in {1, 2, _PORTABLE_PATH_VERSION}:
+        if type(version) is not int or version not in {1, 2, _WORKSPACE_VERSION}:
             raise ValueError
         state = payload["state"]
         if not isinstance(state["page"], str):
             raise ValueError
-        root = filename.parent if version == _PORTABLE_PATH_VERSION else None
+        root = filename.parent if version == _WORKSPACE_VERSION else None
         source = _read_location(state["source"], root)
         database = _read_location(state["database"], root)
         if database is not None and database.directory:
@@ -288,7 +283,7 @@ def read_workspace(filename):
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise ValueError("This file is not a supported Metroliza workspace.") from exc
     draft = None
-    if version in {2, _PORTABLE_PATH_VERSION}:
+    if version in {2, _WORKSPACE_VERSION}:
         try:
             if set(payload) != {"version", "state"} or set(state) - {"page", "source", "database", "report_grouping_draft"}:
                 raise ValueError("Unsupported workspace fields.")

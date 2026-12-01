@@ -1,5 +1,6 @@
 """Saved workspace relinking and bundled outputs from private run history."""
 
+from dataclasses import asdict
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 import json
@@ -14,7 +15,7 @@ from metroliza.app.analysis_history import (
     load_recent_analyses, recent_analyses,
     record_analysis, result_still_matches,
 )
-from metroliza.app.workspace_file import read_workspace, write_workspace
+from metroliza.app.workspace_file import WorkspaceLocation, read_workspace, write_workspace
 from metroliza.reports.db import SQLiteFileBinding
 from metroliza.reports.report_grouping_rules import ReportGroupRule, ReportGroupingPreset
 from metroliza.ui.workspace_context import WorkspaceSnapshot
@@ -32,7 +33,7 @@ def test_saved_workspace_matches_unchanged_copy_and_refuses_same_name_replacemen
     write_workspace(location, WorkspaceSnapshot(1, str(source), str(database)), "reports")
     saved = read_workspace(location)
     wire = json.loads(location.read_bytes())
-    assert wire["version"] == 1
+    assert wire["version"] == 3
     assert wire["state"]["source"]["path"] == str(source.resolve())
     assert wire["state"]["database"]["path"] == str(database.resolve())
     assert saved.report_grouping_draft is None
@@ -50,6 +51,34 @@ def test_saved_workspace_matches_unchanged_copy_and_refuses_same_name_replacemen
     assert not saved.database.matches(moved_database)
 
 
+def test_new_workspace_checks_same_path_content_with_absolute_locations(tmp_path):
+    source = tmp_path / "input"
+    source.mkdir()
+    report = source / "sample.pdf"
+    report.write_bytes(b"REPORT ORIGINAL")
+    database = tmp_path / "reports.sqlite"
+    database.write_bytes(b"DATABASE ORIGINAL")
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    document = documents / "run.metroliza-workspace"
+    write_workspace(document, WorkspaceSnapshot(1, str(source), str(database)), "reports")
+
+    saved = read_workspace(document)
+    assert saved.source.local_path == str(source.resolve())
+    assert saved.database.local_path == str(database.resolve())
+    assert saved.source.matches(source)
+    assert saved.database.matches(database)
+    database_inode = database.stat().st_ino
+    source_inode = source.stat().st_ino
+
+    report.write_bytes(b"REPORT REPLACED")
+    database.write_bytes(b"DATABASE REPLACED")
+    assert database.stat().st_ino == database_inode
+    assert source.stat().st_ino == source_inode
+    assert not saved.source.matches(source)
+    assert not saved.database.matches(database)
+
+
 def _rule_draft():
     return ReportGroupingPreset("Sample groups", (
         ReportGroupRule("2" * 32, "First", "#aAbB99", 'Reference = "001"'),
@@ -57,7 +86,7 @@ def _rule_draft():
     ))
 
 
-def test_workspace_v2_embeds_only_the_versioned_ordered_rule_definition(tmp_path):
+def test_saved_workspace_embeds_only_the_versioned_ordered_rule_definition(tmp_path):
     database = tmp_path / "source.sqlite"
     database.write_bytes(b"SYNTHETIC DATABASE")
     snapshot = WorkspaceSnapshot(1, None, str(database))
@@ -74,7 +103,7 @@ def test_workspace_v2_embeds_only_the_versioned_ordered_rule_definition(tmp_path
     assert saved.report_grouping_draft == draft
     assert saved.database.matches(database)
     wire = json.loads(output.read_bytes())
-    assert wire["version"] == 2
+    assert wire["version"] == 3
     assert set(wire["state"]) == {"page", "source", "database", "report_grouping_draft"}
     embedded = wire["state"]["report_grouping_draft"]
     assert embedded["version"] == 1
@@ -84,8 +113,9 @@ def test_workspace_v2_embeds_only_the_versioned_ordered_rule_definition(tmp_path
     assert str(database) not in json.dumps(embedded)
 
 
+@pytest.mark.parametrize("version", [2, 3])
 @pytest.mark.parametrize("change", ["future", "nested_future", "tampered_rule", "duplicate", "missing_database"])
-def test_workspace_v2_rejects_incompatible_or_ambiguous_drafts(tmp_path, change):
+def test_workspace_rejects_incompatible_or_ambiguous_drafts(tmp_path, version, change):
     database = tmp_path / "source.sqlite"
     database.write_bytes(b"SYNTHETIC DATABASE")
     project = tmp_path / "project"
@@ -94,6 +124,7 @@ def test_workspace_v2_rejects_incompatible_or_ambiguous_drafts(tmp_path, change)
     write_workspace(output, WorkspaceSnapshot(1, None, str(database)), "reports", report_grouping_draft=_rule_draft(),
                     database_binding=SQLiteFileBinding.capture(database))
     payload = json.loads(output.read_bytes())
+    payload["version"] = version
     if change == "future":
         payload["version"] = 4
     elif change == "nested_future":
@@ -189,7 +220,14 @@ def test_workspace_identity_does_not_override_the_portable_fingerprint(tmp_path,
     write_workspace(document, WorkspaceSnapshot(1, str(source), str(database)), "reports",
                     report_grouping_draft=draft, database_binding=binding)
 
-    assert json.loads(document.read_bytes())["version"] == version
+    if version < 3:
+        payload = json.loads(document.read_bytes())
+        payload["version"] = version
+        for field, path in (("source", source), ("database", database)):
+            location = asdict(WorkspaceLocation.capture(path, portable=False))
+            del location["portable"]
+            payload["state"][field] = location
+        document.write_text(json.dumps(payload), encoding="utf-8")
     moved_source = source.rename(tmp_path / "moved-input")
     moved_database = database.rename(tmp_path / "moved.sqlite")
     saved = read_workspace(document)
@@ -231,7 +269,7 @@ def test_nonportable_native_filename_keeps_its_absolute_path(tmp_path):
     write_workspace(document, WorkspaceSnapshot(1, None, str(database)), "reports")
 
     wire = json.loads(document.read_bytes())
-    assert wire["version"] == 1
+    assert wire["version"] == 3
     assert wire["state"]["database"]["path"] == str(database.resolve())
     assert read_workspace(document).database.matches(database)
 
@@ -318,7 +356,7 @@ def test_workspace_rejects_relative_symlink_escape_but_keeps_missing_paths_for_r
     saved_external = project / "external.metroliza-workspace"
     write_workspace(saved_external, WorkspaceSnapshot(1, None, str(database)), "reports")
     wire = json.loads(saved_external.read_bytes())
-    assert wire["version"] == 1
+    assert wire["version"] == 3
     assert wire["state"]["database"]["path"] == str((outside / database.name).resolve())
 
 
