@@ -231,6 +231,7 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
     from metroliza.app.analysis_history import capture_source_stamp
     from metroliza.ui import export_dialog
     from metroliza.ui.parsing_dialog import ParsingDialog
+    from tests.qt_key_input import activate_for_key
     from tests.test_report_planner_integration import wait_until
 
     app = qapplication_session
@@ -310,7 +311,7 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         grouping.reference_list.setCurrentRow(known_reference_row)
         assert grouping.part_list.count() == 3
         assert grouping.part_list.accessibleName() == "Parts in selected reference"
-        grouping.part_search_input.setFocus()
+        activate_for_key(app, grouping.part_search_input)
         QTest.keyClick(grouping.part_search_input, Qt.Key.Key_Tab)
         assert grouping.part_list.hasFocus()
         group_keys = grouping.df.set_index("REPORT_ID")["GROUP_KEY"]
