@@ -22,18 +22,35 @@ The current RC source roles and qualification state are recorded in
 
 ## Setup
 
+Create the development environment with CPython 3.11, the line tracked in
+[`.python-version`](.python-version).
+
 ```bash
-python -m venv .venv
-source .venv/bin/activate  # Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install --upgrade pip
-pip install -r requirements-dev.txt
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements-dev.txt
 ```
+
+On Windows PowerShell, create the environment with `py -3.11 -m venv .venv` and
+activate it with `.\.venv\Scripts\Activate.ps1` before running the two pip commands.
+The [Windows runtime setup](README.md#windows-runtime-setup-and-ocr-diagnostics)
+also defaults to Python 3.11 for a new environment.
 
 Dependency files are split by purpose:
 
 - `requirements.txt` for runtime.
 - `requirements-dev.txt` for local development/tests.
 - `requirements-build.txt` for packaging executables.
+
+The exact pins cover direct requirements, including full revisions for VCS
+sources. The resolver selects transitive dependencies for the current platform,
+package index and build environment.
+
+The native CI jobs select Rust 1.95.0. Each Rust crate has its own `Cargo.lock`.
+Use `--locked` for Cargo tests and wheel builds with maturin. The
+[native build guide](docs/native_build_distribution.md#wheel-build-pipeline)
+describes the wheel build and runtime fallback checks.
 
 ## Pre-commit hooks
 

@@ -224,6 +224,7 @@ def test_windows_runtime_setup_and_diagnostic_scripts_cover_ocr_prerequisites():
     diagnose_text = Path("diagnose_windows_ocr.ps1").read_text(encoding="utf-8")
     runtime_diag_text = Path("scripts/windows_ocr_runtime_diagnostics.py").read_text(encoding="utf-8")
 
+    assert "[string]$PythonVersion = '3.11'" in setup_text
     assert "requirements.txt" in setup_text
     assert "requirements-ocr.txt" in setup_text
     assert "vc_redist.x64.exe" in setup_text
