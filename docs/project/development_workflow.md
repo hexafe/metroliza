@@ -356,20 +356,47 @@ QT_QPA_PLATFORM=offscreen PYTHONPATH=src:. python -m pytest -q \
   tests/test_1089_acceptance_analytics.py::test_reports_import_filter_grouping_and_published_output_scope
 ```
 
-The test authors three text CMM PDFs in a temporary directory, parses and persists
-them, then applies an axis filter and a grouping through the Reports UI. It checks
-that one stored Y-axis row is excluded and that the three selected X-axis values
-(10.01, 10.07, and 9.94) agree across the workbook chart ranges and offline
-dashboard. It also checks the missing-reference warning, report scope and provenance,
-and the published workbook, dashboard and assets. Pytest compares floating-point
-values using `pytest.approx` defaults and checks scope and labels exactly.
-The test reads the workbook and offline dashboard and checks that the PNG assets exist.
+The test generates three text CMM PDFs in a temporary directory. It imports them
+through the Reports UI, assigns references by source filename, and leaves
+`source-3.pdf` without a reference. Fixed report dates determine the readings'
+order within `REF-SHARED`. A stored Y-axis row exercises exclusion by the X-axis filter.
+Two additional X-axis rows in `REF-SHARED` exercise `missing` and `invalid` through
+the typed `ParseResultV2` import boundary. SQLite preserves both states in source
+provenance and stores `NULL` as the measurement value for each. The fixture supplies
+these states directly through the typed import. The three PDFs supply the readings
+for the native-text parsing control.
+
+| Chart section | Finite readings | Mean | Sample size |
+| --- | --- | --- | --- |
+| `REF-SHARED` | 10.01, 10.07 | 10.04 | 2 |
+| Report without a reference | 9.94 | 9.94 | 1 |
+
+The test checks the workbook chart ranges and offline dashboard, with specification
+limits 9.9 and 10.1. Floating-point comparisons use a relative tolerance of `1e-6`
+and an absolute tolerance of `1e-12`. The workbook keeps two blank measurement
+cells in the raw sheet and chart series range. The dashboard plots only finite
+points. The two state labels appear only in SQLite source provenance.
+The published scope field `Analysed measurement rows` counts the five selected
+X-axis rows, including the two blanks. The per-chart sample sizes count the three
+finite readings. Both formats show the missing-reference warning for Group
+Analysis. In the dashboard's pairwise table, the two one-reading groups produce
+`insufficient_n` with no p-value. The companion grouping test
+`test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_and_html`
+checks pairwise results across both formats. The reference test checks scope and
+labels exactly, compares the repeated export, and checks the published PNG assets.
+
+On 2026-12-01, a single local run of test blob `f5a9a0b2882b` took 22.02 seconds
+and reached 352,784 KiB peak RSS, as measured by GNU `time -v` for the pytest
+process. The host used an Intel Xeon W-10855M, Linux x86_64 `7.2.15-1-omarchy`,
+CPython 3.11.16 and PyQt/Qt 6.6.1 with the offscreen platform. This is a baseline
+observation for the synthetic test, with no timing assertion.
 
 This journey runs in Linux Unit tests and Windows core smoke. The Windows run
-asserts that Qt loaded the Windows platform plugin. The journey covers native-text
-parsing and missing reference metadata. The remaining reference cases for invalid
-measurement values, OCR, and the statistical interpretation profile are tracked in
-[#912](https://github.com/hexafe/metroliza/issues/912).
+asserts that Qt loaded the Windows platform plugin. The exporter omitted the
+summary histogram and trend in the separate synthetic control with an all-null
+reference. That observation, an authoritative CMM column layout for missing and
+invalid raw PDF values, OCR, and the statistical interpretation profile are tracked
+in [#912](https://github.com/hexafe/metroliza/issues/912).
 
 ### Tier 3 — Full repository CI
 
