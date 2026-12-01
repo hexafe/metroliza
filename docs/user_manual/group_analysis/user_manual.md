@@ -366,6 +366,9 @@ Helpful reminders:
   permitted pairwise comparisons are still shown.
 - Plots comparing groups show specification reference lines only when all displayed groups share
   the same valid specification. The measured values remain visible when these lines are omitted.
+- A metric plot names the group with the lowest capability value. It uses Cpk for a two-sided
+  specification and the corresponding one-sided capability for a one-sided specification. Any Cp
+  in the same summary comes from the named group. The descriptive table lists the group results.
 - A `Cpk (ref)` label flags a reference estimate. Check the fitted model, the number of usable
   observations and the quality warning before using it to make a process decision.
 - Read observed NOK separately from estimated NOK. The first counts measured failures in the
