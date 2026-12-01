@@ -524,22 +524,114 @@ def test_installed_bridge_package_is_identified_without_execution(tmp_path):
 
 def test_installed_metroliza_native_execution(tmp_path):
     output = _guard_child(tmp_path, """\
+        from base64 import urlsafe_b64encode
+        from importlib.metadata import distribution
+
+        source_root = Path(sys.argv[1])
+        sys.path.insert(0, str(source_root / 'src'))
         name = '_metroliza_group_stats_native'
-        if machinery.PathFinder.find_spec(name, sys.path) is None:
+        spec = machinery.PathFinder.find_spec(name, sys.path)
+        if spec is None:
             print('NATIVE_WHEEL_UNAVAILABLE')
             raise SystemExit(0)
+        dist = distribution('metroliza-group-stats-native')
+        wheel_files = {file.locate().resolve(): file.hash for file in dist.files}
+
+        def verify_wheel_file(origin):
+            path = Path(origin).resolve()
+            wheel_hash = wheel_files.get(path)
+            assert wheel_hash is not None, f'Native input absent from installed wheel RECORD: {path.name}'
+            digest = hashlib.sha256(path.read_bytes())
+            assert wheel_hash.mode == 'sha256'
+            assert wheel_hash.value == urlsafe_b64encode(digest.digest()).decode().rstrip('=')
+            return digest.hexdigest()
+
+        verify_wheel_file(spec.origin)
+        if spec.submodule_search_locations is not None:
+            extension = machinery.PathFinder.find_spec(f'{name}.{name}', spec.submodule_search_locations)
+            assert extension is not None
+            verify_wheel_file(extension.origin)
+
+        # The wheel job leaves Cargo targets under the checkout. The smoke checks
+        # the import candidates against the installed RECORD before loading them.
         guard = NativeProvenance(repo)
         guard.install()
         native = importlib.import_module(name)
-        values = native.coerce_sequence_to_float64([1, '2.5', 'bad'])
-        assert values.shape == (3,) and values[0] == 1 and values[1] == 2.5
-        assert str(values[2]) == 'nan'
+        import numpy as np
+
+        text_values = [1, '2.5', ' 2.5 ', '1_000.25', '١٢.٥', '\u00a0-0.0\u00a0',
+                       '+Infinity', '-Infinity ', 'nan', 'bad', None]
+        expected = np.array([1.0, 2.5, 2.5, 1000.25, 12.5, -0.0, np.inf, -np.inf,
+                             np.nan, np.nan, np.nan], dtype=np.float64)
+        values = native.coerce_sequence_to_float64(text_values)
+        assert values.shape == expected.shape
+        assert values.dtype == np.float64 and values.flags.c_contiguous
+        np.testing.assert_equal(values, expected)
+        assert np.signbit(values[5])
+
+        class InterruptedText(str):
+            def __float__(self):
+                raise RuntimeError('text conversion interrupted')
+
+        try:
+            native.coerce_sequence_to_float64([InterruptedText('1.0')])
+        except RuntimeError as error:
+            assert str(error) == 'text conversion interrupted'
+        else:
+            raise AssertionError('Unexpected text conversion error was suppressed')
+        from metroliza.native_bridges import group_stats_native as bridge
+
+        assert bridge.native_backend_available()
+        numeric = np.arange(12.0).reshape(3, 4)
+        inputs = [
+            (numeric, numeric.reshape(-1)),
+            (numeric.T, numeric.T.reshape(-1)),
+            (numeric[:, ::2], numeric[:, ::2].reshape(-1)),
+            (np.arange(6, dtype=np.int16).reshape(2, 3), np.arange(6.0)),
+            (np.array(2.5), np.array([2.5])),
+            (np.empty((0, 3)), np.empty(0)),
+            (np.array([[b'2.5', '١٢.٥'], [None, 'bad']], dtype=object).T,
+             np.array([2.5, np.nan, 12.5, np.nan])),
+            ([True, b'2.5', b'invalid', 4], np.array([1.0, 2.5, np.nan, 4.0])),
+        ]
+
+        class FloatValue:
+            calls = 0
+
+            def __float__(self):
+                self.calls += 1
+                return 3.5
+
+        for backend in ('native', 'python'):
+            os.environ['METROLIZA_GROUP_STATS_BACKEND'] = backend
+            for source, expected in inputs:
+                actual = bridge.coerce_sequence_to_float64(source)
+                assert actual.shape == expected.shape
+                assert actual.dtype == np.float64 and actual.flags.c_contiguous
+                np.testing.assert_equal(actual, expected)
+            np.testing.assert_equal(bridge.coerce_sequence_to_float64(iter([2, '3'])), [2.0, 3.0])
+            try:
+                bridge.coerce_sequence_to_float64(np.array(['2.5', 'bad']))
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f'{backend} silently accepted a failed NumPy cast')
+            scalar = FloatValue()
+            np.testing.assert_equal(bridge.coerce_sequence_to_float64([scalar]), [3.5])
+            assert scalar.calls == 1
+            try:
+                bridge.coerce_sequence_to_float64([10**400])
+            except OverflowError:
+                pass
+            else:
+                raise AssertionError(f'{backend} silently accepted integer overflow')
+
         receipt = guard.verify()
         extensions = {k: v for k, v in receipt['loaded_extensions'].items() if name in k}
         assert extensions, 'Kernel executed without an identified native extension'
         for extension, record in extensions.items():
             artifact = receipt['artifacts'][record['artifact']]
-            assert artifact['sha256'] == hashlib.sha256(Path(record['origin']).read_bytes()).hexdigest()
+            assert artifact['sha256'] == verify_wheel_file(record['origin'])
             print('TRUSTED_METROLIZA_NATIVE_EXECUTION', extension, artifact['sha256'])
         """, tmp_path / "repo", tmp_path / "installed")
     if "NATIVE_WHEEL_UNAVAILABLE" in output:
