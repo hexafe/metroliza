@@ -79,6 +79,7 @@ from metroliza.reports.db import (
     sqlite_selected_reports_connection_scope,
 )
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
+from metroliza.ui.help_menu import attach_help_menu_to_layout
 from metroliza.ui.industrial_source_profiles_dialog import IndustrialSourceProfilesDialog
 from metroliza.ui.shortcuts import bind_shortcut, visible_shortcut
 from metroliza.ui.realtime_monitor_presentation import event_review_details, observed_freshness
@@ -198,6 +199,10 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(8)
+        attach_help_menu_to_layout(layout, self, [
+            ("Realtime monitoring manual", "realtime_industrial_monitoring"),
+            ("Diagnostic incidents and safe reporting", "diagnostic_incidents"),
+        ])
 
         header_row = QHBoxLayout()
         header_row.addWidget(section_label("Real-time industrial monitoring"), 1)

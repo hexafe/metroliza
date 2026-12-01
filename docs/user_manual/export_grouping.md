@@ -27,7 +27,8 @@ so `"001"` and `"1"` select different values.
 The **Filter rows** search in the manual grouping dialog only narrows that dialog's lists.
 The rule preview shows the count for each group, overlaps and unassigned reports.
 Edit overlapping rules before using the grouping. To keep previewed reports with no
-matching rule, explicitly select **Assign remaining reports to POPULATION**.
+matching rule, explicitly select **Assign remaining reports to POPULATION**. The status
+confirms how the unassigned reports will be included before you apply the preview.
 **Use rule grouping** replaces the current grouping for local XLSX and HTML exports.
 Preview again if you change the database or Export filter. If the selected reports
 or their grouping fields change before export, the export asks for a fresh preview.

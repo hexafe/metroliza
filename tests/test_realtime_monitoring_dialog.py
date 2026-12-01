@@ -13,9 +13,11 @@ import pytest
 
 from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject, QThread, QTimer, Qt
+from PyQt6.QtGui import QKeySequence
 from PyQt6.QtTest import QSignalSpy, QTest
 from PyQt6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QMessageBox, QPlainTextEdit
 
+from metroliza.ui import help_menu
 from metroliza.ui.realtime_industrial_monitoring_dialog import (
     RealtimeIndustrialMonitoringDialog,
 )
@@ -180,6 +182,34 @@ def _profile(repository, key: str, name: str, *, is_enabled: bool = True):
         default_pagination_column="event_id",
         is_enabled=is_enabled,
     )
+
+
+def test_realtime_help_opens_the_pinned_monitor_and_diagnostics_manuals(qapp, tmp_path, monkeypatch):
+    opened = []
+
+    def open_url(url):
+        opened.append(url.toString())
+        return True
+
+    monkeypatch.setattr(help_menu.QDesktopServices, "openUrl", open_url)
+    dialog = RealtimeIndustrialMonitoringDialog(None, str(tmp_path / "dialog.db"))
+    try:
+        help_action, = dialog.layout().menuBar().actions()
+        assert help_action.text() == "Help"
+        monitor_manual, diagnostic_manual = help_action.menu().actions()
+        assert monitor_manual.shortcut() == QKeySequence(Qt.Key.Key_F1)
+        assert monitor_manual in dialog.actions()
+        assert diagnostic_manual.shortcut().isEmpty()
+
+        monitor_manual.trigger()
+        diagnostic_manual.trigger()
+        pin = help_menu.GITHUB_RENDERED_DOCS_REF
+        assert opened == [
+            f"https://github.com/hexafe/metroliza/blob/{pin}/docs/user_manual/realtime_industrial_monitoring.md",
+            f"https://github.com/hexafe/metroliza/blob/{pin}/docs/user_manual/diagnostic_incidents.md",
+        ]
+    finally:
+        dialog.close()
 
 
 def test_realtime_monitoring_dialog_saves_checked_source_configs(qapp, tmp_path):

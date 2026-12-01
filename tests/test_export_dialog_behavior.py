@@ -1241,6 +1241,46 @@ def test_w1_completion_actions_only_for_produced_files(monkeypatch, tmp_path, pr
     assert revealed == list(paths[:1])
 
 
+@pytest.mark.parametrize("modeless", [False, True])
+@pytest.mark.parametrize(("level", "details", "offers_guide"), [
+    ("warning", "terminal_failure=ExportError", True),
+    ("error", "terminal_failure=ExportError", True),
+    ("error", "", False),
+    ("info", "terminal_failure=ExportError", False),
+])
+def test_export_result_offers_diagnostic_guide_for_actionable_outcomes(
+    monkeypatch, modeless, level, details, offers_guide,
+):
+    from PyQt6.QtWidgets import QWidget
+
+    app = _app()
+    parent = QWidget()
+    opened = []
+    monkeypatch.setattr(export_dialog, "open_manual", lambda *args: opened.append(args))
+
+    def exercise(box):
+        buttons = {button.text(): button for button in box.buttons()}
+        assert ("Diagnostic incidents guide" in buttons) is offers_guide
+        assert ("Copy diagnostics" in buttons) == bool(details)
+        assert ("Report a problem…" in box.text()) is offers_guide
+        if offers_guide:
+            buttons["Diagnostic incidents guide"].click()
+        else:
+            buttons["OK"].click()
+        return 0
+
+    if not modeless:
+        monkeypatch.setattr(export_dialog.QMessageBox, "exec", exercise)
+    export_dialog.show_export_result_message(parent, level, "Export result", "Done", diagnostics=details, modeless=modeless)
+    if modeless:
+        box = parent.findChild(export_dialog.QMessageBox)
+        assert box.isVisible()
+        exercise(box)
+    assert opened == ([(parent, "diagnostic_incidents")] if offers_guide else [])
+    parent.close()
+    app.processEvents()
+
+
 @pytest.mark.parametrize("dismissal", ["close", "escape"])
 def test_modeless_export_result_with_file_actions_can_be_dismissed(tmp_path, dismissal):
     from PyQt6.QtCore import Qt

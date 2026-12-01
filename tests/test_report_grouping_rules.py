@@ -167,6 +167,38 @@ def _click(editor, label):
     next(button for button in editor.findChildren(QPushButton) if button.text() == label).click()
 
 
+
+def test_rule_grouping_feedback_explains_the_current_population_choice(qapplication_session, database, selection):
+    editor = ReportGroupingRulesDialog(None, str(database), selection, ())
+    try:
+        assert not editor.apply_button.isEnabled()
+        assert "Preview before using" in editor.feedback.text()
+        editor.name_input.setText("Suppliers")
+        editor.rules_table.item(0, 0).setText("Reference 001")
+        editor.rules_table.item(0, 2).setText('Reference = "001"')
+
+        _click(editor, "Preview")
+        assert not editor.apply_button.isEnabled()
+        assert "Choose POPULATION" in editor.feedback.text()
+        editor.default_checkbox.setChecked(True)
+        assert editor.apply_button.isEnabled()
+        assert "will be included in POPULATION" in editor.feedback.text()
+        assert "replaces the current grouping" in editor.feedback.text()
+        editor.default_checkbox.setChecked(False)
+        assert not editor.apply_button.isEnabled()
+        assert "Choose POPULATION" in editor.feedback.text()
+
+        _click(editor, "Add group")
+        editor.rules_table.item(1, 0).setText("Same reference")
+        editor.rules_table.item(1, 2).setText('Reference = "001"')
+        _click(editor, "Preview")
+        editor.default_checkbox.setChecked(True)
+        assert not editor.apply_button.isEnabled()
+        assert "resolve overlaps" in editor.feedback.text()
+    finally:
+        editor.close()
+
+
 def test_report_grouping_rules_save_reopen_and_export_real_outputs(database, selection, tmp_path, monkeypatch):
     # Use the normal Grouping button and opened rule editor with offscreen file choosers.
     export = _build_dialog(monkeypatch, tmp_path, db_file=str(database))

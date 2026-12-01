@@ -59,6 +59,25 @@ It shows short, non-technical release notes inside the app, plus a brief archive
 
 Use it when you want to review what changed in the current version without leaving the application.
 
+## Report a problem
+
+Search for an existing report, then choose **New issue** to submit a public bug
+report. Include steps to reproduce the problem with synthetic data, the expected
+and actual behavior, your operating system, and the Metroliza version shown under
+**Help > About**. [Metroliza Issues](https://github.com/hexafe/metroliza/issues) · [Bug report outline](https://github.com/hexafe/metroliza/blob/dev/.github/ISSUE_TEMPLATE/bug_report.yml)
+
+GitHub offers the structured form once it is on the default branch. Use the
+outline as a guide if GitHub opens a blank issue.
+
+For optional diagnostic context, open **Help > Report a problem…** and select
+**Affected module** and **Symptom**. Read **Report preview** before you choose
+**Copy report**. Copying puts the preview on your clipboard for you to share manually.
+
+Anyone can read public issues and their attachments. Keep confidential reports,
+measurement data, credentials, private paths, diagnostic ZIPs, and raw logs
+out of the issue. Keep diagnostic ZIPs local unless an authorized contact requests
+one. Review its contents before sharing. [Diagnostic ZIP guidance](diagnostic_incidents.md#save-the-current-preview)
+
 ## Opening manuals
 
 Manual entries are available from **Help** menus in the main window and in several tool dialogs.

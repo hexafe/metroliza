@@ -161,10 +161,23 @@ class ReportGroupingRulesDialog(QDialog):
 
     def _update_apply_button(self):
         preview = self._preview
+        include_population = self.default_checkbox.isChecked()
         self.apply_button.setEnabled(bool(
             preview and not preview.overlap_count
-            and (not preview.unassigned_count or self.default_checkbox.isChecked())
+            and (not preview.unassigned_count or include_population)
         ))
+        if preview is None:
+            return
+        if preview.overlap_count:
+            self.feedback.setText("Edit the rules to resolve overlaps before using this grouping.")
+        elif preview.unassigned_count and not include_population:
+            self.feedback.setText("Choose POPULATION if you want to keep unassigned reports.")
+        elif preview.unassigned_count:
+            self.feedback.setText(
+                "Unassigned reports will be included in POPULATION. Applying rules replaces the current grouping."
+            )
+        else:
+            self.feedback.setText("Review the preview. Applying rules replaces the current grouping.")
 
     def _preview_rules(self):
         self._invalidate_preview()
@@ -186,12 +199,6 @@ class ReportGroupingRulesDialog(QDialog):
         self.preview_output.setPlainText("\n".join(lines))
         self._preview = preview
         self._preview_preset = preset
-        if preview.overlap_count:
-            self.feedback.setText("Edit the rules to resolve overlaps before using this grouping.")
-        elif preview.unassigned_count:
-            self.feedback.setText("Choose POPULATION if you want to keep unassigned reports.")
-        else:
-            self.feedback.setText("Review the preview before using this grouping.")
         self._update_apply_button()
 
     def _apply(self):

@@ -24,6 +24,9 @@ record their distinct immutable source, tag and artifact evidence.
 - [ ] Every open defect is classified as release-blocking or explicitly deferred with owner approval.
 - [ ] The dated evidence file records branch, exact commit SHA, public version label, build ID, and artifact IDs.
 - [ ] `README.md`, `CHANGELOG.md`, `docs/README.md`, and relevant runbooks describe the current behavior.
+- [ ] In-app release notes distinguish new features, behavior changes, migrations, known limitations,
+  and manual gates. Separate the current version from earlier highlights. Use the exact candidate's
+  evidence for build-specific instructions and gate status.
 - [ ] Dependency pins and sibling checkout SHAs agree across requirements, CI, and hygiene tests.
 
 ## 2. Clean Python 3.11 local gate
