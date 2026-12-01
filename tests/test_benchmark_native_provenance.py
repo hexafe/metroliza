@@ -530,10 +530,31 @@ def test_installed_metroliza_native_execution(tmp_path):
         source_root = Path(sys.argv[1])
         sys.path.insert(0, str(source_root / 'src'))
         name = '_metroliza_group_stats_native'
-        if machinery.PathFinder.find_spec(name, sys.path) is None:
+        spec = machinery.PathFinder.find_spec(name, sys.path)
+        if spec is None:
             print('NATIVE_WHEEL_UNAVAILABLE')
             raise SystemExit(0)
-        guard = NativeProvenance(source_root)
+        dist = distribution('metroliza-group-stats-native')
+        wheel_files = {file.locate().resolve(): file.hash for file in dist.files}
+
+        def verify_wheel_file(origin):
+            path = Path(origin).resolve()
+            wheel_hash = wheel_files.get(path)
+            assert wheel_hash is not None, f'Native input absent from installed wheel RECORD: {path.name}'
+            digest = hashlib.sha256(path.read_bytes())
+            assert wheel_hash.mode == 'sha256'
+            assert wheel_hash.value == urlsafe_b64encode(digest.digest()).decode().rstrip('=')
+            return digest.hexdigest()
+
+        verify_wheel_file(spec.origin)
+        if spec.submodule_search_locations is not None:
+            extension = machinery.PathFinder.find_spec(f'{name}.{name}', spec.submodule_search_locations)
+            assert extension is not None
+            verify_wheel_file(extension.origin)
+
+        # The wheel job leaves Cargo targets under the checkout. The smoke checks
+        # the import candidates against the installed RECORD before loading them.
+        guard = NativeProvenance(repo)
         guard.install()
         native = importlib.import_module(name)
         import numpy as np
@@ -608,16 +629,9 @@ def test_installed_metroliza_native_execution(tmp_path):
         receipt = guard.verify()
         extensions = {k: v for k, v in receipt['loaded_extensions'].items() if name in k}
         assert extensions, 'Kernel executed without an identified native extension'
-        dist = distribution('metroliza-group-stats-native')
-        wheel_files = {file.locate().resolve(): file.hash for file in dist.files}
         for extension, record in extensions.items():
             artifact = receipt['artifacts'][record['artifact']]
-            origin = Path(record['origin']).resolve()
-            digest = hashlib.sha256(origin.read_bytes())
-            assert artifact['sha256'] == digest.hexdigest()
-            wheel_hash = wheel_files[origin]
-            assert wheel_hash.mode == 'sha256'
-            assert wheel_hash.value == urlsafe_b64encode(digest.digest()).decode().rstrip('=')
+            assert artifact['sha256'] == verify_wheel_file(record['origin'])
             print('TRUSTED_METROLIZA_NATIVE_EXECUTION', extension, artifact['sha256'])
         """, tmp_path / "repo", tmp_path / "installed")
     if "NATIVE_WHEEL_UNAVAILABLE" in output:
