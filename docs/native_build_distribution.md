@@ -444,7 +444,11 @@ your installer/bootstrapper handles it.
 
 ## Required CI checks for native artifacts
 
-The native-artifacts CI job must validate all of the following:
+The native-artifacts CI job runs [the pinned Rust checks](ci-policy.md#run-the-native-rust-checks-locally)
+for tracked Cargo manifests, including the launcher, before it builds wheels.
+The job checks formatting, runs Clippy and runs locked Rust tests.
+
+The job then validates all of the following:
 
 1. wheel build succeeds for all native crate manifests,
 2. wheel install succeeds for all built wheel artifacts,

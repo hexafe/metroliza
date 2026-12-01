@@ -511,7 +511,13 @@ fn in_order(items: &[String], wanted: &[&str]) -> bool {
 fn exit_75_repair_shows_the_splash_or_progress_window_again_before_the_restart() {
     let (_tmp, exe, root, log, record) = repair_fixture("repair-feedback");
     let record_arg = record.to_str().unwrap();
-    let args = ["--record", record_arg, "--request-repair", "--exit-code", "0"];
+    let args = [
+        "--record",
+        record_arg,
+        "--request-repair",
+        "--exit-code",
+        "0",
+    ];
 
     // Cold, then warm: in both, the feedback hooks run again after the entry asked for the
     // repair, around the re-extraction and before the restarted entry starts.
@@ -565,7 +571,14 @@ fn a_second_instance_shows_no_splash_and_touches_no_cache() {
     let mut first = {
         let _fork = test_fork_guard();
         Command::new(&exe)
-            .args(["--record", record_arg, "--stop-file", stop_arg, "--sleep-ms", "60000"])
+            .args([
+                "--record",
+                record_arg,
+                "--stop-file",
+                stop_arg,
+                "--sleep-ms",
+                "60000",
+            ])
             .current_dir(exe.parent().unwrap())
             .env("METROLIZA_RUNTIME_ROOT", &root)
             .env("METROLIZA_LAUNCHER_LOG", &first_log)
@@ -575,16 +588,29 @@ fn a_second_instance_shows_no_splash_and_touches_no_cache() {
     };
     let _stop = StopOrphan(stop.clone());
     wait_for_record(&record, "started");
-    let second = run_launcher(&exe, &root, &log, &["--record", record_arg, "--sleep-ms", "0"]);
+    let second = run_launcher(
+        &exe,
+        &root,
+        &log,
+        &["--record", record_arg, "--sleep-ms", "0"],
+    );
     fs::write(&stop, b"stop").unwrap();
     let first_status = first.wait().unwrap();
 
     assert_eq!(second.code, Some(0), "{}", second.log);
     assert!(second.log.contains("instance=second"), "{}", second.log);
     for forbidden in ["splash_", "runtime_work_", "progress_window_", "cache="] {
-        assert!(!second.log.contains(forbidden), "{forbidden}: {}", second.log);
+        assert!(
+            !second.log.contains(forbidden),
+            "{forbidden}: {}",
+            second.log
+        );
     }
-    assert_eq!(starts(&record).len(), 1, "the second instance started no entry");
+    assert_eq!(
+        starts(&record).len(),
+        1,
+        "the second instance started no entry"
+    );
     let first_text = fs::read_to_string(&first_log).unwrap_or_default();
     assert!(first_text.contains("splash_show"), "{first_text}");
     assert_eq!(first_status.code(), Some(0), "{first_text}");
@@ -611,7 +637,10 @@ fn assert_runtime_work_had_a_window(log: &str) {
                 covered = splash_open;
             }
             "progress_window_shown" => {
-                assert!(in_work && !covered, "progress window beside the splash: {log}");
+                assert!(
+                    in_work && !covered,
+                    "progress window beside the splash: {log}"
+                );
                 covered = true;
             }
             "runtime_work_done" => {
@@ -653,13 +682,24 @@ fn a_disabled_splash_falls_back_to_the_progress_window() {
         assert!(!run.log.contains("splash_shown"), "{}", run.log);
         assert_runtime_work_had_a_window(&run.log);
     }
-    let args = ["--record", record.to_str().unwrap(), "--request-repair", "--exit-code", "0"];
+    let args = [
+        "--record",
+        record.to_str().unwrap(),
+        "--request-repair",
+        "--exit-code",
+        "0",
+    ];
     let run = run_launcher_with(&exe, &root, &log, &args, &disabled);
     assert_eq!(run.code, Some(0), "{}", run.log);
     assert!(
         in_order(
             &log_after(&run.log, "repair=requested"),
-            &["splash_reopen", "progress_window_shown", "progress_window_closed", "cache=repair"],
+            &[
+                "splash_reopen",
+                "progress_window_shown",
+                "progress_window_closed",
+                "cache=repair"
+            ],
         ),
         "{}",
         run.log
@@ -716,7 +756,10 @@ fn every_splash_failure_falls_back_to_the_progress_window() {
         assert_runtime_work_had_a_window(&run.log);
         if fault == "late" {
             assert!(
-                in_order(&events, &["splash_late_abandoned", "splash_abandoned_window_destroyed"]),
+                in_order(
+                    &events,
+                    &["splash_late_abandoned", "splash_abandoned_window_destroyed"]
+                ),
                 "the late thread's window is destroyed without being shown: {}",
                 run.log
             );
@@ -736,7 +779,13 @@ fn runtime_work_always_has_a_window_with_the_splash_enabled() {
         assert!(run.log.contains(expected), "{}", run.log);
         assert_runtime_work_had_a_window(&run.log);
     }
-    let args = ["--record", record.to_str().unwrap(), "--request-repair", "--exit-code", "0"];
+    let args = [
+        "--record",
+        record.to_str().unwrap(),
+        "--request-repair",
+        "--exit-code",
+        "0",
+    ];
     let run = run_launcher(&exe, &root, &log, &args);
     assert_eq!(run.code, Some(0), "{}", run.log);
     assert!(run.log.contains("cache=repair"), "{}", run.log);
@@ -835,7 +884,12 @@ fn persistent_spawn_failure_after_repair_returns_error_without_another_repair() 
     assert!(
         in_order(
             &after_failure,
-            &["splash_repairing", "runtime_work_begin", "runtime_work_done", "cache=repair"],
+            &[
+                "splash_repairing",
+                "runtime_work_begin",
+                "runtime_work_done",
+                "cache=repair"
+            ],
         ),
         "{}",
         run.log

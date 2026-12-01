@@ -35,13 +35,13 @@ use windows_sys::Win32::Foundation::{
     WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
-    CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, FrameRect,
-    GetDC, GetDeviceCaps, InvalidateRect, ReleaseDC, SelectObject, SetBkMode, SetBrushOrgEx,
-    SetStretchBltMode, SetTextColor, StretchDIBits, UpdateWindow, BITMAPINFO, BITMAPINFOHEADER,
-    BI_RGB, CLEARTYPE_QUALITY, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT,
-    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_BOLD, FW_NORMAL, HALFTONE, HDC,
-    HGDIOBJ, LOGPIXELSX, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
+    BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush,
+    DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, FrameRect, GetDC, GetDeviceCaps,
+    InvalidateRect, ReleaseDC, SelectObject, SetBkMode, SetBrushOrgEx, SetStretchBltMode,
+    SetTextColor, StretchDIBits, UpdateWindow, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    CLEARTYPE_QUALITY, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX,
+    DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_BOLD, FW_NORMAL, HALFTONE, HDC, HGDIOBJ,
+    LOGPIXELSX, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
@@ -50,9 +50,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, IsWindow, KillTimer, LoadCursorW, PeekMessageW, PostMessageW,
     PostQuitMessage, RegisterClassW, SendMessageTimeoutW, SetForegroundWindow, SetTimer,
     ShowWindow, TranslateMessage, HTCAPTION, IDC_APPSTARTING, MSG, PM_REMOVE, SMTO_ABORTIFHUNG,
-    SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNORMAL, WM_APP,
-    WM_CLOSE, WM_COPYDATA, WM_CREATE, WM_DESTROY, WM_ERASEBKGND, WM_NCHITTEST, WM_PAINT,
-    WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNORMAL, WM_APP, WM_CLOSE, WM_COPYDATA, WM_CREATE, WM_DESTROY,
+    WM_ERASEBKGND, WM_NCHITTEST, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use super::windows::ProgressWindow;
@@ -383,7 +382,12 @@ unsafe fn paint(hwnd: HWND) {
     text(
         dc,
         "Metroliza",
-        RECT { left, top: title_top, right, bottom: title_top + scaled(34, scale) },
+        RECT {
+            left,
+            top: title_top,
+            right,
+            bottom: title_top + scaled(34, scale),
+        },
         fonts[0],
         TITLE_REF,
         DT_LEFT | DT_SINGLELINE | DT_VCENTER,
@@ -392,7 +396,12 @@ unsafe fn paint(hwnd: HWND) {
     text(
         dc,
         if main.is_empty() { STARTING } else { &main },
-        RECT { left, top: status_top, right, bottom: status_top + scaled(36, scale) },
+        RECT {
+            left,
+            top: status_top,
+            right,
+            bottom: status_top + scaled(36, scale),
+        },
         fonts[1],
         STATUS_REF,
         DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS,
@@ -402,7 +411,12 @@ unsafe fn paint(hwnd: HWND) {
         text(
             dc,
             &note,
-            RECT { left, top: note_top, right, bottom: note_top + scaled(18, scale) },
+            RECT {
+                left,
+                top: note_top,
+                right,
+                bottom: note_top + scaled(18, scale),
+            },
             fonts[2],
             STATUS_REF,
             DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
@@ -411,13 +425,23 @@ unsafe fn paint(hwnd: HWND) {
 
     // Progress bar: determinate while bytes are counted, otherwise a moving block.
     let bar_top = height - scaled(MARGIN + BAR_HEIGHT + 8, scale);
-    let track = RECT { left, top: bar_top, right, bottom: bar_top + scaled(BAR_HEIGHT, scale) };
+    let track = RECT {
+        left,
+        top: bar_top,
+        right,
+        bottom: bar_top + scaled(BAR_HEIGHT, scale),
+    };
     fill(dc, &track, BORDER_REF);
     let span = (track.right - track.left).max(1);
     let filled = if BAR_MODE.load(Ordering::Relaxed) == 1 {
         let (done, total) = (DONE.load(Ordering::Relaxed), TOTAL.load(Ordering::Relaxed));
-        let width = (done.min(total) * span as u64).checked_div(total).unwrap_or(0) as i32;
-        RECT { right: track.left + width, ..track }
+        let width = (done.min(total) * span as u64)
+            .checked_div(total)
+            .unwrap_or(0) as i32;
+        RECT {
+            right: track.left + width,
+            ..track
+        }
     } else {
         let block = span / 4;
         let period = 15u64; // ticks per sweep (1.5 s at 100 ms)
@@ -591,7 +615,9 @@ unsafe extern "system" fn window_proc(
                 .is_ok()
             {
                 if let Some(state) = lock(&STATE).take() {
-                    state.log.mark(&format!("splash_closed_{}", state.close_reason));
+                    state
+                        .log
+                        .mark(&format!("splash_closed_{}", state.close_reason));
                     delete_fonts(state.fonts);
                 }
             }
@@ -635,7 +661,11 @@ fn window_thread(ready: mpsc::Sender<isize>, claim: Arc<AtomicU8>, log: Log) {
             .ok()
             .map(Arc::new)
     });
-    let decoded = if fault("decode") { None } else { decoded.clone() };
+    let decoded = if fault("decode") {
+        None
+    } else {
+        decoded.clone()
+    };
     let Some(frames) = decoded else {
         log.mark("splash_frames_failed");
         let _ = ready.send(0);

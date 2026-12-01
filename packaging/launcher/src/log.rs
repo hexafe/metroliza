@@ -84,7 +84,10 @@ mod tests {
         let text = std::fs::read_to_string(path).unwrap();
         let mut lines = text.lines();
         let timing = lines.next().unwrap();
-        assert!(timing.starts_with("timing event=main epoch_ms="), "{timing}");
+        assert!(
+            timing.starts_with("timing event=main epoch_ms="),
+            "{timing}"
+        );
         assert!(!timing.starts_with("cache="));
         assert_eq!(lines.next(), Some("cache=warm"));
     }

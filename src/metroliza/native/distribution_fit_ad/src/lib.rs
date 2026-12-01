@@ -878,10 +878,7 @@ fn fit_halfnorm_params(sample: &[f64], force_loc_zero: bool) -> Option<Vec<f64>>
         }
         0.0
     } else {
-        sample
-            .iter()
-            .copied()
-            .fold(f64::INFINITY, f64::min)
+        sample.iter().copied().fold(f64::INFINITY, f64::min)
     };
     let mean_sq = sample
         .iter()
@@ -970,8 +967,7 @@ fn sample_percentile(sorted_sample: &[f64], probability: f64) -> Option<f64> {
     }
     let fraction = position - lower_idx as f64;
     Some(
-        sorted_sample[lower_idx]
-            + fraction * (sorted_sample[upper_idx] - sorted_sample[lower_idx]),
+        sorted_sample[lower_idx] + fraction * (sorted_sample[upper_idx] - sorted_sample[lower_idx]),
     )
 }
 
@@ -1209,10 +1205,8 @@ fn fit_johnsonsu_params(sample: &[f64]) -> Option<Vec<f64>> {
     }
 
     let mut sorted_sample = sample.to_vec();
-    sorted_sample.sort_by(|left, right| {
-        left.partial_cmp(right)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    sorted_sample
+        .sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
     let median = sample_percentile(&sorted_sample, 0.5)?;
     let q1 = sample_percentile(&sorted_sample, 0.25)?;
     let q3 = sample_percentile(&sorted_sample, 0.75)?;
