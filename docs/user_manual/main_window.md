@@ -40,8 +40,26 @@ Exit code 2 means no supported reports (`empty`) or there are files that need re
 including a missing source or unreadable files or folders. Exit code 1 means an unexpected error,
 and 130 means cancellation. Counts are `null` when the command could not return a scan result.
 
-For either command, invalid command-line arguments exit 2 with a generic
-message on stderr. No JSON is emitted when argument parsing fails.
+### Check CLI runtime information
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.cli diagnostics --json
+```
+
+This command takes no input paths. It reports the Metroliza and Python versions,
+platform, execution mode, and whether Python can find the PyMuPDF package
+metadata needed to diagnose PDF preflight setup. It reads no workspace, reports,
+profiles or logs, and does not load PyMuPDF. Package metadata can be present even
+when a binary dependency prevents import. Use `preflight` on a test report to
+check the installed parser.
+
+The JSON result has schema version 1. Exit code 0 (`ok`) means the metadata was
+found. Exit 2 (`issues`) means it is missing. Exit 1 (`error`) reports an
+unexpected error, and 130 (`cancelled`) reports interruption. The `runtime`
+field is `null` on error or interruption. Omit `--json` for text output.
+
+For any command, invalid command-line arguments exit 2 with a generic message
+on stderr. No JSON is emitted when argument parsing fails.
 
 **Home** shows the current source and database, the active report task or last result,
 and one recommended next action. Paths are read-only, selectable, and offer **Copy path** in their context menu
