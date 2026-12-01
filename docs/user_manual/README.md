@@ -81,6 +81,7 @@ These pages support the main workflows.
 - [Keyboard shortcuts](keyboard_shortcuts.md)
 - [Dashboard Visuals](dashboard_visuals.md)
 - [Help, startup, and license](help_startup_and_license.md)
+- [Diagnostic incidents and safe reporting](diagnostic_incidents.md)
 
 ## Exported report interpretation manuals
 

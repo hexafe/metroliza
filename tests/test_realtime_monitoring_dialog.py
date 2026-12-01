@@ -5,6 +5,7 @@ from dataclasses import replace
 import json
 import gc
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -16,9 +17,7 @@ from PyQt6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject, QThread,
 from PyQt6.QtTest import QSignalSpy, QTest
 from PyQt6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QMessageBox, QPlainTextEdit
 
-from metroliza.ui.realtime_industrial_monitoring_dialog import (
-    RealtimeIndustrialMonitoringDialog,
-)
+from metroliza.ui.realtime_industrial_monitoring_dialog import RealtimeIndustrialMonitoringDialog
 
 from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
 from metroliza.industrial.industrial_source_config import (
@@ -180,6 +179,78 @@ def _profile(repository, key: str, name: str, *, is_enabled: bool = True):
         default_pagination_column="event_id",
         is_enabled=is_enabled,
     )
+
+
+def test_realtime_help_opens_the_pinned_monitor_and_diagnostics_manuals(tmp_path):
+    # Earlier Qt-stub scenarios can leave competing help module bindings in pytest.
+    # A fresh process verifies the application window and shortcut without those stubs.
+    script = """
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtGui import QDesktopServices, QKeySequence
+from PyQt6.QtWidgets import QApplication
+
+from metroliza.shared.docs_links import current_release_docs_ref
+from metroliza.ui.realtime_industrial_monitoring_dialog import RealtimeIndustrialMonitoringDialog
+from tests.qt_key_input import press_key
+
+directory = Path(sys.argv[1])
+QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+for scope in (QSettings.Scope.UserScope, QSettings.Scope.SystemScope):
+    QSettings.setPath(QSettings.Format.IniFormat, scope, str(directory / "settings"))
+app = QApplication([])
+opened = []
+
+def open_url(url):
+    opened.append(url.toString())
+    return True
+
+with patch.object(QDesktopServices, "openUrl", side_effect=open_url):
+    dialog = RealtimeIndustrialMonitoringDialog(
+        None, str(directory / "dialog.db"), config_path=directory / "sources.yaml",
+    )
+    try:
+        help_action, = dialog.layout().menuBar().actions()
+        assert help_action.text() == "Help"
+        monitor_manual, diagnostic_manual = help_action.menu().actions()
+        assert monitor_manual.shortcut() == QKeySequence(Qt.Key.Key_F1)
+        assert monitor_manual in dialog.actions()
+        assert diagnostic_manual.shortcut().isEmpty()
+
+        dialog.show()
+        press_key(app, dialog, "F1")
+        diagnostic_manual.trigger()
+        pin = current_release_docs_ref()
+        assert opened == [
+            f"https://github.com/hexafe/metroliza/blob/{pin}/docs/user_manual/realtime_industrial_monitoring.md",
+            f"https://github.com/hexafe/metroliza/blob/{pin}/docs/user_manual/diagnostic_incidents.md",
+        ]
+    finally:
+        dialog.close()
+"""
+    root = Path(__file__).resolve().parents[1]
+    environment = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join((str(root / "src"), str(root))),
+        "LOCALAPPDATA": str(tmp_path / "local"),
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+        "XDG_CACHE_HOME": str(tmp_path / "cache"),
+    }
+    environment.setdefault("QT_QPA_PLATFORM", "offscreen")
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", script, str(tmp_path)],
+        env=environment,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=45,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert '"sequence": "F1"' in result.stdout, result.stdout
 
 
 def test_realtime_monitoring_dialog_saves_checked_source_configs(qapp, tmp_path):

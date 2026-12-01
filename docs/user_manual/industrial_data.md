@@ -11,6 +11,9 @@ This workflow is for production data that Oznak can read from a production line
 database, such as an MES table with assembly results, station results, torque
 values, operator names, work orders, or line status.
 
+In **Production analytics**, press **F1** or choose **Help > Industrial Data manual**
+to open this guide. Choose **Help > Export manual** for workbook and dashboard options.
+
 ## The Simple Mental Model
 
 Industrial Data follows one path:

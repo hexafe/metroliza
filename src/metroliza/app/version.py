@@ -7,9 +7,19 @@ PUBLIC_VERSION_LABEL = VERSION_LABEL
 
 release_notes = f"""
     <br><b>Current version {PUBLIC_VERSION_LABEL}:</b><br>
+    <br><b>New features:</b><br>
     - See the Metroliza splash while the Windows portable EXE unpacks<br>
-    - Run a CSV recipe on several files, see both output names up front, and keep compatible settings after refreshing the input<br>
-    - Keep report corrections after reviewing again and choose between reports containing NOK and only NOK measurements<br>
+    <br><b>Migrations:</b><br>
+    The changelog lists no migration steps for this version.<br>
+    <br><b>Known limitations:</b><br>
+    The online manuals need access to GitHub.<br>
+    <br><b>Manual gates:</b><br>
+    Release qualification checks startup and core workflows on a clean Windows machine using the exact package.<br>
+
+    <br><b>Earlier development highlights:</b><br>
+    <br><b>Features:</b><br>
+    - Run a CSV recipe on several files and see both output names up front<br>
+    - Choose between reports containing NOK and only NOK measurements<br>
     - Reopen a saved workspace, restore a database backup to a new file, and find recent results in analysis history<br>
     - Share Excel and HTML results together with their offline charts and resources<br>
     - Pin and reorder recipes on Home and open them directly when the app starts on Home<br>
@@ -18,18 +28,21 @@ release_notes = f"""
     - Open a recipe with Enter and see which input needs attention before you can start<br>
     - Append reports to an existing database and export the chosen folder to Excel<br>
     - Pass one or more sample reports to the parser validation, install and repair commands<br>
-    - Main Reports HTML dashboards keep complete long measurement labels while using bounded asset names<br>
-    - Export failures identify the affected stage and safe next action without sharing paths or measurement details<br>
     - Open or resume Reports, CSV Summary, Industrial Data and Realtime from the main workspace<br>
-    - Visible Ctrl/Shift commands follow the active window, while editors and modal children keep their own keys<br>
-    - After import, keep per-report saved, skipped and failed results in view, then review again before importing more<br>
-    - Filter dialogs show hidden selection counts; groups have explicit column and member controls<br>
     - Choose HTML dashboards and optional workbooks with visible paths and the scope that will be generated<br>
     - Parser Profiles separates installed profiles from adding a format, with preparation, check, validation and installation stages<br>
     - Industrial Data shows source setup, access checks, cache readiness and the next available action<br>
+    - Help opens manuals pinned to this build, including the shared keyboard reference<br>
+    <br><b>Behavior changes:</b><br>
+    - Filter dialogs show hidden selection counts; groups have explicit column and member controls<br>
+    - Keep compatible CSV recipe settings when refreshing the input<br>
+    - Keep report corrections after reviewing again<br>
+    - Main Reports HTML dashboards keep complete long measurement labels while using bounded asset names<br>
+    - Export failures identify the affected stage and safe next action without sharing paths or measurement details<br>
+    - Visible Ctrl/Shift commands follow the active window, while editors and modal children keep their own keys<br>
+    - After import, keep per-report saved, skipped and failed results in view, then review again before importing more<br>
     - Realtime separates polling, last-snapshot freshness and dashboard state, with visible Stop and event review<br>
     - Offline dashboards use a compact overview, retain sampling warnings, and show local Enter/E/Esc/Q hints<br>
-    - Help opens manuals pinned to this build, including the shared keyboard reference<br>
 
     <br><b>Archive:</b><br>
     <br><b>Version 2026.09rc1 (build 261115), superseded candidate build:</b><br>

@@ -4,6 +4,8 @@ Metroliza can keep a small, private history of supervised startup and approved w
 
 A supervised launch runs the application through Metroliza's diagnostic supervisor. Only this launch path can create an incident report. Starting the application directly remains available, but a direct launch does not create supervised incident reports.
 
+In the main window, choose **Help > Diagnostic incidents…** when it is available to open the incident viewer.
+
 The incident viewer distinguishes a complete recording from one with rejected, dropped, coalesced, or evicted events. It also reports when the diagnostic channel ended incompletely. A workflow result can say **Domain validation: Not performed** because the recorder observes workflow boundaries and does not replace a domain validator. Native stack collection is unavailable in this version.
 
 When a timing or loss counter reaches its recording limit, the viewer shows **At least**. That value is a lower bound, and the exported incident uses the same meaning.
@@ -18,14 +20,15 @@ Storage is bounded to 20 reports, 32 MiB in total, and 14 days. Each report is a
 
 ## Save the current preview
 
-Open **Help > Report a problem…**, choose the affected area and symptom, and read the
-preview. **Save diagnostic ZIP…** writes the preview as `report.md` with a
+Open **Help > Report a problem…**, select **Affected module** and **Symptom**, and
+read **Report preview**. **Copy report** copies the preview to the clipboard.
+**Save diagnostic ZIP…** writes the preview as `report.md` with a
 `manifest.json` containing its size and SHA-256 checksum. You can cancel the file
 picker. Choose an unused filename to save the ZIP.
 
 The preview includes the application version, build facts and approved diagnostic
 codes. Its generated diagnostic identifiers and relative times can connect events
 from the same operation or session. Paths, report and customer identifiers, passwords, SQL and measurement
-values are excluded. Review the preview and your organization's sharing rules
-before attaching the ZIP to a support request. Keep original input files and raw
-logs private.
+values are excluded. Keep the ZIP local unless an authorized contact requests it.
+Review the contents and follow your organization's sharing rules before sending it.
+Keep original input files and raw logs private.

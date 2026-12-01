@@ -100,6 +100,7 @@ Modify database retains Alt+B/A/C as secondary browse/apply/close keys.
 | Active window and action | Primary | Hint and availability |
 | --- | --- | --- |
 | Industrial Data: Configure / Fetch / Analyze / Export / Close | Ctrl+D / Ctrl+R / Ctrl+S / Ctrl+E / Ctrl+W | Existing stage and cache/readiness buttons; remote failure does not discard cached rows |
+| Production analytics: Manual | F1 | Opens the Industrial Data manual |
 | Fetch: Configure / Check access / Fetch / Fetch to CSV | Ctrl+D / Ctrl+R / Ctrl+S / Ctrl+Shift+E | Existing source/scope/access guards |
 | Fetch: Stop / Close | Ctrl+Shift+S / Ctrl+W | Existing cancellation and worker ownership |
 | Production sources: New / Browse YAML / Reload | Ctrl+D / Ctrl+Shift+D / Ctrl+R | Actual source form/file controls |
@@ -128,6 +129,7 @@ selection, validation and ownership guard; Repair prompt is not Stop.
 Ctrl+E Events, Ctrl+Shift+S Stop, Ctrl+Shift+R Poll, Ctrl+Shift+F Dashboard,
 Ctrl+Shift+D Production sources, Ctrl+Shift+A Acknowledge, Ctrl+Shift+E Resolve,
 Ctrl+Shift+Q False positive, Ctrl+W Close and contextual Ctrl+S Start/Save/Refresh.
+**F1** opens the Realtime monitoring manual in that dialog.
 Tab/selection/busy guards remain authoritative. These files are owned and reviewed
 separately from this command completion.
 

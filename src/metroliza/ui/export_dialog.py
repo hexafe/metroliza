@@ -101,7 +101,7 @@ except ImportError:  # pragma: no cover - compatibility with lightweight test st
         close = getattr(dialog, "close", None)
         if callable(close):
             close()
-from metroliza.ui.help_menu import attach_help_menu_to_layout
+from metroliza.ui.help_menu import attach_help_menu_to_layout, open_manual
 from metroliza.shared.safe_bugreport_context import OptionSnapshotKind
 from metroliza.ui.shortcuts import apply_dialog_mnemonics, install_button_commands, set_mnemonic, visible_shortcut
 from metroliza.ui.output_request_summary import (
@@ -255,17 +255,21 @@ def _configure_export_result_dialog(dialog, *, level, title, message, diagnostic
         dialog.setDetailedText(str(diagnostics))
 
 
-def _add_export_result_actions(dialog, *, excel_file, diagnostics, artifacts=None):
+def _add_export_result_actions(dialog, *, excel_file, diagnostics, artifacts=None, show_diagnostic_guide=False):
     button_role = getattr(QMessageBox, "ButtonRole", None)
     if button_role is None or not hasattr(dialog, "addButton"):
         return None, None
     paths = (excel_file,) if artifacts is None else artifacts
-    add_result_actions(dialog.parent(), paths, lambda text: dialog.addButton(text, button_role.ActionRole))
+    parent = dialog.parent()
+    add_result_actions(parent, paths, lambda text: dialog.addButton(text, button_role.ActionRole))
     copy_button = (
         dialog.addButton("Copy diagnostics", button_role.ActionRole)
         if diagnostics
         else None
     )
+    if show_diagnostic_guide:
+        help_button = dialog.addButton("Diagnostic incidents guide", button_role.ActionRole)
+        help_button.clicked.connect(lambda: open_manual(parent, "diagnostic_incidents"))
     return None, copy_button
 
 
@@ -321,6 +325,9 @@ def show_export_result_message(
 ):
     """Display an export outcome with copyable diagnostics and output actions."""
     diagnostics = sanitize_export_diagnostics(diagnostics)
+    show_diagnostic_guide = bool(diagnostics) and level in {"warning", "error"}
+    if show_diagnostic_guide:
+        message = f"{message}\n\nFor a diagnostic ZIP, use Help > Report a problem… in the main window."
     dialog = QMessageBox(parent)
     _configure_export_result_dialog(
         dialog,
@@ -335,6 +342,7 @@ def show_export_result_message(
         excel_file=excel_file,
         diagnostics=diagnostics,
         artifacts=artifacts,
+        show_diagnostic_guide=show_diagnostic_guide,
     )
     _connect_export_result_links(dialog, parent=parent, excel_file=excel_file)
     if modeless:

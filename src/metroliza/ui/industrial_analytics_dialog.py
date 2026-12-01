@@ -1094,7 +1094,7 @@ class IndustrialAnalyticsDialog(QDialog):
         help_entries = [("Export manual", "export_overview")]
         if not self.is_production_source:
             help_entries.append(("CSV Summary manual", "csv_summary"))
-        if self.is_industrial_cache_presentation:
+        if self.is_production_source or self.is_industrial_cache_presentation:
             help_entries.append(("Industrial Data manual", "industrial_data"))
         # F1 opens this window's own manual, not the Export manual listed first.
         f1_manual = help_entries[-1][1]

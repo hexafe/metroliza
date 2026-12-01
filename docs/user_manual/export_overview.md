@@ -456,6 +456,11 @@ Reports without a reference can still be exported. Group Analysis omits those me
 from comparisons that require a reference and reports the omission. Add a reference to the
 report metadata if those measurements should take part in a reference comparison.
 
+When an export fails or omits requested output and has diagnostic details, use
+**Show Details** or **Copy diagnostics** to inspect them. In the main window, **Help > Report a problem…**
+lets you [preview and save a diagnostic ZIP](diagnostic_incidents.md#save-the-current-preview).
+**Diagnostic incidents guide** explains how to work with saved incidents from supervised sessions.
+
 ## Keyboard shortcuts
 
 **F1** opens the manual for the active window. In the Export filtering and Export

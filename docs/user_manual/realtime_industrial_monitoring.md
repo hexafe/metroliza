@@ -77,6 +77,10 @@ Open the monitor from **Tools > Real-time Industrial Monitoring...**. If no
 Metroliza database is selected, the app creates a temporary local SQLite store
 for the session; for normal monitoring, select a persistent database first.
 
+Press **F1** or choose **Help > Realtime monitoring manual** to open this guide.
+For an unexpected error, choose **Help > Diagnostic incidents and safe reporting**
+to see how to find the incident and review the information before sharing it.
+
 Use **Configure source (Ctrl+D)** to open the existing **Setup** tab. With no
 source, open **Production Sources... (Ctrl+Shift+D)** there. Check an enabled
 source, complete its monitor setup, and use **Save Current Source (Ctrl+S)**.

@@ -46,6 +46,8 @@ MANUAL_RELATIVE_PATHS = {
     'csv_summary': 'docs/user_manual/csv_summary.md',
     'characteristic_name_matching': 'docs/user_manual/characteristic_name_matching.md',
     'industrial_data': 'docs/user_manual/industrial_data.md',
+    'realtime_industrial_monitoring': 'docs/user_manual/realtime_industrial_monitoring.md',
+    'diagnostic_incidents': 'docs/user_manual/diagnostic_incidents.md',
     'dashboard_visuals': 'docs/user_manual/dashboard_visuals.md',
     'parser_profiles': 'docs/user_manual/parser_profiles.md',
 }
