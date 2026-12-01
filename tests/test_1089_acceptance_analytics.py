@@ -20,7 +20,17 @@ from metroliza.analytics.group_analysis_service import build_group_analysis_payl
 from metroliza.app.version import VERSION_LABEL
 from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 from metroliza.exporting.export_outcomes import ExportRunStatus
-from metroliza.reports.report_repository import ReportRepository
+from metroliza.parsing.parse_result_v2_persistence import import_parse_result_v2_if_absent
+from metroliza.parsing.parser_plugin_contracts import (
+    MeasurementBlockV2,
+    MeasurementV2,
+    MeasurementValueState,
+    ParseMetaV2,
+    ParseResultV2,
+    ReportInfoV2,
+)
+from metroliza.parsing.source_inspection import SourceInspectionContext
+from metroliza.reports.report_repository import ReportImportDisposition, ReportRepository
 from metroliza.reports.report_query_service import build_measurement_filter_query
 from metroliza.reports.report_schema import ensure_report_schema
 from metroliza.ui.data_grouping import DataGrouping
@@ -129,15 +139,63 @@ def _series_values(sheet, series):
     return tuple(sheet.cell(row, first_col).value for row in range(first_row, last_row + 1))
 
 
-def _assert_published_measurement_parity(workbook_path, content):
+def _persist_typed_value_controls(root, database):
+    source = root / "typed-measurement-states.csv"
+    source.write_text("axis,measured\nX,\nX,invalid-number\n", encoding="utf-8")
+    cases = (
+        (MeasurementValueState.MISSING, ""),
+        (MeasurementValueState.INVALID, "invalid-number"),
+    )
+    result = ParseResultV2(
+        meta=ParseMetaV2(
+            source_file=source.name, source_format="csv", plugin_id="synthetic-value-states",
+            plugin_version="1", template_id=None, parse_timestamp="2026-05-04T00:00:00Z",
+            locale_detected="en-US", confidence=100,
+        ),
+        report=ReportInfoV2(
+            reference="REF-SHARED", report_date="2026-05-04", sample_number="5",
+            file_name=source.name, file_path=str(source),
+        ),
+        blocks=(MeasurementBlockV2(
+            header_raw=("SMOKE FEATURE",), header_normalized="SMOKE FEATURE", block_index=0,
+            dimensions=tuple(
+                MeasurementV2(
+                    axis_code="X", nominal=10.0, tol_plus=0.1, tol_minus=-0.1, bonus=None,
+                    measured=None, deviation=None, out_of_tolerance=None, raw_tokens=("X", token),
+                    raw_line_refs=(line,), source_value_state=state,
+                )
+                for line, (state, token) in enumerate(cases, start=2)
+            ),
+        ),),
+    )
+    assert import_parse_result_v2_if_absent(
+        result,
+        source_path=source,
+        database=str(database),
+        source_inspection=SourceInspectionContext.from_path(source, source_format="csv"),
+    ) is ReportImportDisposition.IMPORTED
+    with closing(sqlite3.connect(database)) as connection:
+        rows = connection.execute(
+            "SELECT meas, raw_measurement_json FROM report_measurements "
+            "WHERE report_id = (SELECT id FROM parsed_reports WHERE parser_id = ?) ORDER BY row_order",
+            (result.meta.plugin_id,),
+        ).fetchall()
+    assert [(value, json.loads(raw)["source_value_state"]) for value, raw in rows] == [
+        (None, "missing"),
+        (None, "invalid"),
+    ]
+
+
+def _assert_published_measurement_parity(workbook_path, content, unreferenced_report):
     charts = _MeasurementPlots()
     charts.feed(content)
     assert set(charts.specs) == {"section-001:chart-01", "section-002:chart-01"}
     workbook = load_workbook(workbook_path, data_only=True)
+    tolerance = {"rel": 1e-6, "abs": 1e-12}
     try:
-        for sheet_name, chart_key, expected in (
-            ("REF-SHARED", "section-001:chart-01", (10.01, 10.07)),
-            ("Report 3 (no reference)", "section-002:chart-01", (9.94,)),
+        for sheet_name, chart_key, expected, blanks in (
+            ("REF-SHARED", "section-001:chart-01", (10.01, 10.07), 2),
+            (unreferenced_report, "section-002:chart-01", (9.94,), 0),
         ):
             sheet = workbook[sheet_name]
             chart, = sheet._charts
@@ -145,17 +203,18 @@ def _assert_published_measurement_parity(workbook_path, content):
             spec = charts.specs[chart_key]
             traces = {trace["name"].partition("=")[0]: trace["y"] for trace in spec["data"]}
             assert readings.title.strRef.strCache.pt[0].v == spec["layout"]["yaxis"]["title"]["text"] == "SMOKE FEATURE - X"
-            assert _series_values(sheet, readings) == pytest.approx(expected)
-            assert traces["Points"] == pytest.approx(expected)
-            assert traces["Mean"] == pytest.approx((fmean(expected),) * 2)
-            assert fmean(_series_values(sheet, readings)) == pytest.approx(fmean(traces["Mean"]))
-            assert _series_values(sheet, upper) == pytest.approx((10.1,) * len(expected))
-            assert _series_values(sheet, lower) == pytest.approx((9.9,) * len(expected))
-            assert traces["USL"] == pytest.approx((10.1, 10.1))
-            assert traces["LSL"] == pytest.approx((9.9, 9.9))
-            assert sheet["B4"].value == pytest.approx(traces["USL"][0])
-            assert sheet["B5"].value == pytest.approx(traces["LSL"][0])
-            assert sheet["D2"].value == pytest.approx(fmean(expected))
+            workbook_readings = _series_values(sheet, readings)
+            assert workbook_readings[:len(expected)] == pytest.approx(expected, **tolerance)
+            assert workbook_readings[len(expected):] == (None,) * blanks
+            assert traces["Points"] == pytest.approx(expected, **tolerance)
+            assert traces["Mean"] == pytest.approx((fmean(expected),) * 2, **tolerance)
+            assert _series_values(sheet, upper) == pytest.approx((10.1,) * len(workbook_readings), **tolerance)
+            assert _series_values(sheet, lower) == pytest.approx((9.9,) * len(workbook_readings), **tolerance)
+            assert traces["USL"] == pytest.approx((10.1, 10.1), **tolerance)
+            assert traces["LSL"] == pytest.approx((9.9, 9.9), **tolerance)
+            assert sheet["B4"].value == pytest.approx(traces["USL"][0], **tolerance)
+            assert sheet["B5"].value == pytest.approx(traces["LSL"][0], **tolerance)
+            assert sheet["D2"].value == pytest.approx(fmean(expected), **tolerance)
             assert sheet["D7"].value == len(expected)
         return tuple(workbook.sheetnames), charts.specs
     finally:
@@ -165,6 +224,7 @@ def _assert_published_measurement_parity(workbook_path, content):
 def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, monkeypatch, qapplication_session):
     import html
     from pathlib import Path
+    from xml.etree import ElementTree
     import fitz
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QFileDialog, QMessageBox
@@ -179,6 +239,8 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         assert app.platformName().casefold() == expected_platform.casefold()
     source = tmp_path / "source"
     source.mkdir()
+    references = {"source-1.pdf": "REF-SHARED", "source-2.pdf": "REF-SHARED", "source-3.pdf": ""}
+    dates = {f"source-{number}.pdf": f"2026-05-0{number}" for number in range(1, 4)}
     for number, reading, deviation in ((1, "10.01", "0.01"), (2, "10.07", "0.07"), (3, "9.94", "-0.06")):
         with fitz.open() as document:
             document.set_metadata({"title": f"Synthetic report {number}"})
@@ -207,19 +269,26 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         model = parser.report_planner.model
         assert model.rowCount() == 3
         reference_column = model.column_for_field("reference")
-        for row, reference in enumerate(("REF-SHARED", "REF-SHARED", "")):
-            assert model.setData(model.index(row, reference_column), reference)
+        for row in range(model.rowCount()):
+            filename = Path(model.item_at(row).source_path).name
+            assert model.setData(model.index(row, reference_column), references[filename])
         QTest.keyClick(parser.parse_button, Qt.Key.Key_Space)
         wait_until(app, parser.pdf_workers_idle, parse_dialog=parser)
         with closing(sqlite3.connect(database)) as connection:
             assert connection.execute("SELECT count(*) FROM report_measurements").fetchone()[0] == 3
             assert connection.execute("SELECT COUNT(*) FROM report_metadata WHERE reference IS NULL OR reference = ''").fetchone()[0] == 1
-            imported_sources = connection.execute("SELECT id, parser_id FROM parsed_reports ORDER BY id").fetchall()
+            imported_sources = connection.execute(
+                "SELECT report_id, parser_id, file_name FROM vw_report_overview"
+            ).fetchall()
+        report_ids = {filename: report_id for report_id, _, filename in imported_sources}
+        assert report_ids.keys() == references.keys()
+        unreferenced_report = f"Report {report_ids['source-3.pdf']} (no reference)"
         repo = ReportRepository(str(database))
-        for index, (report_id, _parser_id) in enumerate(imported_sources, 1):
-            repo.update_report_metadata_fields(report_id, {"report_date": f"2026-05-0{index}"})
+        for filename, report_id in report_ids.items():
+            repo.update_report_metadata_fields(report_id, {"report_date": dates[filename]})
         # An additional stored Y measurement must stay outside the selected X analysis.
         _persist_report(repo, tmp_path, number=4, reference="REF-EXCLUDED", ax="Y")
+        _persist_typed_value_controls(tmp_path, database)
 
         export = export_dialog.ExportDialog(db_file=str(database))
         records = []
@@ -239,14 +308,18 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         known_reference_row = next(row for row in range(grouping.reference_list.count())
                                    if grouping.reference_list.item(row).data(user_role) == "REF-SHARED")
         grouping.reference_list.setCurrentRow(known_reference_row)
-        assert grouping.part_list.count() == 2
+        assert grouping.part_list.count() == 3
         assert grouping.part_list.accessibleName() == "Parts in selected reference"
         grouping.part_search_input.setFocus()
         QTest.keyClick(grouping.part_search_input, Qt.Key.Key_Tab)
         assert grouping.part_list.hasFocus()
-        for row, name in enumerate(("Batch A", "Batch B")):
+        group_keys = grouping.df.set_index("REPORT_ID")["GROUP_KEY"]
+        for filename, name in (("source-1.pdf", "Batch A"), ("source-2.pdf", "Batch B")):
             grouping.part_list.clearSelection()
-            grouping.part_list.item(row).setSelected(True)
+            group_key = group_keys.at[report_ids[filename]]
+            part = next(grouping.part_list.item(row) for row in range(grouping.part_list.count())
+                        if grouping.part_list.item(row).data(user_role) == group_key)
+            part.setSelected(True)
             monkeypatch.setattr(QInputDialog, "getText", lambda *_args, label=name, **_kwargs: (label, True))
             grouping.create_group()
         QTest.keyClick(grouping.use_grouping_button, Qt.Key.Key_Space)
@@ -266,7 +339,12 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
 
         result = load_workbook(workbook)
         try:
-            assert result["MEASUREMENTS"].max_row == 4
+            headings, *rows = result["MEASUREMENTS"].values
+            assert len(rows) == 5
+            assert {row[headings.index("AX")] for row in rows} == {"X"}
+            typed_readings = [row[headings.index("MEAS")] for row in rows
+                              if row[headings.index("PARSER_ID")] == "synthetic-value-states"]
+            assert typed_readings == [None, None]
             assert (result["REF-SHARED"]["B4"].value, result["REF-SHARED"]["B5"].value) == ("=(B1+B2)", "=(B1+B3)")
             assert sum(bool(result[sheet]._charts) for sheet in result.sheetnames) >= 2
             assert any(name.endswith("_summary") for name in result.sheetnames)
@@ -276,22 +354,34 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
             assert scope["Source database"] == database.name
             assert scope["Filters"] == "AX: X"
             assert "Batch B" in scope["Grouping"]
-            assert scope["Analysed measurement rows"] == "3"
+            # The scope counts selected rows, while chart samples count finite values.
+            assert scope["Analysed measurement rows"] == "5"
             assert scope["Analysis method"] == "Reports measurements by reference or report, header and axis"
             assert scope["Analysis method version"] == "1"
             assert scope["Group Analysis effective scope"] == "Single Reference"
-            assert scope["Selected source reports"] == "3"
-            assert scope["Parser IDs"] == ", ".join(sorted({parser_id for _, parser_id in imported_sources}))
-            assert scope["Data through (report date)"] == "2026-05-03"
+            assert scope["Selected source reports"] == "4"
+            expected_parsers = {parser_id for _, parser_id, _ in imported_sources} | {"synthetic-value-states"}
+            assert scope["Parser IDs"] == ", ".join(sorted(expected_parsers))
+            assert scope["Data through (report date)"] == "2026-05-04"
             assert scope["Metroliza version"] == VERSION_LABEL
             assert any("without a reference" in warning for warning in warnings)
+            assert not any(warning.startswith("Summary chart") for warning in warnings)
         finally:
             result.close()
         content = dashboard.read_text(encoding="utf-8")
         assert "report-scope-title" in content and "Group comparison" in content
         assert content.count('<span class="pill">Sample size: 2</span>') == 1
         assert content.count('<span class="pill">Sample size: 1</span>') == 1
-        measurement_structure = _assert_published_measurement_parity(workbook, content)
+        pairwise_html = content.split('<div class="subsection-title">Pairwise comparisons</div>', 1)[1]
+        table_markup = pairwise_html[pairwise_html.index("<table"):pairwise_html.index("</table>") + len("</table>")]
+        table = ElementTree.fromstring(table_markup)
+        headers = [cell.text for cell in table.findall("thead/tr/th")]
+        pair, = table.findall("tbody/tr")
+        comparison = dict(zip(headers, [cell.text for cell in pair], strict=True))
+        assert (comparison["Group A"], comparison["Group B"]) == ("Batch A", "Batch B")
+        assert comparison["Test Used"] == "insufficient_n"
+        assert comparison["P Value"] is None and "LOW N" in comparison["Flags"]
+        measurement_structure = _assert_published_measurement_parity(workbook, content, unreferenced_report)
         assert len(completion) == 1
         gui_scope = completion[0]["report_scope_text"]
         for field in ("Source database", "Report scope", "Filters", "Grouping", "Analysed measurement rows",
@@ -319,7 +409,9 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         assert repeated_workbook == workbook_path
         repeated_content = repeated_dashboard.read_text(encoding="utf-8")
         assert _workbook_parts(repeated_workbook) == _workbook_parts(workbook)
-        assert _assert_published_measurement_parity(repeated_workbook, repeated_content) == measurement_structure
+        assert _assert_published_measurement_parity(
+            repeated_workbook, repeated_content, unreferenced_report,
+        ) == measurement_structure
     finally:
         for worker in (parser.preflight_thread, parser.parse_thread, parser.metadata_thread,
                        export.export_thread if export is not None else None):
