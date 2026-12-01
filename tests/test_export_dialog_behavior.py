@@ -183,9 +183,11 @@ def test_preview_then_apply_export_preset_with_keyboard(monkeypatch, tmp_path):
 
     dialog = _build_dialog(monkeypatch, tmp_path, db_file=str(tmp_path / "source.db"))
     path = tmp_path / "export.xlsx"
+    monkeypatch.setattr(export_dialog.QFileDialog, "getSaveFileName", lambda *args: (str(path), ""))
     dialog.show()
     try:
-        dialog._set_output_path(path, remember=True)
+        dialog.select_excel_file()
+        assert dialog.path_readiness_label.text() == "Database and output workbook selected. Ready for export."
         dialog.export_type_combobox.setCurrentText("Scatter")
         dialog.preset_combobox.setFocus()
         _app().processEvents()
@@ -196,6 +198,7 @@ def test_preview_then_apply_export_preset_with_keyboard(monkeypatch, tmp_path):
         assert "Current chart limits need correction" in dialog.preset_preview_label.text()
         assert dialog.export_type_combobox.currentText() == "Scatter"
         assert not dialog.export_button.isEnabled() and dialog.excel_file == path
+        assert dialog.path_readiness_label.text() == "Apply the selected preset to enable export."
         QTest.keyClick(dialog.preset_combobox, Qt.Key.Key_Tab)
         assert dialog.apply_preset_button.hasFocus()
         QTest.keyClick(dialog.apply_preset_button, Qt.Key.Key_Space)
@@ -205,6 +208,7 @@ def test_preview_then_apply_export_preset_with_keyboard(monkeypatch, tmp_path):
         assert dialog._selected_export_target() == "html_dashboard"
         assert dialog.select_excel_button.accessibleName() == "Select standalone HTML dashboard"
         assert dialog.export_button.isEnabled() and dialog.excel_file.suffix == ".html"
+        assert dialog.path_readiness_label.text() == "Database and HTML dashboard selected. Ready for export."
     finally:
         dialog.close()
 

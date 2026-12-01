@@ -1450,6 +1450,10 @@ class ExportDialog(QDialog):
             has_output = bool(str(getattr(self, "excel_file", "") or "").strip())
 
         output_label = "HTML dashboard" if self._is_html_dashboard_only() else "output workbook"
+        if has_database and has_output and self._preset_pending():
+            label.setText("Apply the selected preset to enable export.")
+            set_status_variant(label, "warning")
+            return
         if has_database and has_output:
             label.setText(f"Database and {output_label} selected. Ready for export.")
             set_status_variant(label, "success")
