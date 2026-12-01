@@ -1,10 +1,11 @@
-"""Read-only command-line checks for saved workspaces and report sources."""
+"""Read-only command-line checks for saved workspaces, report sources and runtime setup."""
 
 from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
 from contextlib import redirect_stderr, redirect_stdout
+from importlib.metadata import PackageNotFoundError, distribution
 from io import TextIOBase
 import json
 import logging
@@ -104,8 +105,54 @@ def _run_preflight(source: Path, *, as_json: bool) -> int:
     return exit_code
 
 
+def _run_diagnostics(*, as_json: bool) -> int:
+    details = None
+    status, message, exit_code = "ok", "Runtime metadata checked.", 0
+    try:
+        from metroliza.app.build_provenance import runtime_mode, source_build_provenance
+
+        version = source_build_provenance()
+        mode = runtime_mode()
+        try:
+            distribution("PyMuPDF")
+        except PackageNotFoundError:
+            pdf_metadata = "missing"
+            status, message, exit_code = "issues", "PyMuPDF package metadata is missing.", 2
+        else:
+            pdf_metadata = "present"
+        details = {
+            "metroliza_version": version.release_label,
+            "python_version": version.python_version,
+            "platform": sys.platform,
+            "mode": mode,
+            "pymupdf_metadata": pdf_metadata,
+        }
+    except KeyboardInterrupt:
+        status, message, exit_code = "cancelled", "Runtime diagnostics cancelled.", 130
+    except Exception:
+        status, message, exit_code = "error", "Unexpected error while checking runtime metadata.", 1
+
+    if as_json:
+        sys.stdout.write(json.dumps({
+            "schema_version": 1,
+            "command": "diagnostics",
+            "status": status,
+            "runtime": details,
+        }) + "\n")
+    else:
+        stream = sys.stdout if exit_code == 0 else sys.stderr
+        stream.write(message + "\n")
+        if details is not None:
+            stream.write(
+                f"Metroliza {details['metroliza_version']} ({details['mode']}), "
+                f"Python {details['python_version']} on {details['platform']}.\n"
+                f"PyMuPDF package metadata: {details['pymupdf_metadata']}.\n"
+            )
+    return exit_code
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run a read-only command using the desktop's workspace reader or report scanner."""
+    """Run one read-only workspace, source, or runtime check."""
     parser = _RedactedArgumentParser(prog="python -m metroliza.app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate-workspace", help="Check saved workspace format.")
@@ -114,9 +161,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     preflight = commands.add_parser("preflight", help="Check a report source with built-in parsers.")
     preflight.add_argument("source", type=Path, help="A report file, folder or supported archive.")
     preflight.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
+    diagnostics = commands.add_parser("diagnostics", help="Check runtime and PDF package metadata.")
+    diagnostics.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
     args = parser.parse_args(argv)
     if args.command == "preflight":
         return _run_preflight(args.source, as_json=args.json)
+    if args.command == "diagnostics":
+        return _run_diagnostics(as_json=args.json)
 
     try:
         read_workspace(args.workspace)

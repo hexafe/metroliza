@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from importlib.metadata import PackageNotFoundError
 import os
 from pathlib import Path
 import subprocess
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT_FIXTURE = ROOT / "tests/fixtures/pdf/cmm_smoke_fixture.pdf"
 
 
-_PREFLIGHT_SUBPROCESS = """
+_READ_ONLY_CLI_SUBPROCESS = """
 import importlib.abc
 import os
 from pathlib import Path
@@ -25,6 +26,9 @@ import runpy
 import sys
 
 attempts = []
+forbidden_imports = {'PyQt6', 'rapidocr', 'rapidocr_onnxruntime', 'mupdf_cppyy'}
+if sys.argv[1] == 'diagnostics':
+    forbidden_imports.update({'pymupdf', 'fitz'})
 
 def deny(event):
     attempts.append(event)
@@ -32,7 +36,7 @@ def deny(event):
 
 class ForbiddenImports(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.partition('.')[0] in {'PyQt6', 'rapidocr', 'rapidocr_onnxruntime', 'mupdf_cppyy'}:
+        if fullname.partition('.')[0] in forbidden_imports:
             deny(fullname)
 
 def deny_side_effects(event, args):
@@ -71,6 +75,60 @@ try:
 finally:
     assert not attempts, attempts
 """
+
+
+def test_runtime_diagnostics_reads_package_metadata_without_loading_the_pdf_backend(tmp_path):
+    import platform
+    from metroliza.app.version import VERSION_LABEL
+
+    log_path = tmp_path / "secret-path-pymupdf.log"
+    env = {key: value for key, value in os.environ.items()
+           if key not in {"DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"}}
+    env.update(PYTHONPATH=str(ROOT / "src"), PYMUPDF_LOG=str(log_path))
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", _READ_ONLY_CLI_SUBPROCESS, "diagnostics", "--json"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, timeout=10, check=False,
+    )
+
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert result.stderr == ""
+    assert json.loads(result.stdout) == {
+        "schema_version": 1,
+        "command": "diagnostics",
+        "status": "ok",
+        "runtime": {
+            "metroliza_version": VERSION_LABEL,
+            "python_version": platform.python_version(),
+            "platform": sys.platform,
+            "mode": "source",
+            "pymupdf_metadata": "present",
+        },
+    }
+    assert not log_path.exists()
+    assert "secret-path-pymupdf" not in result.stdout
+
+
+@pytest.mark.parametrize("failure,status,exit_code,pdf_metadata", [
+    (PackageNotFoundError("private package details"), "issues", 2, "missing"),
+    (KeyboardInterrupt(), "cancelled", 130, None),
+    (RuntimeError("private metadata path"), "error", 1, None),
+])
+def test_runtime_diagnostics_redacts_failure_details(monkeypatch, capsys, failure, status, exit_code, pdf_metadata):
+    def fail(_name):
+        raise failure
+
+    monkeypatch.setattr(cli, "distribution", fail)
+    assert cli.main(["diagnostics", "--json"]) == exit_code
+    stdout, stderr = capsys.readouterr()
+    assert stderr == ""
+    assert "private" not in stdout
+    payload = json.loads(stdout)
+    assert set(payload) == {"schema_version", "command", "status", "runtime"}
+    assert (payload["schema_version"], payload["command"], payload["status"]) == (1, "diagnostics", status)
+    if pdf_metadata is None:
+        assert payload["runtime"] is None
+    else:
+        assert payload["runtime"]["pymupdf_metadata"] == pdf_metadata
 
 
 @pytest.mark.parametrize("case,exit_code", [("valid", 0), ("unsupported", 2), ("missing", 2)])
@@ -171,7 +229,7 @@ def test_source_preflight_cli_is_read_only_and_uses_builtins(tmp_path, case, sta
     )
     originals = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
     result = subprocess.run(
-        [sys.executable, "-B", "-c", _PREFLIGHT_SUBPROCESS, "preflight", str(source), "--json"],
+        [sys.executable, "-B", "-c", _READ_ONLY_CLI_SUBPROCESS, "preflight", str(source), "--json"],
         cwd=tmp_path,
         env={
             **{key: value for key, value in os.environ.items()
