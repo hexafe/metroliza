@@ -1787,3 +1787,32 @@ def test_nonsemantic_legend_custom_keys_keep_original_lookup_count(axis):
     events.clear()
     assert adapter._canonical_legend_key(trace) is None
     assert events == [axis]
+
+
+def test_grouped_histogram_default_path_adds_exact_shared_limits_only_when_active():
+    pytest.importorskip("hexafe_plotstats.adapters.metroliza")
+    exact = {"LSL": 9.0004, "Nominal": 10.12345, "USL": 11.2504}
+
+    def build(limits):
+        payload = _preview_histogram_payload()
+        for key in ("spec_limits", "lsl", "nominal", "usl"):
+            payload.pop(key, None)
+        payload["limits"] = limits
+        spec = build_plotstats_dashboard_spec(payload, title="Grouped", static=True)
+        named = {label: [t for t in spec["data"] if str(t.get("name") or "").startswith(f"{label}=")] for label in exact}
+        return spec, named
+
+    def bars_and_means(spec):
+        return [t for t in spec["data"] if t.get("type") == "bar" or "Mean=" in str(t.get("name"))]
+
+    spec, named = build({"lsl": 9.0004, "nominal": 10.12345, "usl": 11.2504})
+    for label, value in exact.items():
+        (trace,) = named[label]
+        assert trace["x"] == [value, value]
+        assert trace["y"][0] == 0.0 and trace["y"][1] > 0.0
+        assert str(value) not in trace["name"]
+        assert trace.get("showlegend") is True and trace.get("visible") != "legendonly"
+    baseline, baseline_named = build({"lsl": None, "nominal": None, "usl": None})
+    assert not any(baseline_named.values())
+    assert bars_and_means(spec) == bars_and_means(baseline)
+    assert sum(t.get("type") == "bar" for t in spec["data"]) >= 2

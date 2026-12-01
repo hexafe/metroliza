@@ -965,6 +965,11 @@ class TestGroupAnalysisService(unittest.TestCase):
         self.assertFalse(metric['capability_allowed'])
         self.assertGreater(len(metric['pairwise_rows']), 0)
         self.assertEqual(len(metric['descriptive_stats']), 2)
+        self.assertEqual(
+            metric['chart_payload']['spec_limits'],
+            {'lsl': None, 'nominal': None, 'usl': None},
+        )
+        self.assertEqual(len(metric['chart_payload']['all_values']), 8)
         self.assertTrue(all(row['cp'] is None for row in metric['descriptive_stats']))
         self.assertTrue(all(row['capability'] is None for row in metric['descriptive_stats']))
         self.assertEqual(metric['capability']['status'], 'not_applicable')
@@ -1000,6 +1005,11 @@ class TestGroupAnalysisService(unittest.TestCase):
         self.assertEqual(metric['analysis_restriction_label'], 'Descriptive only')
         self.assertEqual(metric['pairwise_rows'], [])
         self.assertEqual(len(metric['descriptive_stats']), 2)
+        self.assertEqual(
+            metric['chart_payload']['spec_limits'],
+            {'lsl': None, 'nominal': None, 'usl': None},
+        )
+        self.assertEqual(len(metric['chart_payload']['all_values']), 8)
         diagnostics_row = payload['diagnostics']['metric_diagnostics_rows'][0]
         self.assertEqual(diagnostics_row['spec_status_label'], 'Nominal differs')
         self.assertEqual(diagnostics_row['included_in_light'], 'YES')

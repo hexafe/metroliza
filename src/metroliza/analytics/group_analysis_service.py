@@ -360,8 +360,9 @@ def _round_display_value_adj_p(value):
     return _round_display_value(value, precision=4)
 
 
-def _build_metric_chart_payload(*, grouped_values, spec_payload):
-    """Build optional chart-render payload from grouped numeric vectors."""
+def _build_metric_chart_payload(*, grouped_values, spec_payload, spec_status):
+    """Build chart data and show reference lines only for a shared valid spec."""
+    shared_spec = spec_payload if spec_status == 'EXACT_MATCH' else {}
     groups = []
     all_values = []
     for group_name in sorted(grouped_values):
@@ -375,9 +376,9 @@ def _build_metric_chart_payload(*, grouped_values, spec_payload):
         'groups': groups,
         'all_values': [float(value) for value in all_values],
         'spec_limits': {
-            'lsl': spec_payload.get('lsl'),
-            'nominal': spec_payload.get('nominal'),
-            'usl': spec_payload.get('usl'),
+            'lsl': shared_spec.get('lsl'),
+            'nominal': shared_spec.get('nominal'),
+            'usl': shared_spec.get('usl'),
         },
     }
 
@@ -1868,6 +1869,7 @@ def _assemble_metric_payload(
             _build_metric_chart_payload(
                 grouped_values=metric_partition['grouped_values'],
                 spec_payload=statistical_spec_payload,
+                spec_status=spec_status,
             )
             if include_chart_payloads
             else None
