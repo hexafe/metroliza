@@ -16,6 +16,7 @@ from metroliza.shared.safe_bugreport import (
     build_bug_report_markdown,
 )
 from metroliza.parsing import parse_reports_thread as parse_thread_module
+from metroliza.parsing import report_batch
 
 
 def _synthetic_cmm_parser(parse_backend, persistence_backend):
@@ -164,7 +165,7 @@ def test_two_stage_cancel_flush_marks_observation_incomplete_without_late_events
         cancellation["requested"] = True
         yield second
 
-    monkeypatch.setattr(parse_thread_module, "as_completed", controlled_as_completed)
+    monkeypatch.setattr(report_batch, "as_completed", controlled_as_completed)
     result = parse_new_reports(
         [report_a, report_b],
         set(),
@@ -231,8 +232,8 @@ def test_submitted_running_future_counts_before_worker_entry_and_pending_cancel_
         cancellation["requested"] = True
         yield executor_instances[0].futures[0]
 
-    monkeypatch.setattr(parse_thread_module, "ThreadPoolExecutor", make_executor)
-    monkeypatch.setattr(parse_thread_module, "as_completed", cancel_before_worker_entry)
+    monkeypatch.setattr(report_batch, "ThreadPoolExecutor", make_executor)
+    monkeypatch.setattr(report_batch, "as_completed", cancel_before_worker_entry)
     reports = []
     for name in ("private-running.pdf", "private-pending.pdf"):
         report = tmp_path / name

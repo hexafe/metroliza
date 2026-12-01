@@ -129,6 +129,16 @@ Python plugins and acquire a lock in the profile store. The source-only CLI in
 [#942](https://github.com/hexafe/metroliza/issues/942) uses the same scanner and resolver
 with a built-in registry snapshot, in one process and without a destination database.
 
+`metroliza.parsing.report_batch.parse_new_reports` executes the selected batch without
+importing Qt. It takes the parser factory and repository write callback from its caller.
+The batch reports progress as the processed and total file counts, cooperates with the
+caller's cancellation callback, and returns a `ParseBatchResult`. The counters distinguish
+imported, duplicate, skipped, changed, failed and cancelled files. `ParseReportsThread`
+owns review-plan and destination checks, transaction checkpoints, signals, and rendering
+the outcome for Desktop. It calls the same batch function. The synthetic CMM fixture
+exercises parsing and SQLite persistence in serial and two-stage threaded execution,
+with Qt imports blocked.
+
 ### 4.3 Report query, filtering, and grouping
 
 1. UI collects user choices and constructs typed filter/group contracts.

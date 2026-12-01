@@ -12,7 +12,7 @@ import zipfile
 
 import pytest
 
-from metroliza.parsing import report_parser_factory
+from metroliza.parsing import report_batch, report_parser_factory
 from metroliza.parsing.cmm_report_parser import CMMReportParser
 from metroliza.parsing.parse_reports_thread import ParseReportsThread, ReportImportReceipt, parse_new_reports
 from metroliza.parsing.source_inspection import SourceInspectionContext
@@ -783,8 +783,6 @@ def test_drift_after_preparation_creates_no_database(tmp_path, monkeypatch, two_
 @pytest.mark.parametrize("two_stage", (False, True))
 @pytest.mark.parametrize("cancel_at", ("preparation", "approval", "transaction"))
 def test_cancellation_at_atomic_boundary_keeps_disjoint_real_outcomes(tmp_path, monkeypatch, two_stage, cancel_at):
-    from metroliza.parsing import parse_reports_thread as worker_module
-
     source = tmp_path / "reports"
     _write_unique_reports(source, 2)
     database = tmp_path / "cancel-boundary.db"
@@ -792,7 +790,7 @@ def test_cancellation_at_atomic_boundary_keeps_disjoint_real_outcomes(tmp_path, 
     worker = ParseReportsThread(plan)
     seam = {
         "preparation": (CMMReportParser, "prepare_for_two_stage_pipeline"),
-        "approval": (worker_module, "_require_prepared_report_approval"),
+        "approval": (report_batch, "_require_prepared_report_approval"),
         "transaction": (ReportRepository, "import_report_if_absent"),
     }[cancel_at]
     original = getattr(*seam)
@@ -2163,7 +2161,7 @@ def test_two_stage_cancellation_keeps_completed_atomic_report_and_exact_counts(
     persistence_thread_ids = []
 
     monkeypatch.setattr(
-        "metroliza.parsing.parse_reports_thread.as_completed",
+        "metroliza.parsing.report_batch.as_completed",
         lambda futures: iter(futures),
     )
 
