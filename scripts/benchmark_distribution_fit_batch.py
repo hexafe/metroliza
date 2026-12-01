@@ -126,23 +126,16 @@ def _run_marshaling_benchmark(*, groups: int, samples: int, repeats: int, seed: 
     }
 
 
-def _outside_probability_tolerance() -> float:
-    if native_candidate_fit_backend_available():
-        return _NATIVE_FIT_RISK_TOLERANCE
-    return _STRICT_RISK_TOLERANCE
-
-
-def _ranking_metric_tolerance(metric_key: str) -> float:
-    if native_candidate_fit_backend_available():
-        return _NATIVE_FIT_RANKING_METRIC_TOLERANCES[metric_key]
-    if native_candidate_metrics_backend_available():
-        return _NATIVE_METRICS_RANKING_METRIC_TOLERANCES[metric_key]
-    return _STRICT_RANKING_METRIC_TOLERANCES[metric_key]
-
-
-def _validate_parity(baseline, candidate, *, full_ranking=False):
+def _validate_parity(baseline, candidate, *, full_ranking=False, candidate_fit_batch_mode='auto'):
+    native_fit = candidate_fit_batch_mode != 'legacy' and native_candidate_fit_backend_available()
+    outside_probability_tolerance = _NATIVE_FIT_RISK_TOLERANCE if native_fit else _STRICT_RISK_TOLERANCE
+    if native_fit:
+        ranking_tolerances = _NATIVE_FIT_RANKING_METRIC_TOLERANCES
+    elif native_candidate_metrics_backend_available():
+        ranking_tolerances = _NATIVE_METRICS_RANKING_METRIC_TOLERANCES
+    else:
+        ranking_tolerances = _STRICT_RANKING_METRIC_TOLERANCES
     mismatches = []
-    outside_probability_tolerance = _outside_probability_tolerance()
     for metric, grouped in baseline.items():
         for group, row in grouped.items():
             compare = candidate[metric][group]
@@ -152,9 +145,7 @@ def _validate_parity(baseline, candidate, *, full_ranking=False):
                 mismatches.append((metric, group, 'selected_model', left_model, right_model))
             left_risk = (row.get('risk_estimates') or {}).get('outside_probability')
             right_risk = (compare.get('risk_estimates') or {}).get('outside_probability')
-            if left_risk is None and right_risk is None:
-                continue
-            if (
+            if (left_risk is not None or right_risk is not None) and (
                 left_risk is None
                 or right_risk is None
                 or abs(float(left_risk) - float(right_risk)) > outside_probability_tolerance
@@ -178,7 +169,7 @@ def _validate_parity(baseline, candidate, *, full_ranking=False):
                         if (
                             lv is None
                             or rv is None
-                            or abs(float(lv) - float(rv)) > _ranking_metric_tolerance(key)
+                            or abs(float(lv) - float(rv)) > ranking_tolerances[key]
                         ):
                             mismatches.append((metric, group, f'ranking_{idx}_{key}', lv, rv))
     return mismatches
@@ -315,7 +306,9 @@ def main():
             candidate_kernel_mode=mode,
             candidate_fit_batch_mode='legacy',
         )
-        kernel_mismatches = _validate_parity(python_results, kernel_results, full_ranking=True)
+        kernel_mismatches = _validate_parity(
+            python_results, kernel_results, full_ranking=True, candidate_fit_batch_mode='legacy',
+        )
         kernel_speedup = python_seconds / kernel_seconds if kernel_seconds > 0 else float('inf')
         kernel_payload = {
             'python_seconds': float(python_seconds),
@@ -336,7 +329,7 @@ def main():
     batch_native_payload = None
     if args.batch_native_benchmark:
         native_mode = 'native' if native_candidate_metrics_backend_available() else 'auto'
-        legacy_seconds, legacy_results = _run_batch(
+        batch_legacy_seconds, batch_legacy_results = _run_batch(
             fixture,
             candidate_kernel_mode=native_mode,
             candidate_fit_batch_mode='legacy',
@@ -346,17 +339,19 @@ def main():
             candidate_kernel_mode=native_mode,
             candidate_fit_batch_mode='native',
         )
-        native_mismatches = _validate_parity(legacy_results, native_results, full_ranking=True)
-        native_speedup = legacy_seconds / native_seconds if native_seconds > 0 else float('inf')
+        native_mismatches = _validate_parity(
+            batch_legacy_results, native_results, full_ranking=True, candidate_fit_batch_mode='native',
+        )
+        native_speedup = batch_legacy_seconds / native_seconds if native_seconds > 0 else float('inf')
         batch_native_payload = {
-            'legacy_seconds': float(legacy_seconds),
+            'legacy_seconds': float(batch_legacy_seconds),
             'native_seconds': float(native_seconds),
             'native_mode': native_mode,
             'native_speedup': float(native_speedup),
             'ranking_parity_mismatches': int(len(native_mismatches)),
         }
         print(f"batch_native_mode={native_mode}")
-        print(f"batch_native_legacy_seconds={legacy_seconds:.4f}")
+        print(f"batch_native_legacy_seconds={batch_legacy_seconds:.4f}")
         print(f"batch_native_seconds={native_seconds:.4f}")
         print(f"batch_native_speedup_x={native_speedup:.2f}")
         print(f"batch_native_ranking_parity_mismatches={len(native_mismatches)}")

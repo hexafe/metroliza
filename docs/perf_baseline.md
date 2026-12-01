@@ -218,6 +218,15 @@ non-empty pixel count, and peak RSS when the platform exposes it.
   - `--samples 120`
 - Required parity check:
   - `parity_mismatches` must remain `0`.
+  - When enabled, `--candidate-kernel-benchmark` and `--batch-native-benchmark`
+    require zero ranking mismatches for every group, including groups without
+    specification limits. Risk estimates are checked separately when available.
+    The kernel-only comparison uses the metric tolerances with the same fit
+    on each side. The native-batch comparison also allows variation in fitted
+    parameters within the native-fit tolerances.
+- The top-level timings compare the per-group baseline with the standard batch
+  path. The optional native comparison reports its legacy-batch and native-batch
+  timings separately under `batch_native` in the JSON file.
 
 ## 3) Comparison-stats CI and pairwise flows
 

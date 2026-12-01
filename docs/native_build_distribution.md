@@ -156,14 +156,25 @@ tests compare the returned percentile endpoints with the Python implementation f
 - CI's native-artifacts job now runs `tests/test_native_chart_renderer_smoke.py` against the compiled wheel so histogram, distribution, IQR, and trend all prove native dispatch with planner-built resolved specs attached, and it also runs a focused export-runtime fast-path contract smoke for the extended summary-sheet charts.
 - In the export runtime, histogram, distribution, IQR, and trend use planner-driven resolved specs on the native fast-path only when native mode is opted in and the chart kind is enabled for rollout.
 
-### Distribution fit (`src/metroliza/native_bridges/distribution_fit_native.py`)
+### Distribution fit (`src/metroliza/native_bridges/distribution_fit_candidate_native.py`)
 
 - Candidate-kernel backend selection is controlled by `METROLIZA_DISTRIBUTION_FIT_KERNEL` (`auto`/`native`/`python`).
 - `auto` (default) is availability-driven: native candidate kernels are attempted when present and otherwise Python fallback remains active.
-- `native` requires native candidate-kernel execution semantics (no silent mode switch to Python).
+- `native` requests the native candidate kernel. A missing symbol produces an explicit
+  unsupported result at the bridge. The analysis service fills missing metrics
+  through its existing fallback paths, including SciPy. The benchmark reports
+  the requested candidate-kernel mode. Check backend diagnostics to confirm
+  which native metrics and fit symbols are available.
 - `python` forces pure-Python candidate metrics and skips native dispatch.
 - `_metroliza_distribution_fit_native` now exports native candidate metric kernels and native batch fit-parameter estimation.
-- The current native fit batch covers the full current candidate pool: `norm`, `skewnorm`, `halfnorm`, `foldnorm`, `gamma`, `weibull_min`, `lognorm`, and `johnsonsu`.
+- The low-level native fit-parameter symbol (`compute_candidate_fit_params_batch`) accepts
+  `norm`, `skewnorm`, `halfnorm`, `foldnorm`, `gamma`, `weibull_min`, `lognorm`, and `johnsonsu`.
+- In native batch mode, the analysis service fits Johnson SU parameters per group with
+  `scipy.stats.johnsonsu.fit` and uses the configured backend for its metrics. This preserves
+  ranking parity on the default synthetic distribution benchmark. The remaining candidates
+  use native batch fitting when available. [#918](https://github.com/hexafe/metroliza/issues/918)
+- Legacy batch mode uses the reference fitters for all candidate parameters and native batch
+  kernels for metrics when available.
 - Backend diagnostics expose both `metrics_available` and `fit_available` for the distribution-fit candidate bridge.
 
 ### Group stats coercion (`src/metroliza/native_bridges/group_stats_native.py`)
