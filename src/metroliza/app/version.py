@@ -1,14 +1,16 @@
-RELEASE_VERSION = "0.8.0-dev.10"
+RELEASE_VERSION = "0.8.0-dev.11"
 # Deprecated import compatibility only; actual build time is provenance.built_at_utc.
 VERSION_DATE = ""
 VERSION_LABEL = RELEASE_VERSION
-CURRENT_RELEASE_HIGHLIGHT = 'Restores startup feedback while the Windows portable app unpacks.'
+CURRENT_RELEASE_HIGHLIGHT = 'Reconnect moved Reports inputs, check sources from the command line and open help from the current workflow.'
 PUBLIC_VERSION_LABEL = VERSION_LABEL
 
 release_notes = f"""
     <br><b>Current version {PUBLIC_VERSION_LABEL}:</b><br>
     <br><b>New features:</b><br>
-    - See the Metroliza splash while the Windows portable EXE unpacks<br>
+    - Reconnect moved files when reopening a Reports workspace<br>
+    - Check report sources and inspect saved projects from the command line<br>
+    - Open contextual help from Reports, Production analytics, Realtime Monitor and CSV Summary<br>
     <br><b>Migrations:</b><br>
     The changelog lists no migration steps for this version.<br>
     <br><b>Known limitations:</b><br>
@@ -18,6 +20,7 @@ release_notes = f"""
 
     <br><b>Earlier development highlights:</b><br>
     <br><b>Features:</b><br>
+    - See the Metroliza splash while the Windows portable EXE unpacks<br>
     - Run a CSV recipe on several files and see both output names up front<br>
     - Choose between reports containing NOK and only NOK measurements<br>
     - Reopen a saved workspace, restore a database backup to a new file, and find recent results in analysis history<br>
