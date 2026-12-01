@@ -2711,11 +2711,12 @@ def test_w1_csv_last_run_survives_completion(monkeypatch, tmp_path, outcome):
             assert path.name in row.summary.text()
             assert completion_calls[-1]["artifacts"] == (path,)
             buttons = {button.text(): button for button in row.findChildren(export_ui.QPushButton)}
-            assert set(buttons) == {"Open dashboard", "Show in folder"}
+            assert set(buttons) == {"Open dashboard", "Show in folder", "Copy paths"}
             for button in buttons.values():
                 button.click()
             assert [url.toLocalFile() for url in opened] == [str(path)]
             assert revealed == [path]
+            assert QApplication.clipboard().text() == str(path.absolute())
         else:
             assert not row.findChildren(export_ui.QPushButton)
     finally:

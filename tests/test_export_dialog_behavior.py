@@ -1216,6 +1216,7 @@ def test_w1_completion_actions_only_for_produced_files(monkeypatch, tmp_path, pr
     for path in paths:
         path.touch()
     (tmp_path / "stale.xlsx").touch()
+    QApplication.clipboard().setText("previous")
     opened, revealed = [], []
     monkeypatch.setattr(export_dialog.QDesktopServices, "openUrl", lambda url: opened.append(url) or True)
     monkeypatch.setattr(export_dialog, "reveal_file_in_explorer", lambda path: revealed.append(Path(path)))
@@ -1224,7 +1225,7 @@ def test_w1_completion_actions_only_for_produced_files(monkeypatch, tmp_path, pr
         buttons = {button.text(): button for button in box.buttons()}
         expected = {"OK"}
         if produced:
-            expected.add("Show in folder")
+            expected.update({"Show in folder", "Copy paths"})
         if "book.xlsx" in produced:
             expected.add("Open workbook")
         if "dash.html" in produced:
@@ -1239,6 +1240,7 @@ def test_w1_completion_actions_only_for_produced_files(monkeypatch, tmp_path, pr
     export_dialog.show_export_result_message(None, "info", "Done", "Done", artifacts=(*paths, tmp_path / "missing.html"))
     assert {url.toLocalFile() for url in opened} == {str(path) for path in paths}
     assert revealed == list(paths[:1])
+    assert QApplication.clipboard().text() == ("\n".join(map(str, paths)) if produced else "previous")
 
 
 @pytest.mark.parametrize("modeless", [False, True])
@@ -1367,6 +1369,7 @@ def test_w1_export_retains_typed_outcome_after_acknowledge(monkeypatch, tmp_path
         "workbook", "Workbook", ExportArtifactStatus.COMPLETE if completed else ExportArtifactStatus.FAILED,
         True, str(path),
     ),), ())
+    QApplication.clipboard().setText("previous")
     opened, revealed = [], []
     monkeypatch.setattr(export_dialog.QDesktopServices, "openUrl", lambda url: opened.append(url) or True)
     monkeypatch.setattr(export_dialog, "reveal_file_in_explorer", lambda path: revealed.append(Path(path)))
@@ -1386,15 +1389,26 @@ def test_w1_export_retains_typed_outcome_after_acknowledge(monkeypatch, tmp_path
             button.click()
         assert [url.toLocalFile() for url in opened] == ([str(path)] if completed else [])
         assert revealed == ([path] if completed else [])
+        assert QApplication.clipboard().text() == (str(path) if completed else "previous")
         if completed:
             warnings = []
             monkeypatch.setattr(export_dialog.QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+            QApplication.clipboard().setText("previous")
             path.unlink()
             for button in row.findChildren(export_dialog.QPushButton):
                 button.click()
             assert len(opened) == len(revealed) == 1
             assert all("was moved or deleted" in warning and str(path) in warning for warning in warnings)
-            assert len(warnings) == 2
+            assert len(warnings) == 3  # Open workbook, Show in folder and Copy paths.
+            assert QApplication.clipboard().text() == "previous"
+            path.touch()
+            row.set_result("completed", (path,), validate=lambda _path: False)
+            warnings.clear()
+            for button in row.findChildren(export_dialog.QPushButton):
+                button.click()
+            assert len(warnings) == 3 and all("replaced after the analysis" in warning for warning in warnings)
+            assert QApplication.clipboard().text() == "previous"
+            assert len(opened) == len(revealed) == 1
     finally:
         dialog.export_thread = None
         dialog.close()

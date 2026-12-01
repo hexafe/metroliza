@@ -13,6 +13,8 @@ from PyQt6.QtWidgets import QLabel, QMessageBox, QPushButton, QHBoxLayout, QVBox
 
 logger = logging.getLogger(__name__)
 
+COPY_PATHS_LABEL = "Copy paths"
+
 
 def existing_result_files(paths):
     """Accept only explicitly produced local workbook/dashboard files."""
@@ -30,15 +32,22 @@ def export_result_files(result):
     )
 
 
+def _result_file_is_current(parent, path, validate=None):
+    """Warn and return False unless the file still exists and passes its replacement check."""
+    if not path.is_file():
+        QMessageBox.warning(parent, "Output unavailable", f"{path}\nThis file was moved or deleted. Locate it or run again.")
+        return False
+    if validate is not None and not validate(path):
+        QMessageBox.warning(parent, "Output changed", "This file was replaced after the analysis. Open its newer run or run again.")
+        return False
+    return True
+
+
 def activate_result_file(parent, path, _checked=False, *, reveal=None, validate=None):
     """Revalidate at every click; never substitute a different output."""
     path = Path(path)
     try:
-        if not path.is_file():
-            QMessageBox.warning(parent, "Output unavailable", f"{path}\nThis file was moved or deleted. Locate it or run again.")
-            return
-        if validate is not None and not validate(path):
-            QMessageBox.warning(parent, "Output changed", "This file was replaced after the analysis. Open its newer run or run again.")
+        if not _result_file_is_current(parent, path, validate):
             return
         if reveal is not None:
             reveal(path)
@@ -51,6 +60,20 @@ def activate_result_file(parent, path, _checked=False, *, reveal=None, validate=
         # A nested native dialog may have destroyed the owner.
         if parent is None or not sip.isdeleted(parent):
             QMessageBox.warning(parent, "Unable to open output", f"Could not open {path}. Check that it exists and try again.\n{type(exc).__name__}")
+
+
+def copy_result_paths(parent, paths, _checked=False, *, validate=None):
+    """Copy all displayed paths or none: every file must pass the click-time checks first."""
+    from PyQt6.QtWidgets import QApplication
+
+    paths = tuple(Path(path) for path in paths)
+    try:
+        if paths and all(_result_file_is_current(parent, path, validate) for path in paths):
+            QApplication.clipboard().setText("\n".join(str(path.absolute()) for path in paths))
+    except Exception as exc:
+        logger.warning("Copying result paths failed: %s", type(exc).__name__)
+        if parent is None or not sip.isdeleted(parent):
+            QMessageBox.warning(parent, "Unable to copy paths", f"Could not copy the output paths.\n{type(exc).__name__}")
 
 
 def open_local_link(parent, path):
@@ -70,8 +93,11 @@ def _reveal(path):
 
 
 def add_result_actions(parent, paths, add_button, *, labels=("Open workbook", "Open dashboard", "Show in folder"),
-                       validate=None):
-    """Use the same labels, URLs and safety checks in messages and retained rows."""
+                       validate=None, copy_label=None):
+    """Use the same labels, URLs and safety checks in messages and retained rows.
+
+    A non-empty copy_label opts in to one button that copies the displayed paths.
+    """
     paths = existing_result_files(paths)
     for suffixes, label in (({".xlsx"}, labels[0]), ({".html", ".htm"}, labels[1])):
         for path in paths:
@@ -85,6 +111,11 @@ def add_result_actions(parent, paths, add_button, *, labels=("Open workbook", "O
         button.setAccessibleName(labels[2])
         button.setToolTip(str(paths[0]))
         button.clicked.connect(partial(activate_result_file, parent, paths[0], reveal=_reveal, validate=validate))
+        if copy_label:
+            button = add_button(copy_label)
+            button.setAccessibleName(copy_label)
+            button.setToolTip("\n".join(str(path) for path in paths))
+            button.clicked.connect(partial(copy_result_paths, parent, paths, validate=validate))
 
 
 class LastResultRow(QWidget):
@@ -138,6 +169,6 @@ class LastResultRow(QWidget):
             self.actions.addWidget(button)
             return button
 
-        add_result_actions(self.window(), paths, add_button, validate=validate)
+        add_result_actions(self.window(), paths, add_button, validate=validate, copy_label=COPY_PATHS_LABEL)
         self.actions.addStretch(1)
         self.show()

@@ -25,7 +25,7 @@ from metroliza.exporting.export_dialog_service import (
 from metroliza.exporting.export_outcomes import sanitize_export_diagnostics, derive_export_run_result
 from metroliza.exporting.report_export_context import REPORT_SCOPE_KEY, ReportExportScope, export_settings
 from metroliza.ui.result_actions import (
-    LastResultRow, add_result_actions, export_result_files, open_local_link,
+    COPY_PATHS_LABEL, LastResultRow, add_result_actions, export_result_files, open_local_link,
 )
 from metroliza.exporting.output_publication import (
     OutputConsent, conflicting_outputs, free_copy_path, output_paths,
@@ -261,7 +261,9 @@ def _add_export_result_actions(dialog, *, excel_file, diagnostics, artifacts=Non
         return None, None
     paths = (excel_file,) if artifacts is None else artifacts
     parent = dialog.parent()
-    add_result_actions(parent, paths, lambda text: dialog.addButton(text, button_role.ActionRole))
+    add_result_actions(
+        parent, paths, lambda text: dialog.addButton(text, button_role.ActionRole), copy_label=COPY_PATHS_LABEL,
+    )
     copy_button = (
         dialog.addButton("Copy diagnostics", button_role.ActionRole)
         if diagnostics
