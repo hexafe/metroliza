@@ -9,7 +9,9 @@ import sys
 
 import pytest
 
-from metroliza.app.workspace_file import write_workspace
+from metroliza.app.workspace_file import (
+    WorkspaceFormatInspection, inspect_workspace, read_workspace, write_workspace,
+)
 from metroliza.app import cli
 from metroliza.ui.workspace_context import WorkspaceSnapshot
 
@@ -192,6 +194,186 @@ def test_workspace_cli_sanitizes_execution_failure(monkeypatch, capsys, failure,
     assert stderr == ""
 
 
+_INSPECTION_SUBPROCESS = """
+import importlib.abc
+import os
+import runpy
+import sys
+
+attempts = []
+references = os.environ['METROLIZA_TEST_REFERENCES']
+
+def deny(event):
+    attempts.append(event)
+    raise AssertionError(event)
+
+class ForbiddenImports(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.partition('.')[0] in {'PyQt6', 'matplotlib'} or fullname.startswith(
+            ('metroliza.reports', 'metroliza.parsing', 'metroliza.ui', 'metroliza.charts')
+        ):
+            deny(fullname)
+
+def audit(event, args):
+    if event.startswith(('socket.', 'sqlite3.')) or event in {
+        'subprocess.Popen', 'os.fork', 'os.exec', 'os.posix_spawn', 'os.system', 'os.mkdir', 'os.rename',
+        'os.truncate', 'os.remove', 'os.rmdir', 'os.chmod', 'os.utime', 'os.symlink', 'os.link',
+        'shutil.copyfile', 'tempfile.mkstemp',
+    }:
+        deny(event)
+    if event == 'open' and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
+        deny('open for writing')
+    if event in {'open', 'os.listdir', 'os.scandir'} and isinstance(args[0], (str, bytes)):
+        if os.fsdecode(args[0]).startswith(references):
+            deny('access to a saved reference')
+
+sys.meta_path.insert(0, ForbiddenImports())
+sys.addaudithook(audit)
+try:
+    runpy.run_module('metroliza.app.cli', run_name='__main__', alter_sys=True)
+finally:
+    assert not attempts, attempts
+"""
+
+
+@pytest.mark.parametrize("case,status,version", [("current", "supported", 3), ("future", "newer", 99)])
+def test_inspect_workspace_cli_reports_version_without_loading_state(tmp_path, case, status, version):
+    references = tmp_path / "references"
+    folder = references / "private-token-926 reports"
+    folder.mkdir(parents=True)
+    (folder / "measurement.pdf").write_bytes(b"synthetic report")
+    database = references / "private-token-926.sqlite"
+    database.write_bytes(b"synthetic database")
+    workspace = tmp_path / "workspaces" / "analysis.metroliza-workspace"
+    workspace.parent.mkdir()
+    if case == "current":
+        write_workspace(workspace, WorkspaceSnapshot(1, str(folder), str(database)), "reports")
+    else:
+        workspace.write_text(json.dumps({
+            "version": version,
+            "private-token-926": ["unknown", {"nested": "private-token-926"}],
+            "state": {
+                "page": "private-token-926",
+                "source": {"path": str(folder), "digest": "private-token-926", "unknown": True},
+                "database": {"relative_path": database.name, "path": str(database)},
+                "credentials": "private-token-926",
+            },
+        }), encoding="utf-8")
+    originals = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    entries = sorted(tmp_path.rglob("*"))
+
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", _INSPECTION_SUBPROCESS, "inspect-workspace", str(workspace), "--json"],
+        cwd=tmp_path,
+        env={
+            **{key: value for key, value in os.environ.items()
+               if key not in {"DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"}},
+            "PYTHONPATH": str(ROOT / "src"),
+            "METROLIZA_TEST_REFERENCES": str(references),
+        },
+        text=True, capture_output=True, timeout=10, check=False,
+    )
+
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert result.stderr == ""
+    assert "private-token-926" not in result.stdout
+    assert json.loads(result.stdout) == {
+        "schema_version": 1, "command": "inspect-workspace", "status": status, "format_version": version,
+    }
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == originals
+    assert sorted(tmp_path.rglob("*")) == entries
+
+
+@pytest.mark.parametrize("version,outcome", [(1, "has a reader"), (3, "has a reader"), (4, "is newer")])
+def test_inspect_workspace_cli_text_output_states_only_the_format(tmp_path, capsys, version, outcome):
+    workspace = tmp_path / "private-token-926.metroliza-workspace"
+    workspace.write_text(json.dumps({"version": version, "state": {"page": "private-token-926"}}), encoding="utf-8")
+    assert cli.main(["inspect-workspace", str(workspace)]) == 0
+    stdout, stderr = capsys.readouterr()
+    assert f"Workspace format version {version} {outcome}" in stdout
+    assert "private-token-926" not in stdout
+    assert stderr == ""
+
+
+_NOT_A_WORKSPACE = [
+    b"", b"\xff", b"null", b"[]", b'"workspace"', b"{",
+    b'{"state": {}}', b'{"version": 3}', b'{"version": 4}', b'{"version": 4, "state": []}',
+    b'{"version": 4, "state": null}', b'{"version": 0, "state": {}}', b'{"version": -4, "state": {}}',
+    b'{"version": true, "state": {}}', b'{"version": 3.0, "state": {}}', b'{"version": "3", "state": {}}',
+    b'{"version": 3, "version": 3, "state": {}}', b'{"version": 4, "version": 5, "state": {}}',
+    b'{"version": 4, "state": {"unknown": 1, "unknown": 2}}',
+    b"[" * 30000,
+    b'{"version": 4, "state": {}, "padding": "' + b"x" * (64 * 1024) + b'"}',
+]
+
+
+@pytest.mark.parametrize("raw", _NOT_A_WORKSPACE, ids=[str(index) for index in range(len(_NOT_A_WORKSPACE))])
+def test_inspect_workspace_rejects_non_workspace_content_like_the_strict_reader(tmp_path, capsys, raw):
+    workspace = tmp_path / "private-token-926.metroliza-workspace"
+    workspace.write_bytes(raw)
+    with pytest.raises(ValueError, match="not a Metroliza workspace"):
+        inspect_workspace(workspace)
+    with pytest.raises(ValueError, match="supported Metroliza workspace"):
+        read_workspace(workspace)
+
+    assert cli.main(["inspect-workspace", str(workspace), "--json"]) == 2
+    stdout, stderr = capsys.readouterr()
+    assert json.loads(stdout) == {
+        "schema_version": 1, "command": "inspect-workspace", "status": "invalid", "format_version": None,
+    }
+    assert stderr == ""
+    assert workspace.read_bytes() == raw
+
+
+@pytest.mark.parametrize("target", ["missing", "folder"])
+def test_inspect_workspace_cli_reports_unreadable_path_without_traceback(tmp_path, capsys, target):
+    workspace = tmp_path / "private-token-926.metroliza-workspace"
+    if target == "folder":
+        workspace.mkdir()
+    assert cli.main(["inspect-workspace", str(workspace)]) == 2
+    stdout, stderr = capsys.readouterr()
+    assert stdout == ""
+    assert stderr == "Could not inspect a Metroliza workspace.\n"
+
+
+def test_inspection_does_not_make_a_newer_or_extended_workspace_loadable(tmp_path, capsys):
+    newer = tmp_path / "newer.metroliza-workspace"
+    newer.write_text('{"version": 4, "state": {"unknown": "private-token-926"}}', encoding="utf-8")
+    assert inspect_workspace(newer) == WorkspaceFormatInspection(4, False)
+    with pytest.raises(ValueError, match="supported Metroliza workspace"):
+        read_workspace(newer)
+    assert cli.main(["validate-workspace", str(newer), "--json"]) == 2
+    assert json.loads(capsys.readouterr().out) == {
+        "schema_version": 1, "command": "validate-workspace", "status": "invalid",
+    }
+
+    extended = tmp_path / "extended.metroliza-workspace"
+    extended.write_text(
+        '{"version": 3, "unknown": 1, "state": {"page": "reports", "source": null, "database": null}}',
+        encoding="utf-8",
+    )
+    assert inspect_workspace(extended) == WorkspaceFormatInspection(3, True)
+    with pytest.raises(ValueError):
+        read_workspace(extended)
+
+
+@pytest.mark.parametrize("failure,status,exit_code", [
+    (KeyboardInterrupt(), "cancelled", 130),
+    (RuntimeError("private path"), "error", 1),
+])
+def test_inspect_workspace_cli_sanitizes_execution_failure(monkeypatch, capsys, failure, status, exit_code):
+    def fail(_workspace):
+        raise failure
+
+    monkeypatch.setattr(cli, "inspect_workspace", fail)
+    assert cli.main(["inspect-workspace", "private.metroliza-workspace", "--json"]) == exit_code
+    stdout, stderr = capsys.readouterr()
+    assert json.loads(stdout) == {
+        "schema_version": 1, "command": "inspect-workspace", "status": status, "format_version": None,
+    }
+    assert stderr == ""
+
+
 @pytest.mark.parametrize("case,status,exit_code", [
     ("valid", "ready", 0), ("mixed", "issues", 2),
     ("denied", "issues", 2), ("denied-file", "issues", 2), ("denied-root", "issues", 2),
@@ -287,6 +469,7 @@ def test_source_preflight_cli_sanitizes_execution_failure(monkeypatch, capsys, f
     ["--json", "preflight", "reports", "private-token-1872"],
     ["private-token-1872", "preflight", "reports"],
     ["validate-workspace", "file.metroliza-workspace", "private-token-1872", "--json"],
+    ["inspect-workspace", "file.metroliza-workspace", "private-token-1872", "--json"],
     ["private-token-1872", "reports"],
 ])
 def test_cli_usage_errors_omit_arguments(capsys, arguments):

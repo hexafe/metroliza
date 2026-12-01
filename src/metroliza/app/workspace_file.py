@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 WORKSPACE_FILTER = "Metroliza workspace (*.metroliza-workspace)"
 _MAX_WORKSPACE_BYTES = 64 * 1024
 _WORKSPACE_VERSION = 3
+_SUPPORTED_WORKSPACE_VERSIONS = frozenset({1, 2, _WORKSPACE_VERSION})
 _NON_PORTABLE_PATH_CHARACTERS = re.compile(r'[\x00-\x1f<>:"\\|?*]')
 
 
@@ -75,6 +76,14 @@ class SavedWorkspace:
     source: WorkspaceLocation | None
     database: WorkspaceLocation | None
     report_grouping_draft: ReportGroupingPreset | None = None
+
+
+@dataclass(frozen=True)
+class WorkspaceFormatInspection:
+    """Envelope facts only. Not a validated or loadable workspace."""
+
+    version: int
+    has_reader: bool
 
 
 def _file_digest(path):
@@ -261,16 +270,21 @@ def _read_grouping_draft(raw, database):
     return load_grouping_preset(json.dumps(raw, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
+def _read_workspace_payload(filename):
+    """Read the bounded, duplicate-free JSON document without interpreting any of it."""
+    filename = Path(filename).resolve(strict=True)
+    with filename.open("rb") as stream:
+        content = stream.read(_MAX_WORKSPACE_BYTES + 1)
+    if len(content) > _MAX_WORKSPACE_BYTES:
+        raise ValueError
+    return filename, json.loads(content, object_pairs_hook=_unique_members)
+
+
 def read_workspace(filename):
     try:
-        filename = Path(filename).resolve(strict=True)
-        with filename.open("rb") as stream:
-            content = stream.read(_MAX_WORKSPACE_BYTES + 1)
-        if len(content) > _MAX_WORKSPACE_BYTES:
-            raise ValueError
-        payload = json.loads(content, object_pairs_hook=_unique_members)
+        filename, payload = _read_workspace_payload(filename)
         version = payload["version"]
-        if type(version) is not int or version not in {1, 2, _WORKSPACE_VERSION}:
+        if type(version) is not int or version not in _SUPPORTED_WORKSPACE_VERSIONS:
             raise ValueError
         state = payload["state"]
         if not isinstance(state["page"], str):
@@ -291,3 +305,19 @@ def read_workspace(filename):
         except (ValueError, TypeError, RecursionError) as exc:
             raise ValueError(f"The saved Reports grouping draft is invalid. {exc}") from exc
     return SavedWorkspace(state["page"], source, database, draft)
+
+
+def inspect_workspace(filename) -> WorkspaceFormatInspection:
+    """Report a workspace's format version and whether this build has a reader for it.
+
+    Only the ``version`` and ``state`` envelope is interpreted. Saved locations, unknown fields and
+    the state's contents are never loaded or checked, so newer formats can be inspected.
+    """
+    try:
+        _, payload = _read_workspace_payload(filename)
+        version = payload["version"]
+        if type(version) is not int or version < 1 or not isinstance(payload["state"], dict):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
+        raise ValueError("This file is not a Metroliza workspace.") from exc
+    return WorkspaceFormatInspection(version, version in _SUPPORTED_WORKSPACE_VERSIONS)

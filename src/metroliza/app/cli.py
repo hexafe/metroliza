@@ -14,7 +14,7 @@ from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
 
-from metroliza.app.workspace_file import read_workspace
+from metroliza.app.workspace_file import inspect_workspace, read_workspace
 
 if TYPE_CHECKING:
     from metroliza.parsing.preflight import ParsePreflightResult
@@ -151,6 +151,41 @@ def _run_diagnostics(*, as_json: bool) -> int:
     return exit_code
 
 
+def _write_workspace_result(command, status, message, exit_code, *, as_json, **extra):
+    if as_json:
+        result = {"schema_version": 1, "command": command, "status": status, **extra}
+        sys.stdout.write(json.dumps(result) + "\n")
+    else:
+        stream = sys.stdout if exit_code == 0 else sys.stderr
+        stream.write(message + "\n")
+    return exit_code
+
+
+def _run_inspection(workspace: Path, *, as_json: bool) -> int:
+    format_version = None
+    try:
+        inspection = inspect_workspace(workspace)
+    except (OSError, ValueError):
+        status, message, exit_code = "invalid", "Could not inspect a Metroliza workspace.", 2
+    except KeyboardInterrupt:
+        status, message, exit_code = "cancelled", "Workspace inspection cancelled.", 130
+    except Exception:
+        status, message, exit_code = "error", "Unexpected error while inspecting the workspace.", 1
+    else:
+        format_version, exit_code = inspection.version, 0
+        if inspection.has_reader:
+            status, outcome = "supported", "has a reader in this Metroliza"
+        else:
+            status, outcome = "newer", "is newer than this Metroliza can open"
+        message = (
+            f"Workspace format version {format_version} {outcome}. "
+            "Inspection covers the format metadata."
+        )
+    return _write_workspace_result(
+        "inspect-workspace", status, message, exit_code, as_json=as_json, format_version=format_version,
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run one read-only workspace, source, or runtime check."""
     parser = _RedactedArgumentParser(prog="python -m metroliza.app.cli")
@@ -158,6 +193,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     validate = commands.add_parser("validate-workspace", help="Check saved workspace format.")
     validate.add_argument("workspace", type=Path, help="A saved .metroliza-workspace file.")
     validate.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
+    inspect_command = commands.add_parser("inspect-workspace", help="Inspect only the saved workspace format version.")
+    inspect_command.add_argument("workspace", type=Path, help="A saved .metroliza-workspace file.")
+    inspect_command.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
     preflight = commands.add_parser("preflight", help="Check a report source with built-in parsers.")
     preflight.add_argument("source", type=Path, help="A report file, folder or supported archive.")
     preflight.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
@@ -168,6 +206,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_preflight(args.source, as_json=args.json)
     if args.command == "diagnostics":
         return _run_diagnostics(as_json=args.json)
+    if args.command == "inspect-workspace":
+        return _run_inspection(args.workspace, as_json=args.json)
 
     try:
         read_workspace(args.workspace)
@@ -180,12 +220,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         status, message, exit_code = "valid", "Workspace format is valid.", 0
 
-    if args.json:
-        sys.stdout.write(json.dumps({"schema_version": 1, "command": args.command, "status": status}) + "\n")
-    else:
-        stream = sys.stdout if exit_code == 0 else sys.stderr
-        stream.write(message + "\n")
-    return exit_code
+    return _write_workspace_result(args.command, status, message, exit_code, as_json=args.json)
 
 
 if __name__ == "__main__":
