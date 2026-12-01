@@ -158,6 +158,16 @@ scale factors 1, 1.25, 1.5 and 2, including compact client/frame fit and keyboar
 Existing planner, industrial lifecycle and OCR steps remain independent. These source
 checks do not qualify a packaged EXE or the separately owned diagnostic preview/export.
 
+The `Run native Windows source CLI subprocess contracts` step runs seven tests on the
+Windows core job's Python interpreter. Fresh subprocesses exercise PDF package metadata,
+workspace validation and format inspection, and built-in preflight on ready and mixed
+synthetic PDF sources. The subprocesses work without desktop Qt. The parent pytest
+process loads Qt during collection.
+
+The step runs after the existing Windows smoke probes. It requires successful dependency
+installation and can report results after earlier test failures. Any failure blocks the
+Windows core job. This evidence covers the source CLI on the runner.
+
 ### Coverage Reporting Semantics
 
 - Static and unit test jobs check out full Git history so the bug-sweep validator can
