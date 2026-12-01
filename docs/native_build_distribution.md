@@ -84,13 +84,32 @@ The helper script:
 
 On Windows, prefer CPython 3.11 x64 for release packaging. The helper warns on other interpreter versions because the project CI/wheel path is validated there first.
 
-CI uses `cibuildwheel` and `maturin` to:
+The required [native CI job](ci-policy.md) uses CPython 3.11 and Rust 1.95.0
+to build all five Linux wheels with `maturin build --locked --release`. It
+installs the wheels and checks imports, explicit fallbacks, chart dispatch and
+parser parity. Release platform support also needs evidence from its own build
+and package lanes.
 
-1. build wheels for all native crate manifests,
-2. install a wheel artifact,
-3. run import + minimal smoke checks for each native module,
-4. validate explicit fallback behavior when extensions are intentionally absent,
-5. run parser parity tests.
+## Parity and performance evidence
+
+| Extension | Boundary | Existing reference evidence |
+| --- | --- | --- |
+| CMM parser | Native report text parsing and measurement-row normalization. The Python repository writes the current SQLite schema. The Rust bulk writer targets the legacy schema. | [Parser parity and persistence routing](../tests/test_cmm_parser_parity.py) and the [synthetic parser guardrail](release_checks/cmm_parser_perf_guardrail.md). |
+| Group stats | Coercion of measurement vectors before computation in the shared analytics service | The mixed-type preprocessing scenario in [benchmark_paths.py](../scripts/benchmark_paths.py) compares the Python and native preparation paths. This is distinct from measuring end-to-end reports. |
+| Comparison stats | Native pairwise statistics and bootstrap confidence intervals | [Python/native numerical and fallback cases](../tests/test_comparison_stats.py) and the [comparison benchmark](../scripts/benchmark_comparison_stats.py), which measures input marshaling separately. |
+| Distribution fit | Candidate fitting and goodness-of-fit kernels | [Native parity cases](../tests/test_distribution_fit_native_parity.py) and the [batch fit benchmark](../scripts/benchmark_distribution_fit_batch.py). |
+| Chart renderer | Native workbook chart compositor behind the renderer boundary | [Compiled-wheel smoke](../tests/test_native_chart_renderer_smoke.py) and the [Matplotlib geometry fixtures](../tests/fixtures/chart_parity/README.md). |
+
+The historical performance branch's source is recoverable through
+[PR #889](https://github.com/hexafe/metroliza/pull/889) at
+`75f79b5a1c9211019c8b5d75ea61a904aad5fc55`. The
+[March 2026 audit](archive/2026/performance_boost_audit_2026_03.md)
+records its baseline in the environment used then. Run new comparisons on the
+current source and record the actual backend, toolchain, fixture and repeat method.
+Advisory timings and forced-mode parity do not establish a product speedup on
+their own. The [Rust acceleration policy](roadmaps/rust_acceleration_scope.md)
+governs promotion; [#918](https://github.com/hexafe/metroliza/issues/918) tracks
+the remaining per-module evidence and decisions.
 
 ## Runtime backend + fallback behavior
 

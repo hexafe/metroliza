@@ -60,12 +60,78 @@ This document defines canonical benchmark scenarios and pass/fail policy for CI 
 
 For CI quality-gate enforcement on `cmm_parser_backend_compare`:
 
+- When the Rust extension is available, the ordered parser blocks for the same
+  generated lines must compare equal under Python `==`. For example, numeric
+  `0` and `0.0` compare equal. This check runs directly after native parsing,
+  outside the timer and before native normalization or storage. The separate
+  [fixture-level parity tests](../tests/test_cmm_parser_parity.py) cover exact
+  serialized parser output and inputs beyond this generator.
 - `--cmm-native-min-speedup-ratio 1.00`
 - `--cmm-native-min-usage-rate 0.95`
 - trend median regression threshold: `12%` for the dedicated `cmm-parser-perf-gate` CI job
 - trend absolute regression floor: `0.050s` for the dedicated `cmm-parser-perf-gate` CI job
 
 These values are pinned in CI and should only change with a dedicated baseline-governance PR that includes fresh trend evidence and explicit threshold-change justification.
+
+### CMM parser conversion and kernel time
+
+On 2026-12-01, the `cmm_parser_backend_compare` generator supplied two synthetic
+workloads of 120 reports, with 12 or 120 measurement lines per report before
+the additional true-position lines. Three independent processes each ran two
+warm-up pairs and seven measured pairs, alternating the order of the normal and
+profiled calls. The host used an Intel Xeon W-10855M, Linux x86_64, CPython 3.11.16,
+Rust 1.95.0 and maturin 1.15.0. The profiling wheel used a locked release build
+starting from `dev@21392dad1946f168f1aa8fcb44bd60b8b1dea907`. The uninstrumented
+CMM Rust source blob is `bdf9eeadfd50f8d2d58eb708a72b087a358952c4`.
+
+The scratch wheel added a profiling entry point around input string extraction,
+`parse_raw_lines_to_blocks_native`, and Python output conversion in the
+[CMM parser](../src/metroliza/native/cmm_parser/src/lib.rs). The existing
+`parse_blocks` entry point supplied the normal call time from the same wheel.
+Each workload first verified ordered block equality under Python `==` for the
+Python parser and both native entry points. Both native entry points raised
+`TypeError` for a non-string input item.
+
+| Parsed rows | Normal native call median | Instrumented native call median | Rust kernel median | Input conversion median | Output conversion median | Conversion share median |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,560 | 8.04 ms | 8.16 ms | 6.11 ms | 0.17 ms | 1.32 ms | 17.3% |
+| 15,600 | 94.59 ms | 88.16 ms | 67.24 ms | 2.05 ms | 14.88 ms | 19.0% |
+
+The medians pool 21 measurements per workload from three processes with seven
+measured pairs each. In each trial, the conversion share divides combined input
+and output conversion time by the wall time of the instrumented native entry
+point as called from Python. The share column is the median of those ratios.
+The independently calculated time medians need not reproduce that ratio.
+Conversion took about 17–19% of the instrumented native call at these scales.
+The instrumented and normal call times varied between trials. The unmeasured
+remainder includes interpreter calls, result allocation outside the measured
+stages, Rust cleanup and profiling overhead. Each process peaked below 74 MiB.
+
+The comparison isolates raw-line parsing. PDF extraction, SQLite persistence
+and report publication have separate benchmarks. The local profiling bundle
+for [#918](https://github.com/hexafe/metroliza/issues/918) records the source diff,
+runner, fixture digests, exact toolchain and individual trials. The profiling
+patch SHA-256 is `355cd52ca8fa38ec6b07a4415b7624e8b2c3c826a2cc8f0a02d169a19061542c`
+and the wheel SHA-256 is `545ea4393c7e41afc2184cf664de79b687cfef8588f9a0db4543bf5ef640eb1f`.
+
+### Full Reports journey baseline
+
+The [synthetic Reports acceptance test](../tests/test_1089_acceptance_analytics.py)
+exercises production PDF import, SQLite, filtering and grouping, and reads back
+the published workbook and offline dashboard. Run it with Qt offscreen and
+record the elapsed time:
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest -q \
+  tests/test_1089_acceptance_analytics.py::test_reports_import_filter_grouping_and_published_output_scope
+```
+
+Use one warmup and the median of three measured runs. Record the source
+commit, fixture, host, interpreter, optional native modules and peak process
+memory alongside the timings. A timing counts only when the fixture assertions
+pass. This baseline measures the whole command, including Python and pytest
+startup. The parser guardrail measures a separate stage and uses its own CI
+thresholds.
 
 ## Export benchmark stage coverage (`scripts/benchmark_paths.py`)
 
