@@ -1,6 +1,12 @@
 # Changelog (for end users)
 
-## 0.8.0-dev.10 — current version
+## 0.8.0-dev.11 — current version
+
+- Reconnect moved files when reopening a Reports workspace.
+- Check report sources and inspect saved projects from the command line.
+- Open contextual help from Reports, Production analytics, Realtime Monitor and CSV Summary.
+
+## 0.8.0-dev.10 — previous development version
 
 - See the startup splash while the Windows portable EXE unpacks.
 

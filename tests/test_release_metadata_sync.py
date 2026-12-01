@@ -10,7 +10,7 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
     def test_load_metadata_has_required_fields(self):
         metadata = sync_release_metadata.load_metadata()
 
-        self.assertEqual(metadata.release_version, "0.8.0-dev.10")
+        self.assertEqual(metadata.release_version, "0.8.0-dev.11")
         self.assertEqual(metadata.build, "")
         self.assertEqual(metadata.version_label, metadata.release_version)
         self.assertEqual(metadata.public_version_label, metadata.release_version)
@@ -33,7 +33,11 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
         self.assertIn("<br><b>Behavior changes:</b><br>", earlier_section)
         self.assertEqual(
             [line.strip() for line in version_section.splitlines() if line.strip().startswith("- ")],
-            ['- See the Metroliza splash while the Windows portable EXE unpacks<br>'],
+            [
+                '- Reconnect moved files when reopening a Reports workspace<br>',
+                '- Check report sources and inspect saved projects from the command line<br>',
+                '- Open contextual help from Reports, Production analytics, Realtime Monitor and CSV Summary<br>',
+            ],
         )
         self.assertIn("The changelog lists no migration steps for this version.", version_section)
         self.assertIn("The online manuals need access to GitHub.", version_section)
@@ -64,6 +68,9 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
         self.assertEqual(
             current_bullets,
             [
+                '- Reconnect moved files when reopening a Reports workspace<br>',
+                '- Check report sources and inspect saved projects from the command line<br>',
+                '- Open contextual help from Reports, Production analytics, Realtime Monitor and CSV Summary<br>',
                 '- See the Metroliza splash while the Windows portable EXE unpacks<br>',
                 '- Run a CSV recipe on several files and see both output names up front<br>',
                 '- Choose between reports containing NOK and only NOK measurements<br>',
@@ -139,7 +146,7 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
             updated = temp_readme.read_text(encoding="utf-8")
             self.assertIn(f"Current release highlight (`{metadata.public_version_label}`):", updated)
             self.assertIn(f"### Changelog highlights (release `{metadata.public_version_label}`)", updated)
-            self.assertIn("0.8.0-dev.10", updated)
+            self.assertIn("0.8.0-dev.11", updated)
             self.assertNotIn("2000.01rc1", updated)
 
     def test_sync_changelog_writes_current_header(self):
