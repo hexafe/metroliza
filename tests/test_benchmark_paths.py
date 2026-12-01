@@ -28,6 +28,49 @@ from scripts.benchmark_paths import (
 )
 
 
+@pytest.mark.parametrize(("benchmark_mode", "changed_measurement"), [
+    ("parse", False), ("stages", False), ("stages", True),
+])
+def test_cmm_backend_benchmark_rejects_different_values_with_equal_counts(
+    tmp_path, monkeypatch, benchmark_mode, changed_measurement,
+):
+    from metroliza.native_bridges import cmm_native_parser
+
+    monkeypatch.setenv("METROLIZA_CMM_PARSER_BACKEND", "auto")
+    monkeypatch.setenv("METROLIZA_CMM_PERSIST_BACKEND", "auto")
+    monkeypatch.setattr(cmm_native_parser, "native_backend_available", lambda: True)
+    calls = []
+
+    def parse(_lines, use_native):
+        measured = 10.1 if use_native and changed_measurement else 10.0
+        outtol = 0.0 if use_native else 0
+        return [[[["FEATURE"]], [["X", measured, outtol]]]]
+
+    def normalize(blocks, *, use_native, **_metadata):
+        calls.append(("normalize", use_native))
+        return blocks
+
+    def persist(_path, _rows, *, use_native):
+        calls.append(("persist", use_native))
+
+    monkeypatch.setattr(cmm_native_parser, "parse_blocks_with_backend", parse)
+    monkeypatch.setattr(cmm_native_parser, "normalize_measurement_rows", normalize)
+    monkeypatch.setattr(cmm_native_parser, "persist_measurement_rows_with_backend_and_telemetry", persist)
+    options = dict(report_count=2, measurements_per_report=1, benchmark_mode=benchmark_mode)
+    expected_calls = [("normalize", False)] * 2 + [("persist", False)] * 2
+    if changed_measurement:
+        with pytest.raises(RuntimeError, match="native and Python results differ"):
+            benchmark_paths.benchmark_cmm_parser_backend_compare(tmp_path, **options)
+        assert calls == expected_calls
+    else:
+        result = benchmark_paths.benchmark_cmm_parser_backend_compare(tmp_path, **options)
+        assert result.input_metrics["rows"] == result.input_metrics["native_rows"] == 2
+        if benchmark_mode == "stages":
+            assert calls == expected_calls + [("normalize", True)] * 2 + [("persist", True)] * 2
+        else:
+            assert calls == []
+
+
 @pytest.mark.parametrize(
     ("scenario", "runner", "backend_flag", "guardrail"),
     [

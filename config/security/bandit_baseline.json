@@ -40,7 +40,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "9df7dd1dae2924ea2ddcf930348ceaa6a7b5cc92b11994cf331047546e11b699",
+      "fingerprint": "0eb942eae6cb509b7fde0c28bad205b030e5e44cab83f8cbd8115745a6d59c83",
       "test_id": "B608",
       "path": "scripts/benchmark_paths.py",
       "owner": "Security review",
@@ -49,7 +49,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "a3f194c9d4d131bb12fa34e68bb464c17954573081cffa5ecd45d0fdf0418d5b",
+      "fingerprint": "24216b95418826c82af62f1f1570b37f14fa5cb2ca4d4303e48f26e9f07af399",
       "test_id": "B608",
       "path": "scripts/benchmark_paths.py",
       "owner": "Security review",

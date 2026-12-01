@@ -654,6 +654,8 @@ def benchmark_cmm_parser_backend_compare(
         native_parse_start = time.perf_counter()
         native_parsed_batches = [parse_blocks_with_backend(lines, use_native=True) for lines in raw_batches]
         native_parse_s = time.perf_counter() - native_parse_start
+        if py_parsed_batches != native_parsed_batches:
+            raise RuntimeError("CMM parser benchmark: native and Python results differ on the same reports.")
         native_measurements = sum(sum(len(block[1]) for block in parsed) for parsed in native_parsed_batches)
         if benchmark_mode == "stages":
             native_normalize_start = time.perf_counter()
