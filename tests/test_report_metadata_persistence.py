@@ -1,7 +1,7 @@
 from contextlib import closing
 import sqlite3
 
-import modules.report_metadata_persistence as report_metadata_persistence
+import metroliza.reports.report_metadata_persistence as report_metadata_persistence
 
 
 def test_report_metadata_persistence_wrapper_delegates_to_repository(monkeypatch):

@@ -1,6 +1,6 @@
 import sqlite3
 
-from modules.db import sqlite_connection_scope
+from metroliza.reports.db import sqlite_connection_scope
 from modules.industrial_data_repository import IndustrialDataRepository
 from modules.industrial_join_service import (
     IndustrialJoinRuleSpec,
@@ -9,8 +9,8 @@ from modules.industrial_join_service import (
     set_manual_industrial_report_link,
     validate_join_rule,
 )
-from modules.report_repository import ReportRepository
-from modules.report_query_service import build_measurement_export_query
+from metroliza.reports.report_repository import ReportRepository
+from metroliza.reports.report_query_service import build_measurement_export_query
 
 
 def _persist_report(tmp_path, repository, *, file_name, reference, report_date="2026-05-10", report_time="10:00:00"):

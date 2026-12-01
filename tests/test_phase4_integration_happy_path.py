@@ -12,9 +12,9 @@ from pathlib import Path
 from modules.export_data_thread import ExportDataThread, build_export_dataframe, execute_export_query  # noqa: E402
 from modules.contracts import AppPaths, ExportOptions, ExportRequest  # noqa: E402
 from modules.parse_reports_thread import parse_new_reports  # noqa: E402
-from modules.report_query_service import build_measurement_export_query  # noqa: E402
-from modules.report_repository import ReportRepository  # noqa: E402
-from modules.report_schema import ensure_report_schema  # noqa: E402
+from metroliza.reports.report_query_service import build_measurement_export_query  # noqa: E402
+from metroliza.reports.report_repository import ReportRepository  # noqa: E402
+from metroliza.reports.report_schema import ensure_report_schema  # noqa: E402
 
 
 def _xlsx_sheet_names(xlsx_path):

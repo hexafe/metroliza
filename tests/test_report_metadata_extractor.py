@@ -3,10 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from modules.report_identity import build_report_identity_hash
-from modules.report_metadata_extractor import extract_report_metadata
-from modules.report_metadata_models import MetadataExtractionContext
-from modules.report_metadata_profiles import DEFAULT_CMM_PDF_HEADER_BOX_PROFILE
+from metroliza.reports.report_identity import build_report_identity_hash
+from metroliza.reports.report_metadata_extractor import extract_report_metadata
+from metroliza.reports.report_metadata_models import MetadataExtractionContext
+from metroliza.reports.report_metadata_profiles import DEFAULT_CMM_PDF_HEADER_BOX_PROFILE
 
 
 def _item(text, x0, y0, x1, y1):

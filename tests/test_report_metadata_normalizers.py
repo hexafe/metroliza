@@ -1,4 +1,4 @@
-from modules.report_metadata_normalizers import (
+from metroliza.reports.report_metadata_normalizers import (
     normalize_comment,
     normalize_operator_name,
     normalize_part_name,

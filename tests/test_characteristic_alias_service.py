@@ -8,7 +8,7 @@ from sqlite3 import IntegrityError, connect
 
 import pytest
 
-from modules.characteristic_alias_service import (
+from metroliza.reports.characteristic_alias_service import (
     CharacteristicAliasConflictError,
     CharacteristicAliasCsvSchemaError,
     CharacteristicAliasImportValidationError,

@@ -12,8 +12,8 @@ from metroliza.charts.export_chart_writer import insert_measurement_chart
 from metroliza.exporting.execution import ExportOutcomeKind
 from metroliza.exporting.export_outcomes import ExportRunStatus
 from modules.contracts import AppPaths, ExportOptions, ExportRequest
-from modules.report_repository import ReportRepository
-from modules.report_schema import ensure_report_schema
+from metroliza.reports.report_repository import ReportRepository
+from metroliza.reports.report_schema import ensure_report_schema
 from tests.test_export_workbook_output import _load_export_thread_type
 
 

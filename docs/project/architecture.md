@@ -323,3 +323,6 @@ The Issue must state:
 
 Large changes are divided into behavior-preserving seams. Architecture is improved by reducing
 ownership ambiguity and blast radius, not by moving files without a measurable contract benefit.
+
+The Reports test import migration for #905 reduced the area budget from 98 to 3.
+The remaining references verify module identity and frozen package import names.

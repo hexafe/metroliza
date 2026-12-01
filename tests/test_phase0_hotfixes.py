@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from modules.excel_sheet_utils import sanitize_sheet_name, unique_sheet_name
 from modules.stats_utils import compute_capability_confidence_intervals, safe_process_capability
-from modules.report_fingerprint import build_report_fingerprint, build_parser_fingerprint
+from metroliza.reports.report_fingerprint import build_report_fingerprint, build_parser_fingerprint
 
 
 class TestSheetNameUtilities(unittest.TestCase):

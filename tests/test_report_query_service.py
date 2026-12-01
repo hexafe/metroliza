@@ -19,9 +19,9 @@ from tests.numeric_filter_cases import (
     PRECISION_CASES, PRECISION_VALUES, PROBE_CASES, PROBE_VALUES, SOURCE_CASES,
 )
 
-from modules.report_schema import ensure_report_schema
+from metroliza.reports.report_schema import ensure_report_schema
 from modules.industrial_join_service import set_manual_industrial_report_link
-from modules.report_query_service import (
+from metroliza.reports.report_query_service import (
     _append_industrial_context_to_export_query,
     build_distinct_value_query,
     build_grouping_query,

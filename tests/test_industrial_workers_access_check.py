@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace
 
 from modules import industrial_workers
-from modules.db import sqlite_connection_scope
+from metroliza.reports.db import sqlite_connection_scope
 from modules.industrial_data_repository import IndustrialDataRepository
 from modules.industrial_source_config import build_source_profile
 from modules.industrial_workers import IndustrialOznakAccessCheckThread, IndustrialOznakSyncThread

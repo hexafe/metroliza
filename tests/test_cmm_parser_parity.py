@@ -21,7 +21,7 @@ from modules.cmm_native_parser import (
     persist_measurement_rows_python,
     persist_measurement_rows_with_backend_and_telemetry,
 )
-from modules.cmm_schema import ensure_cmm_report_schema
+from metroliza.reports.cmm_schema import ensure_cmm_report_schema
 from modules.cmm_parsing import add_tolerances_to_blocks, parse_raw_lines_to_blocks
 
 FIXTURE_DIR = Path("tests/fixtures/cmm_parser")
@@ -623,7 +623,7 @@ def test_xyz_and_tp_status_token_rows_parse_without_numeric_outtol():
 
 
 def test_status_token_rows_persist_status_with_null_outtol_and_raw_metadata(tmp_path):
-    from modules.db import execute_with_retry
+    from metroliza.reports.db import execute_with_retry
 
     db_path = str(tmp_path / "status_tokens.db")
     ensure_cmm_report_schema(db_path)
@@ -688,7 +688,7 @@ def test_dim_ax_subrows_d1_d2_d3_parse_with_eight_column_shape():
 
 
 def test_dim_ax_subrows_d1_d2_d3_rows_reach_sqlite_via_to_sqlite(tmp_path):
-    from modules.db import execute_with_retry
+    from metroliza.reports.db import execute_with_retry
 
     parser_class = _load_cmm_report_parser_with_test_stubs()
     db_path = str(tmp_path / "cmm.db")
@@ -755,7 +755,7 @@ def _load_cmm_report_parser_with_test_stubs():
 
 
 def _assert_tp_pipeline_roundtrip(parsed_blocks, tmp_path):
-    from modules.db import execute_with_retry
+    from metroliza.reports.db import execute_with_retry
 
     parser_class = _load_cmm_report_parser_with_test_stubs()
 

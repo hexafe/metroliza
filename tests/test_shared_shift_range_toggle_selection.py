@@ -280,7 +280,7 @@ class TestSharedShiftRangeToggleSelection(unittest.TestCase):
     def test_filter_dialog_delegates_shift_and_filter_to_shared_helper(self):
         pyqt6, qtcore, qtwidgets, qtgui = _install_qt_stubs()
         fake_pandas = types.ModuleType("pandas")
-        fake_db = types.ModuleType("modules.db")
+        fake_db = types.ModuleType("metroliza.reports.db")
         fake_db.execute_with_retry = lambda *_args, **_kwargs: []
 
         with patch.dict(
@@ -290,7 +290,6 @@ class TestSharedShiftRangeToggleSelection(unittest.TestCase):
                 "PyQt6.QtCore": qtcore,
                 "PyQt6.QtWidgets": qtwidgets,
                 "PyQt6.QtGui": qtgui,
-                "modules.db": fake_db,
                 "metroliza.reports.db": fake_db,
                 "pandas": fake_pandas,
             },
@@ -315,10 +314,6 @@ class TestSharedShiftRangeToggleSelection(unittest.TestCase):
     def test_data_grouping_delegates_shift_and_filter_to_shared_helper(self):
         pyqt6, qtcore, qtwidgets, qtgui = _install_qt_stubs()
         fake_pandas = types.ModuleType("pandas")
-        fake_db = types.ModuleType("modules.db")
-        fake_db.read_sql_dataframe = lambda *_args, **_kwargs: None
-        fake_db.execute_with_retry = lambda *_args, **_kwargs: None
-        fake_db.run_transaction_with_retry = lambda *_args, **_kwargs: None
 
         with patch.dict(
             sys.modules,
@@ -327,7 +322,6 @@ class TestSharedShiftRangeToggleSelection(unittest.TestCase):
                 "PyQt6.QtCore": qtcore,
                 "PyQt6.QtWidgets": qtwidgets,
                 "PyQt6.QtGui": qtgui,
-                "modules.db": fake_db,
                 "pandas": fake_pandas,
             },
             clear=False,
