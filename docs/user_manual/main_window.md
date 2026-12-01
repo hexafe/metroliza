@@ -21,6 +21,28 @@ read or is unsupported, 1 indicates an unexpected error, and 130 means
 validation was interrupted. The command reads only the workspace file. Opening
 it in Reports checks whether its referenced inputs are still available and match.
 
+### Inspect a workspace format from the command line
+
+Use this from a source checkout to check which format version a workspace uses
+and whether this build has a reader for it.
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.cli inspect-workspace "analysis.metroliza-workspace" --json
+```
+
+With `--json`, the result contains `schema_version`, `command`, `status` and
+`format_version`. The plain-text form reports the same outcome. The command
+reads only the workspace document. Its output contains only format metadata.
+
+- Exit 0 means the envelope was inspected. `supported` means this build has a
+  reader for the format. Run `validate-workspace` to validate the saved state,
+  then open it in Reports to check the inputs. `newer` means you need a release
+  that reads the reported format version.
+- Exit 2 and `invalid` mean the file is unreadable, exceeds 64 KiB, contains
+  duplicate fields or lacks a positive integer version and a state object.
+- Exit 1 and `error` indicate an unexpected problem. Exit 130 and `cancelled`
+  indicate interruption. In all failure results, `format_version` is null.
+
 ### Check a report source from the command line
 
 ```sh
