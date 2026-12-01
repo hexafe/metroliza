@@ -885,6 +885,7 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
                 'cpk': 1.00,
                 'capability': 1.00,
                 'capability_type': 'Cpk',
+                'group': 'B',
                 'capability_ci': {'cp': {'lower': 0.9, 'upper': 1.3}, 'cpk': {'lower': 0.75, 'upper': 1.2}},
                 'status': 'ok',
             },
@@ -915,6 +916,8 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
         self.assertIn('description', result)
         self.assertIn('A n=3, mean=1.020', result['description'])
         self.assertIn('Capability summary: marginal. Cp=1.100, Cpk=1.000.', result['description'])
+        self.assertNotIn('pooled', result['description'].lower())
+        self.assertIn('Group with lowest capability: B.', result['description'])
         self.assertEqual(len(captured_axes), 1)
         ax = captured_axes[0]
         horizontal_levels = {
@@ -929,6 +932,7 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
         self.assertIn('LSL=0.95', annotation_texts)
         self.assertTrue(any(str(text).startswith('μ=') for text in annotation_texts))
         self.assertTrue(any('Capability: Marginal' in str(text) for text in annotation_texts))
+        self.assertTrue(any('Group with lowest capability: B' in text for text in annotation_texts))
         self.assertTrue(any('95% CI 0.750 to 1.200' in str(text) for text in annotation_texts))
 
     def test_group_analysis_violin_dashboard_asset_omits_ci_callouts(self):
@@ -940,6 +944,7 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
                 'cpk': 1.00,
                 'capability': 1.00,
                 'capability_type': 'Cpk',
+                'group': 'B',
                 'capability_ci': {'cp': {'lower': 0.9, 'upper': 1.3}, 'cpk': {'lower': 0.75, 'upper': 1.2}},
                 'status': 'ok',
             },
@@ -969,11 +974,14 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
         self.assertIn('image_data', result)
         self.assertIn('description', result)
         self.assertIn('Capability summary: marginal. Cp=1.100, Cpk=1.000.', result['description'])
+        self.assertNotIn('pooled', result['description'].lower())
+        self.assertIn('Group with lowest capability: B.', result['description'])
         self.assertNotIn('95% CI', result['description'])
         self.assertNotIn('lower confidence bound', result['description'])
         self.assertEqual(len(captured_axes), 1)
         annotation_texts = [text.get_text() for text in captured_axes[0].texts]
         self.assertTrue(any('Capability: Marginal' in str(text) for text in annotation_texts))
+        self.assertTrue(any('Group with lowest capability: B' in text for text in annotation_texts))
         self.assertFalse(any('95% CI' in str(text) for text in annotation_texts))
         self.assertFalse(any('Lower CI' in str(text) for text in annotation_texts))
 
@@ -1009,6 +1017,8 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
         self.assertIn('image_data', result)
         self.assertIn('description', result)
         self.assertIn('Capability summary: marginal. Cp=1.100, Cpk=1.000.', result['description'])
+        self.assertNotIn('pooled', result['description'].lower())
+        self.assertNotIn('Group with lowest capability', result['description'])
         self.assertEqual(ax.axvline.call_count, 5)
         ax.axhline.assert_not_called()
         histogram_labels = [kwargs.get('label') for _args, kwargs in ax.hist.call_args_list]

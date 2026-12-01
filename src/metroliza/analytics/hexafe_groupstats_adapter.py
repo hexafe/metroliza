@@ -291,21 +291,25 @@ def _one_sided_metric_capability_payload(
     spec_payload: Mapping[str, Any],
 ) -> dict[str, Any]:
     candidates = [
-        _capability_from_values(values, spec_payload)
-        for values in grouped_values.values()
+        (str(group_name), _capability_from_values(values, spec_payload))
+        for group_name, values in grouped_values.items()
     ]
-    usable = [payload for payload in candidates if payload.get('capability') is not None]
+    usable = [item for item in candidates if item[1].get('capability') is not None]
+    group_label = None
     if not usable:
-        selected = candidates[0] if candidates else _capability_from_values([], spec_payload)
+        selected = candidates[0][1] if candidates else _capability_from_values([], spec_payload)
     else:
-        selected = min(usable, key=lambda payload: float(payload.get('capability')))
-    return {
+        group_label, selected = min(usable, key=lambda item: float(item[1].get('capability')))
+    payload = {
         **selected,
         'capability': _round_float(selected.get('capability')),
         'cpk': _round_float(selected.get('cpk')),
         'sigma': _round_float(selected.get('sigma')),
         'mean': _round_float(selected.get('mean')),
     }
+    if group_label is not None:
+        payload['group'] = group_label
+    return payload
 
 
 def _apply_one_sided_capability_to_descriptive_rows(
@@ -616,7 +620,7 @@ def _metric_capability_payload(result, grouped_values: Mapping[str, Sequence[Any
     _value, _cp, _group, selected = sorted(ranking)[0]
     capability_value, capability_type = _capability_value_and_type(selected)
 
-    return {
+    payload = {
         'cp': _round_float(selected.cp),
         'capability': _round_float(capability_value),
         'capability_type': capability_type,
@@ -627,6 +631,9 @@ def _metric_capability_payload(result, grouped_values: Mapping[str, Sequence[Any
         'mean': _round_float(selected.mean),
         'capability_mode': capability_mode,
     }
+    if payload['status'] == 'ok' and selected.group is not None:
+        payload['group'] = str(selected.group)
+    return payload
 
 
 def analyze_group_metric(

@@ -5824,27 +5824,32 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                     f"to {strongest_group[0]}={strongest_group[1]:.3f}"
                 )
 
+        raw_selected_group = capability_payload.get('group')
+        selected_group = '' if raw_selected_group is None else str(raw_selected_group).strip()
+        scope_lines = [f"Group with lowest capability: {selected_group}"] if selected_group else []
+        scope_description = f" Group with lowest capability: {selected_group}." if selected_group else ''
+
         if cp_value is not None and cpk_value is not None:
             palette_key = classify_capability_status(cp_value, cpk_value).get('palette_key')
             callout_lines = [
                 f"Capability: {_readiness_label(palette_key)}",
-                "Scope: all groups pooled",
+                *scope_lines,
                 f"Cp={cp_value:.3f}, Cpk={cpk_value:.3f}",
             ]
             description = (
-                f"Capability summary: {_readiness_label(palette_key).lower()}. Cp={cp_value:.3f}, Cpk={cpk_value:.3f}. "
-                "Overall capability is computed from all groups pooled together."
+                f"Capability summary: {_readiness_label(palette_key).lower()}. Cp={cp_value:.3f}, Cpk={cpk_value:.3f}."
+                f"{scope_description}"
             )
         elif capability_value is not None:
             palette_key = classify_capability_value(capability_value, label_prefix=capability_type).get('palette_key')
             callout_lines = [
                 f"Capability: {capability_type} {_readiness_label(palette_key).lower()}",
-                "Scope: all groups pooled",
+                *scope_lines,
                 f"{capability_type}={capability_value:.3f}",
             ]
             description = (
-                f"Capability summary: {capability_type} {_readiness_label(palette_key).lower()} at {capability_value:.3f}. "
-                "Overall capability is computed from all groups pooled together."
+                f"Capability summary: {capability_type} {_readiness_label(palette_key).lower()} at {capability_value:.3f}."
+                f"{scope_description}"
             )
         else:
             status = str(capability_payload.get('status') or '').strip().lower()
