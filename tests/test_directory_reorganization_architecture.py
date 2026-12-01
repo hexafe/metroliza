@@ -26,7 +26,7 @@ TEST_LEGACY_REFERENCE_BUDGET_BY_AREA = {
     "charts": 130,
     "exporting": 129,
     "industrial": 77,
-    "native_bridges": 6,
+    "native_bridges": 0,
     "parsing": 84,
     "reports": 3,
     "resources": 2,

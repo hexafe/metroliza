@@ -340,3 +340,6 @@ ownership ambiguity and blast radius, not by moving files without a measurable c
 
 The Reports test import migration for #905 reduced the area budget from 98 to 3.
 The remaining references verify module identity and frozen package import names.
+
+The native-bridge test import migration reduced its area budget from 6 to 0.
+The shim identity tests and frozen import allowlists still cover the native bridges.
