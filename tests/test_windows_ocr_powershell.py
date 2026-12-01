@@ -372,6 +372,66 @@ def test_native_required_setup_propagation(powershell, fixture_repo, mode, flags
 
 
 @pytest.mark.parametrize(
+    "setup_args,has_launcher,executable,arguments",
+    [
+        ((), True, "py", ["-3.11", "-m", "venv"]),
+        (("-PythonVersion", "3.12"), True, "py", ["-3.12", "-m", "venv"]),
+        ((), False, "python", ["-m", "venv"]),
+    ],
+)
+def test_native_setup_selects_python_for_a_new_venv(
+    powershell, tmp_path, setup_args, has_launcher, executable, arguments,
+):
+    setup = (ROOT / "setup_windows_runtime.ps1").read_text()
+    boundary = """
+function Get-Command {
+    [CmdletBinding()]
+    param([string]$Name)
+    if ($Name -eq 'py') {
+        if (LAUNCHER_AVAILABLE) { return 'py' }
+        return $null
+    }
+    if ($Name -eq 'python') { return 'python' }
+    throw 'TEST_FORBIDDEN_COMMAND_LOOKUP'
+}
+$script:TestVenvCreated = $false
+function Write-Host {}
+function Test-Path {
+    param([string]$LiteralPath)
+    if ($LiteralPath -eq $venvPython) { return $script:TestVenvCreated }
+    throw 'TEST_FORBIDDEN_PATH_CHECK'
+}
+function Invoke-Checked {
+    param([string]$Executable, [string[]]$Arguments)
+    if ($Arguments[-1] -ne $venvPath) { throw 'TEST_UNEXPECTED_VENV_PATH' }
+    $script:TestVenvCreated = $true
+    $record = @{ executable = $Executable; arguments = @($Arguments[0..($Arguments.Length - 2)]) }
+    [Console]::Out.WriteLine(($record | ConvertTo-Json -Compress))
+}
+function Invoke-Step {
+    param([string]$Title, [scriptblock]$Action)
+    if ($Title -eq 'Checking Windows native prerequisite') { return }
+    if ($Title -eq 'Creating virtual environment') {
+        & $Action
+        exit 0
+    }
+    throw 'TEST_FORBIDDEN_STEP'
+}
+""".replace("LAUNCHER_AVAILABLE", "$true" if has_launcher else "$false")
+    marker = "Push-Location $repoRoot"
+    assert setup.count(marker) == 1
+    (tmp_path / "setup_windows_runtime.ps1").write_text(
+        setup.replace(marker, boundary + "\n" + marker), encoding="utf-8-sig"
+    )
+
+    result = invoke(powershell, tmp_path, "setup_windows_runtime.ps1", *setup_args)
+    public_text(result)
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == {"executable": executable, "arguments": arguments}
+    assert not (tmp_path / ".venv").exists()
+
+
+@pytest.mark.parametrize(
     "mode,expected,starts",
     [
         ("success", "SHA-256 and Authenticode verified", True),

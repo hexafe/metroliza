@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$PythonVersion = '3.12',
+    [string]$PythonVersion = '3.11',
     [string]$VenvDir = '.venv',
     [switch]$Clean,
     [switch]$WithDev,
