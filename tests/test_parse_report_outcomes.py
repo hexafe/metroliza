@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -15,6 +19,71 @@ from metroliza.parsing.report_parser_factory import (
 )
 from metroliza.parsing.source_inspection import SourceInspectionContext
 from metroliza.ui.parsing_dialog import ParsingDialog
+
+
+@pytest.mark.parametrize("pipeline", ["serial", "two-stage"])
+def test_cmm_batch_execution_persists_reference_measurement_without_qt(tmp_path, pipeline):
+    script = """
+from contextlib import closing
+import importlib.abc
+from pathlib import Path
+import sqlite3
+import sys
+
+attempts = []
+
+class RejectQt(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.partition(".")[0] == "PyQt6":
+            attempts.append(fullname)
+            raise AssertionError(f"Unexpected Qt import {fullname}")
+
+sys.meta_path.insert(0, RejectQt())
+from metroliza.parsing.cmm_report_parser import CMMReportParser
+from metroliza.parsing.report_batch import parse_new_reports
+from metroliza.reports.report_schema import ensure_report_schema
+
+report = Path(sys.argv[1])
+database = str(Path(sys.argv[2]) / "reports.sqlite")
+two_stage = sys.argv[3] == "two-stage"
+ensure_report_schema(database)
+progress = []
+
+def factory(path):
+    return CMMReportParser(str(path), database, metadata_parsing_mode="light")
+
+def persist(parser):
+    if two_stage:
+        return parser.import_prepared_report_if_absent()
+    return parser.import_report_if_absent()
+
+result = parse_new_reports(
+    [report], set(), parser_factory=factory, persist_report=persist,
+    require_typed_persistence_outcome=True,
+    enable_two_stage_pipeline=two_stage, worker_count=2,
+    on_progress=lambda done, total: progress.append((done, total)),
+)
+assert (result.total_files, result.imported_files, result.failed_files, result.cancelled_files) == (1, 1, 0, 0), result
+assert progress == [(1, 1)], progress
+with closing(sqlite3.connect(database)) as connection:
+    rows = connection.execute("SELECT header, ax, meas FROM report_measurements").fetchall()
+assert rows == [("SMOKE FEATURE", "X", 10.02)], rows
+assert not attempts, attempts
+print("Headless Reports import verified the reference measurement")
+"""
+    root = Path(__file__).resolve().parents[1]
+    fixture = root / "tests" / "fixtures" / "pdf" / "cmm_smoke_fixture.pdf"
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", script, str(fixture), str(tmp_path), pipeline],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join((str(root / "src"), str(root)))},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Headless Reports import verified the reference measurement" in result.stdout
 
 
 def _write_pdf(path, text):

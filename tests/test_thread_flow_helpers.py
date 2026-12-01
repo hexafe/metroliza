@@ -59,6 +59,7 @@ from metroliza.shared.contracts import AppPaths, ExportOptions, ExportRequest
 from metroliza.reports.report_repository import ReportImportDisposition
 from metroliza.shared.parse_contracts import ParseRequest
 import metroliza.parsing.parse_reports_thread as parse_thread_module
+from metroliza.parsing import report_batch
 
 
 _STANDALONE_PLUGIN_ID = "standalone_atomic_test"
@@ -1414,11 +1415,11 @@ class TestParseHelpers(unittest.TestCase):
                 reports.append(path)
 
             with mock.patch.object(
-                parse_thread_module,
+                report_batch,
                 "ThreadPoolExecutor",
                 return_value=fake_executor,
             ), mock.patch.object(
-                parse_thread_module,
+                report_batch,
                 "as_completed",
                 side_effect=lambda futures: iter(futures),
             ):
