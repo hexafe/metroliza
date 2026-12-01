@@ -57,6 +57,7 @@ from PyQt6.QtWidgets import(
     QGridLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -475,7 +476,8 @@ class ExportDialog(QDialog):
         self.config_path = Path.home() / '.metroliza' / '.export_dialog_config.json'
         self.config = self._load_dialog_config()
         self._export_option_profiles = ExportOptionProfiles()
-        self._saved_presets = {profile.profile_id: profile for profile in self._export_option_profiles.load()}
+        profiles, self._profile_load_warnings = self._export_option_profiles.load_with_diagnostics()
+        self._saved_presets = {profile.profile_id: profile for profile in profiles}
         self.dashboard_visual_settings = load_dashboard_visual_settings()
 
         self.init_widgets()
@@ -502,7 +504,7 @@ class ExportDialog(QDialog):
     def _save_dialog_config(self):
         """Persist currently selected preset to the user config file."""
         try:
-            self.config['selected_preset'] = self._base_preset_id(self._active_preset_id())
+            self.config['selected_preset'] = self._base_preset_id(self._active_preset())
             save_export_dialog_config(self.config_path, self.config)
         except Exception as e:
             self.log_and_exit(e)
@@ -520,8 +522,8 @@ class ExportDialog(QDialog):
             if any(not hasattr(self, control_name) for control_name in required_controls):
                 return
 
-            selected_preset = self._requested_preset_id()
-            self._applied_preset_id = selected_preset
+            selected_preset = self._requested_preset()
+            self._applied_preset = selected_preset
             preset_options = self._preset_options(selected_preset)
             self.export_type_combobox.setCurrentText(preset_options['export_type'].title())
             self.sort_measurements_combobox.setCurrentText('Date' if preset_options['sorting_parameter'] == 'date' else 'Sample #')
@@ -623,6 +625,12 @@ class ExportDialog(QDialog):
             self.save_options_button = QPushButton("Save options as…")
             self.save_options_button.setAutoDefault(False)
             self.save_options_button.clicked.connect(self._save_option_profile)
+            self.profile_files_button = QPushButton("Profiles")
+            self.profile_files_button.setAutoDefault(False)
+            profile_menu = QMenu(self.profile_files_button)
+            profile_menu.addAction("Import preset…", self._import_option_profile)
+            self.export_profile_action = profile_menu.addAction("Export saved preset…", self._export_option_profile)
+            self.profile_files_button.setMenu(profile_menu)
             self.preset_preview_label = status_chip("", "info")
             self.preset_preview_label.setTextFormat(Qt.TextFormat.PlainText)
             self.preset_preview_label.setWordWrap(True)
@@ -813,9 +821,15 @@ class ExportDialog(QDialog):
             preset_actions = QHBoxLayout()
             preset_actions.addWidget(self.apply_preset_button)
             preset_actions.addWidget(self.save_options_button)
+            preset_actions.addWidget(self.profile_files_button)
             content_layout.addLayout(preset_actions, row, 3)
             row += 1
             content_layout.addWidget(self.preset_preview_label, row, 0, 1, 4)
+            if self._profile_load_warnings:
+                row += 1
+                self.preset_load_warning_label = status_chip("\n".join(self._profile_load_warnings), "warning")
+                self.preset_load_warning_label.setTextFormat(Qt.TextFormat.PlainText)
+                content_layout.addWidget(self.preset_load_warning_label, row, 0, 1, 4)
 
             row += 1
             content_layout.addWidget(self.select_db_label, row, 0)
@@ -967,7 +981,8 @@ class ExportDialog(QDialog):
 
             self.setTabOrder(self.preset_combobox, self.apply_preset_button)
             self.setTabOrder(self.apply_preset_button, self.save_options_button)
-            self.setTabOrder(self.save_options_button, self.select_db_button)
+            self.setTabOrder(self.save_options_button, self.profile_files_button)
+            self.setTabOrder(self.profile_files_button, self.select_db_button)
             self.setTabOrder(self.select_db_button, self.scope_combobox)
             self.setTabOrder(self.scope_combobox, self.select_excel_button)
             self.setTabOrder(self.select_excel_button, self.filter_button)
@@ -998,6 +1013,7 @@ class ExportDialog(QDialog):
 
     def _configure_accessibility(self):
         configure_accessibility(self.preset_combobox, name="Export preset")
+        configure_accessibility(self.profile_files_button, name="Import or export saved presets")
         configure_accessibility(self.preset_preview_label, name="Proposed export preset changes")
         configure_accessibility(self.select_db_button, name="Select export database")
         configure_accessibility(self.select_excel_button, name=self._output_picker_name())
@@ -1114,31 +1130,38 @@ class ExportDialog(QDialog):
         preset_id = getattr(combobox, "currentData", lambda: None)()
         return preset_id or get_export_preset_id_for_label(combobox.currentText() if combobox is not None else "")
 
-    def _active_preset_id(self):
-        return getattr(self, "_applied_preset_id", self._requested_preset_id())
+    def _requested_preset(self):
+        preset_id = self._requested_preset_id()
+        return preset_id, self._custom_profile(preset_id)
+
+    def _active_preset(self):
+        # A saved profile can be replaced while its previous options are active.
+        return getattr(self, "_applied_preset", self._requested_preset())
 
     def _preset_pending(self):
-        return self._requested_preset_id() != self._active_preset_id()
+        return self._requested_preset() != self._active_preset()
 
     def _selected_preset_options(self):
-        return self._preset_options(self._active_preset_id())
+        return self._preset_options(self._active_preset())
 
     def _custom_profile(self, preset_id):
         return getattr(self, "_saved_presets", {}).get(preset_id)
 
-    def _base_preset_id(self, preset_id):
-        profile = self._custom_profile(preset_id)
+    def _base_preset_id(self, preset):
+        preset_id, profile = preset
         return profile.base_preset if profile else preset_id
 
-    def _preset_name(self, preset_id):
-        profile = self._custom_profile(preset_id)
+    def _preset_name(self, preset):
+        preset_id, profile = preset
         return profile.name if profile else get_export_preset_label(preset_id)
 
-    def _preset_options(self, preset_id):
-        options = build_export_options_for_preset(self._base_preset_id(preset_id))
-        profile = self._custom_profile(preset_id)
+    def _preset_options(self, preset):
+        options = build_export_options_for_preset(self._base_preset_id(preset))
+        _, profile = preset
         if profile:
             options.update(profile.chart_options())
+            options["export_type"] = profile.export_type.strip().lower()
+            options["sorting_parameter"] = profile.sorting_parameter.strip().lower()
         return options
 
     def _add_saved_preset_choice(self, profile):
@@ -1149,15 +1172,16 @@ class ExportDialog(QDialog):
         else:
             self.preset_combobox.setItemText(index, label)
 
-    def _apply_saved_output_choices(self, preset_id):
-        profile = self._custom_profile(preset_id)
+    def _apply_saved_output_choices(self, preset):
+        _, profile = preset
         if profile:
             self._html_dashboard_preference = profile.local_html
             self.include_google_sheets_checkbox.setChecked(profile.google_sheets)
             self.include_industrial_context_checkbox.setChecked(profile.industrial_context)
 
-    def _projected_chart_limits(self, preset_id, options):
-        use_profile = not getattr(self, "_chart_profile_loaded", False) or self._custom_profile(preset_id) is not None
+    def _projected_chart_limits(self, preset, options):
+        _, profile = preset
+        use_profile = not getattr(self, "_chart_profile_loaded", False) or profile is not None
         violin = self.violin_plot_min_samplesize.text()
         scale = self.summary_plot_scale.text()
         return (
@@ -1171,7 +1195,7 @@ class ExportDialog(QDialog):
         preview = getattr(self, "preset_preview_label", None)
         if preview is None:
             return
-        requested = self._requested_preset_id()
+        requested = self._requested_preset()
         pending = self._preset_pending()
         if pending:
             options = self._preset_options(requested)
@@ -1183,7 +1207,7 @@ class ExportDialog(QDialog):
                       if self._chart_integer_is_valid(violin, 2) and self._chart_integer_is_valid(scale, 0)
                       else "Current chart limits need correction before exporting.")
             preview.setText(
-                f"Active preset: {self._preset_name(self._active_preset_id())}. {description}\n"
+                f"Active preset: {self._preset_name(self._active_preset())}. {description}\n"
                 f"Chart type: {options['export_type'].title()}. Sort by: {sort}. "
                 f"Hide OK-only columns: {hide_ok}. {limits}"
                 + self._saved_output_description(requested)
@@ -1192,10 +1216,11 @@ class ExportDialog(QDialog):
         preview.setVisible(pending)
         self.apply_preset_button.setEnabled(pending)
         self.save_options_button.setEnabled(not pending)
+        self.export_profile_action.setEnabled(requested[1] is not None)
         self._update_export_button_enabled_state()
 
-    def _saved_output_description(self, preset_id):
-        profile = self._custom_profile(preset_id)
+    def _saved_output_description(self, preset):
+        _, profile = preset
         if profile is None:
             return ""
         return (
@@ -1217,27 +1242,96 @@ class ExportDialog(QDialog):
         if not accepted:
             return
         profile = ExportOptionProfile(
-            name.strip(), self._base_preset_id(self._active_preset_id()),
+            name.strip(), self._base_preset_id(self._active_preset()),
             self.export_type_combobox.currentText().lower(),
             self.sort_measurements_combobox.currentText().lower(),
             int(self.violin_plot_min_samplesize.text()), int(self.summary_plot_scale.text()),
             self.hide_ok_results_checkbox.isChecked(), self._html_dashboard_preference,
             self.include_google_sheets_checkbox.isChecked(), self.include_industrial_context_checkbox.isChecked(),
         )
-        if self._custom_profile(profile.profile_id) and QMessageBox.question(
-            self, "Replace profile?", "Replace the settings of the existing profile with this name?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
-        ) != QMessageBox.StandardButton.Yes:
+        if self._store_option_profile(profile, "Save export options"):
+            if self._active_preset()[0] == profile.profile_id:
+                self._applied_preset = (profile.profile_id, profile)
+            self._preview_selected_preset()
+            self.preset_preview_label.setText(f"Saved profile: {profile.name}.")
+            self.preset_preview_label.setAccessibleDescription(self.preset_preview_label.text())
+            self.preset_preview_label.setVisible(True)
+
+    def _store_option_profile(self, profile, title, *, portable=False):
+        from metroliza.ui.export_option_profiles import match_imported_export_profile_name
+
+        try:
+            saved_profiles = self._export_option_profiles.load()
+            if portable:
+                try:
+                    profile = match_imported_export_profile_name(profile, saved_profiles)
+                except ValueError as exc:
+                    QMessageBox.warning(self, title, str(exc))
+                    return None
+            profile.validate()
+            profile_id = profile.profile_id
+            existing = next((saved for saved in saved_profiles if saved.profile_id == profile_id), None)
+            if existing is not None and existing != profile and QMessageBox.question(
+                self, "Replace profile?", "Replace the settings of the existing profile with this name?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return None
+            if existing != profile:
+                self._export_option_profiles.save(profile)
+        except (OSError, ValueError):
+            QMessageBox.warning(self, title, "Could not save this profile. Check its name and settings.")
+            return None
+        self._saved_presets[profile_id] = profile
+        self._add_saved_preset_choice(profile)
+        return profile
+
+    def _import_option_profile(self):
+        from metroliza.ui.export_option_profiles import read_export_option_profile
+
+        if self._settings_locked():
+            return
+        title = "Import export preset"
+        path, _ = QFileDialog.getOpenFileName(self, title, "", "Metroliza export profiles (*.json)")
+        if not path or self._settings_locked():
             return
         try:
-            self._export_option_profiles.save(profile)
-        except (OSError, ValueError):
-            QMessageBox.warning(self, "Save export options", "Could not save this profile. Check its name and settings.")
+            profile = read_export_option_profile(path)
+        except OSError:
+            QMessageBox.warning(self, title, "Could not read the export profile file.")
             return
-        self._saved_presets[profile.profile_id] = profile
-        self._add_saved_preset_choice(profile)
-        self.preset_preview_label.setText(f"Saved profile: {profile.name}.")
-        self.preset_preview_label.setVisible(True)
+        except ValueError as exc:
+            QMessageBox.warning(self, title, str(exc))
+            return
+        profile = self._store_option_profile(profile, title, portable=True)
+        if profile is not None:
+            self.preset_combobox.setCurrentIndex(self.preset_combobox.findData(profile.profile_id))
+            self._preview_selected_preset()
+            if not self._preset_pending():
+                self.preset_preview_label.setText("Profile is already saved.")
+                self.preset_preview_label.setAccessibleDescription(self.preset_preview_label.text())
+                self.preset_preview_label.setVisible(True)
+
+    def _export_option_profile(self):
+        from metroliza.ui.export_option_profiles import write_export_option_profile
+
+        if self._settings_locked():
+            return
+        _, profile = self._requested_preset()
+        if profile is None:
+            return
+        title = "Export saved preset"
+        path, _ = QFileDialog.getSaveFileName(self, title, "Export-profile.json", "Metroliza export profiles (*.json)")
+        if not path or self._settings_locked():
+            return
+        if Path(path).suffix.lower() != ".json":
+            QMessageBox.warning(self, title, "Use a .json file name for the export profile.")
+            return
+        try:
+            write_export_option_profile(path, profile)
+        except ValueError as exc:
+            QMessageBox.warning(self, title, str(exc))
+        except OSError:
+            QMessageBox.warning(self, title, "Could not save the export profile file.")
 
     def _is_html_dashboard_only(self):
         return self._selected_preset_options().get("export_target") == "html_dashboard"
@@ -1393,7 +1487,7 @@ class ExportDialog(QDialog):
         output_kind = "Dashboard" if html_only else "Output workbook"
         db_summary = self._summary_path_name(db_file, missing_label="not selected")
         output_summary = self._summary_path_name(output_file, missing_label="not selected")
-        preset_summary = self._preset_name(self._active_preset_id())
+        preset_summary = self._preset_name(self._active_preset())
 
         if html_only:
             html_summary = "standalone"
@@ -1751,7 +1845,7 @@ class ExportDialog(QDialog):
 
         compatible = (
             self._scope_mode() == _WHOLE_DATABASE
-            and self._base_preset_id(self._active_preset_id()) == "fast_diagnostics"
+            and self._base_preset_id(self._active_preset()) == "fast_diagnostics"
             and not self._preset_pending()
             and self._selected_export_target() == "excel_xlsx"
             and not self.generate_html_dashboard_checkbox.isChecked()
@@ -1919,7 +2013,7 @@ class ExportDialog(QDialog):
                 raise ValueError(blocker)
         violin_input = self.violin_plot_min_samplesize.text()
         summary_scale_input = self.summary_plot_scale.text()
-        selected_preset = self._base_preset_id(self._active_preset_id())
+        selected_preset = self._base_preset_id(self._active_preset())
         request = build_validated_export_request(
             db_file=str(batch.database) if batch is not None else self.db_file,
             excel_file=self.excel_file,

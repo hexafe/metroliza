@@ -184,6 +184,25 @@ This is better when you want a more analysis-heavy dashboard/workbook package.
 Select a preset to preview the outputs and chart settings it will use. Choose **Apply preset** to activate it.
 Use **Save options as…** to name the current chart and output options. Saved profiles appear in the preset list.
 
+Use **Profiles → Export saved preset…** to write the selected saved profile to a
+`.json` file. To share options from a built-in preset, first use **Save options as…**.
+Use **Profiles → Import preset…** to validate a file, save its profile locally,
+and select it for preview. Choose **Apply preset** when you want to use those options.
+If the name already belongs to a profile with different options, choose **Yes**
+to replace the saved copy or **No** to keep it. An already-applied copy keeps its
+current options until you apply the replacement. Import matches names regardless
+of case or Unicode composition, and keeps the existing name when it finds one
+match. If more than one saved name matches, rename the incoming profile and retry.
+
+The file carries chart options and output choices, including the Google Sheets
+checkbox. Applying the profile sets the checkbox. Google conversion runs when you
+start an export with that option. Workspace files and source data are managed
+separately, along with paths, filters, grouping, and credentials.
+
+If a saved profile is invalid or uses an unsupported version, Export explains why it was skipped.
+You can still apply valid profiles. Use a compatible Metroliza version to open profiles saved in a
+different format, or recreate invalid settings with **Save options as…**.
+
 ### Google Sheets version
 
 You can optionally check **Google Sheets version**.

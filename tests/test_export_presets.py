@@ -213,7 +213,7 @@ class _ExportPresetFlowStubCase(unittest.TestCase):
         qtwidgets_stub = types.ModuleType('PyQt6.QtWidgets')
         for name in [
             'QApplication', 'QDialog', 'QFileDialog', 'QGridLayout', 'QLabel', 'QLineEdit',
-            'QMessageBox', 'QProgressBar', 'QPushButton', 'QVBoxLayout',
+            'QMenu', 'QMessageBox', 'QProgressBar', 'QPushButton', 'QVBoxLayout',
             'QComboBox', 'QCheckBox', 'QHBoxLayout', 'QWidget', 'QScrollArea',
             'QSizePolicy', 'QToolButton', 'QFrame', 'QHeaderView',
         ]:
@@ -315,6 +315,7 @@ def test_export_preset_stub_cleanup_restores_import_state(monkeypatch, preloaded
         assert stub_module is not real_module
         assert stub_module.QDialog is object
         assert stub_module.QFileDialog is object
+        assert stub_module.QMenu is object
     finally:
         Probe.tearDownClass()
 
@@ -331,6 +332,7 @@ def test_export_preset_stub_cleanup_restores_import_state(monkeypatch, preloaded
 
         assert export_dialog.QDialog is QtWidgets.QDialog
         assert export_dialog.QFileDialog is QtWidgets.QFileDialog
+        assert export_dialog.QMenu is QtWidgets.QMenu
 
 
 class TestExportPresetFlowIntegration(_ExportPresetFlowStubCase):
