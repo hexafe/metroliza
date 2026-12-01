@@ -6,12 +6,12 @@ import pytest
 
 from metroliza.reports.report_edit_service import ReportEditService
 from metroliza.reports.report_metadata_models import MetadataCandidate
-from modules.characteristic_mapping_service import fetch_distinct_report_metric_names
-from modules.report_identity import build_report_identity_hash
-from modules.report_metadata_models import CanonicalReportMetadata
-from modules.report_query_service import build_grouping_query, build_measurement_export_query
-from modules.report_repository import ReportRepository, compute_sha256
-from modules.report_schema import SCHEMA_VERSION, ensure_report_schema
+from metroliza.reports.characteristic_mapping_service import fetch_distinct_report_metric_names
+from metroliza.reports.report_identity import build_report_identity_hash
+from metroliza.reports.report_metadata_models import CanonicalReportMetadata
+from metroliza.reports.report_query_service import build_grouping_query, build_measurement_export_query
+from metroliza.reports.report_repository import ReportRepository, compute_sha256
+from metroliza.reports.report_schema import SCHEMA_VERSION, ensure_report_schema
 
 
 def _columns(conn, table_name):

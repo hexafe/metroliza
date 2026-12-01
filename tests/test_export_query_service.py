@@ -9,7 +9,7 @@ from modules.export_query_service import (
     fetch_partition_header_counts,
     fetch_sql_measurement_summaries,
 )
-from modules.report_query_service import build_measurement_export_query
+from metroliza.reports.report_query_service import build_measurement_export_query
 
 
 class TestExportQueryService(unittest.TestCase):

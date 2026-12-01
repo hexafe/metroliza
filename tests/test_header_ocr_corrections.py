@@ -1,4 +1,4 @@
-from modules.header_ocr_corrections import (
+from metroliza.reports.header_ocr_corrections import (
     canonicalize_header_field_name,
     canonicalize_header_label,
     correct_header_ocr_value,

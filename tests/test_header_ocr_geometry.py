@@ -9,7 +9,7 @@ from modules.header_ocr_geometry import (
     convert_ocr_records_to_header_items,
     select_header_crop,
 )
-from modules.report_metadata_selector import _as_text_item
+from metroliza.reports.report_metadata_selector import _as_text_item
 
 
 class _FakePage:

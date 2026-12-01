@@ -7,7 +7,7 @@ import random
 
 from metroliza.reports import characteristic_mapping_service as service_module
 from metroliza.reports.db import execute_with_retry
-from modules.characteristic_mapping_service import (
+from metroliza.reports.characteristic_mapping_service import (
     fetch_distinct_references,
     fetch_distinct_report_metric_names,
     fetch_mapping_impact_counts,

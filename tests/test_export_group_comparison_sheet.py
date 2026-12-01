@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 import pandas as pd
 
 from metroliza.exporting.export_query_service import RowTable
-from modules.characteristic_alias_service import ensure_characteristic_alias_schema, upsert_characteristic_alias
+from metroliza.reports.characteristic_alias_service import ensure_characteristic_alias_schema, upsert_characteristic_alias
 from modules.export_group_comparison_writer import (
     _build_insights,
     _build_pairwise_display_rows,

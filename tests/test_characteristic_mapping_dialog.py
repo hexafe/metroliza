@@ -8,7 +8,7 @@ import unittest
 import pytest
 from unittest.mock import patch
 
-from modules.characteristic_alias_service import (
+from metroliza.reports.characteristic_alias_service import (
     CharacteristicAliasCsvSchemaError,
     CharacteristicAliasImportValidationError,
     ensure_characteristic_alias_schema,
@@ -680,7 +680,7 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
     def test_source_options_load_real_measurement_database_matches_service(self):
         import sqlite3
         from contextlib import closing
-        from modules.characteristic_mapping_service import (
+        from metroliza.reports.characteristic_mapping_service import (
             fetch_distinct_references,
             fetch_distinct_report_metric_names,
         )

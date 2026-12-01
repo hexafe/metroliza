@@ -43,7 +43,7 @@ except Exception as exc:  # pragma: no cover - depends on local Qt runtime avail
 else:
     PYQT_IMPORT_ERROR = None
 from modules.industrial_data_repository import IndustrialDataRepository
-from modules.db import sqlite_connection_scope
+from metroliza.reports.db import sqlite_connection_scope
 from modules.industrial_source_config import build_source_profile, upsert_source_profile_in_config
 from modules.oznak_adapter import OznakAdapterFetchResult, OznakAdapterStatus
 

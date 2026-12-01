@@ -8,8 +8,8 @@ from modules.metadata_enrichment_thread import (
     enrich_existing_report_metadata,
     run_metadata_enrichment_batch,
 )
-from modules.report_metadata_models import CanonicalReportMetadata, MetadataCandidate, MetadataSelectionResult
-from modules.report_repository import ReportRepository, compute_sha256
+from metroliza.reports.report_metadata_models import CanonicalReportMetadata, MetadataCandidate, MetadataSelectionResult
+from metroliza.reports.report_repository import ReportRepository, compute_sha256
 
 
 def _persist_report(tmp_path, repository, *, name, metadata_json, revision=None, operator_name=None):

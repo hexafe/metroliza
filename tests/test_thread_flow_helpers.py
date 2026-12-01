@@ -374,7 +374,7 @@ class TestParseHelpers(unittest.TestCase):
     def test_get_report_fingerprints_excludes_stale_cmm_metadata_versions(self):
         from modules.parse_reports_thread import ParseReportsThread
         from modules.contracts import ParseRequest
-        from modules.report_schema import ensure_report_schema, upsert_report_parse_state
+        from metroliza.reports.report_schema import ensure_report_schema, upsert_report_parse_state
 
         def _insert_report(conn, *, sha256, parser_id, parser_version, metadata_json):
             conn.execute(
@@ -456,7 +456,7 @@ class TestParseHelpers(unittest.TestCase):
     def test_get_report_fingerprints_light_mode_accepts_current_light_metadata(self):
         from modules.parse_reports_thread import ParseReportsThread
         from modules.contracts import ParseRequest
-        from modules.report_schema import ensure_report_schema, upsert_report_parse_state
+        from metroliza.reports.report_schema import ensure_report_schema, upsert_report_parse_state
 
         def _insert_report(conn, *, sha256, parser_id, parser_version, metadata_json):
             conn.execute(
@@ -1693,7 +1693,7 @@ class TestParseHelpers(unittest.TestCase):
         )
 
     def test_merge_enriched_metadata_preserves_stable_light_fields_and_manual_overrides(self):
-        from modules.report_metadata_models import CanonicalReportMetadata
+        from metroliza.reports.report_metadata_models import CanonicalReportMetadata
 
         current_row = {
             "reference": "LIGHT-REF",
@@ -1774,8 +1774,8 @@ class TestParseHelpers(unittest.TestCase):
         import modules.parse_reports_thread as parse_module
         from modules.contracts import ParseRequest
         from modules.parse_reports_thread import ParseReportsThread
-        from modules.report_metadata_models import CanonicalReportMetadata, MetadataCandidate, MetadataSelectionResult
-        from modules.report_repository import ReportRepository
+        from metroliza.reports.report_metadata_models import CanonicalReportMetadata, MetadataCandidate, MetadataSelectionResult
+        from metroliza.reports.report_repository import ReportRepository
 
         class _Signal:
             def __init__(self):
@@ -1945,8 +1945,8 @@ class TestParseHelpers(unittest.TestCase):
         import modules.parse_reports_thread as parse_module
         from modules.contracts import ParseRequest
         from modules.parse_reports_thread import ParseReportsThread
-        from modules.report_metadata_models import CanonicalReportMetadata, MetadataCandidate, MetadataSelectionResult
-        from modules.report_repository import ReportRepository
+        from metroliza.reports.report_metadata_models import CanonicalReportMetadata, MetadataCandidate, MetadataSelectionResult
+        from metroliza.reports.report_repository import ReportRepository
 
         class _Signal:
             def __init__(self):

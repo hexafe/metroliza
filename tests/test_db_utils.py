@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from modules.db import (
+from metroliza.reports.db import (
     QueryResult,
     QueryScope,
     RowBatch,
@@ -31,7 +31,7 @@ from modules.db import (
     sqlite_query_only_connection_scope,
     sqlite_readonly_connection_scope,
 )
-from modules.characteristic_alias_service import ensure_characteristic_alias_schema
+from metroliza.reports.characteristic_alias_service import ensure_characteristic_alias_schema
 
 
 def test_sqlite_connection_contexts_close_explicitly():
@@ -435,7 +435,7 @@ class TestDbUtils(unittest.TestCase):
             next(chunks)
 
     def test_read_sql_dataframe_retries_on_transient_lock(self):
-        from modules import db as db_module
+        from metroliza.reports import db as db_module
 
         original_connect = db_module.connect_sqlite
         attempts = {'count': 0}
@@ -446,7 +446,7 @@ class TestDbUtils(unittest.TestCase):
                 raise sqlite3.OperationalError('database is locked')
             return original_connect(path, timeout_s)
 
-        with mock.patch('modules.db.connect_sqlite', side_effect=flaky_connect), mock.patch('modules.db.time.sleep') as sleep_mock:
+        with mock.patch('metroliza.reports.db.connect_sqlite', side_effect=flaky_connect), mock.patch('metroliza.reports.db.time.sleep') as sleep_mock:
             result = read_sql_query_result(
                 self.db_path,
                 'SELECT id, name FROM sample ORDER BY id',
@@ -524,7 +524,7 @@ class TestDbUtils(unittest.TestCase):
         self.assertEqual(attempts['count'], 2)
 
     def test_execute_many_with_retry_retries_on_transient_lock(self):
-        from modules import db as db_module
+        from metroliza.reports import db as db_module
 
         original_connect = db_module.connect_sqlite
         attempts = {'count': 0}
@@ -535,7 +535,7 @@ class TestDbUtils(unittest.TestCase):
                 raise sqlite3.OperationalError('database is locked')
             return original_connect(path, timeout_s)
 
-        with mock.patch('modules.db.connect_sqlite', side_effect=flaky_connect), mock.patch('modules.db.time.sleep') as sleep_mock:
+        with mock.patch('metroliza.reports.db.connect_sqlite', side_effect=flaky_connect), mock.patch('metroliza.reports.db.time.sleep') as sleep_mock:
             execute_many_with_retry(
                 self.db_path,
                 [("INSERT INTO sample (name) VALUES (?)", ("gamma",))],
@@ -550,7 +550,7 @@ class TestDbUtils(unittest.TestCase):
         self.assertEqual(rows, [('alpha',), ('beta',), ('gamma',)])
 
     def test_run_transaction_with_retry_retries_on_transient_lock(self):
-        from modules import db as db_module
+        from metroliza.reports import db as db_module
 
         original_connect = db_module.connect_sqlite
         attempts = {'count': 0}
@@ -561,7 +561,7 @@ class TestDbUtils(unittest.TestCase):
                 raise sqlite3.OperationalError('database is locked')
             return original_connect(path, timeout_s)
 
-        with mock.patch('modules.db.connect_sqlite', side_effect=flaky_connect), mock.patch('modules.db.time.sleep') as sleep_mock:
+        with mock.patch('metroliza.reports.db.connect_sqlite', side_effect=flaky_connect), mock.patch('metroliza.reports.db.time.sleep') as sleep_mock:
             def operation(cursor):
                 cursor.execute("SELECT COUNT(*) FROM sample")
                 return cursor.fetchone()[0]
@@ -618,7 +618,7 @@ class TestDbUtils(unittest.TestCase):
                     errors.append(exc)
 
             with mock.patch(
-                'modules.db.connect_sqlite',
+                'metroliza.reports.db.connect_sqlite',
                 side_effect=lambda path, timeout_s=5.0: sqlite3.connect(path, timeout=0.01),
             ):
                 writer_thread = threading.Thread(target=export_like_writer)

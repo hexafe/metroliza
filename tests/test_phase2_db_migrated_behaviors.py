@@ -4,9 +4,9 @@ import sqlite3
 import unittest
 from pathlib import Path
 from modules.cmm_report_parser import CMMReportParser  # noqa: E402
-from modules.cmm_schema import ensure_cmm_report_schema  # noqa: E402
+from metroliza.reports.cmm_schema import ensure_cmm_report_schema  # noqa: E402
 from modules.modify_db import ModifyDB  # noqa: E402
-from modules.db import execute_with_retry, run_transaction_with_retry  # noqa: E402
+from metroliza.reports.db import execute_with_retry, run_transaction_with_retry  # noqa: E402
 
 
 class TestPhase2DbMigratedBehaviors(unittest.TestCase):

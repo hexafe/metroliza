@@ -142,7 +142,7 @@ class TestFilterDialogMetadata(unittest.TestCase):
 
     def test_populate_list_widgets_includes_metadata_columns(self):
         pyqt6, qtcore, qtwidgets, qtgui = _install_qt_stubs()
-        fake_db = types.ModuleType("modules.db")
+        fake_db = types.ModuleType("metroliza.reports.db")
         fake_db.execute_with_retry = lambda *_args, **_kwargs: []
 
         with patch.dict(
@@ -152,7 +152,6 @@ class TestFilterDialogMetadata(unittest.TestCase):
                 "PyQt6.QtCore": qtcore,
                 "PyQt6.QtWidgets": qtwidgets,
                 "PyQt6.QtGui": qtgui,
-                "modules.db": fake_db,
                 "metroliza.reports.db": fake_db,
             },
             clear=False,
@@ -198,7 +197,7 @@ class TestFilterDialogMetadata(unittest.TestCase):
 
     def test_apply_filters_appends_metadata_clauses(self):
         pyqt6, qtcore, qtwidgets, qtgui = _install_qt_stubs()
-        fake_db = types.ModuleType("modules.db")
+        fake_db = types.ModuleType("metroliza.reports.db")
         fake_db.execute_with_retry = lambda *_args, **_kwargs: []
 
         with patch.dict(
@@ -208,7 +207,6 @@ class TestFilterDialogMetadata(unittest.TestCase):
                 "PyQt6.QtCore": qtcore,
                 "PyQt6.QtWidgets": qtwidgets,
                 "PyQt6.QtGui": qtgui,
-                "modules.db": fake_db,
                 "metroliza.reports.db": fake_db,
             },
             clear=False,
@@ -281,7 +279,7 @@ class TestFilterDialogMetadata(unittest.TestCase):
 
     def test_filter_sections_group_metadata_without_single_horizontal_row(self):
         pyqt6, qtcore, qtwidgets, qtgui = _install_qt_stubs()
-        fake_db = types.ModuleType("modules.db")
+        fake_db = types.ModuleType("metroliza.reports.db")
         fake_db.execute_with_retry = lambda *_args, **_kwargs: []
 
         with patch.dict(
@@ -291,7 +289,6 @@ class TestFilterDialogMetadata(unittest.TestCase):
                 "PyQt6.QtCore": qtcore,
                 "PyQt6.QtWidgets": qtwidgets,
                 "PyQt6.QtGui": qtgui,
-                "modules.db": fake_db,
                 "metroliza.reports.db": fake_db,
             },
             clear=False,
@@ -309,7 +306,7 @@ class TestFilterDialogMetadata(unittest.TestCase):
 
     def test_ensure_schema_ready_refreshes_views_for_selected_database(self):
         pyqt6, qtcore, qtwidgets, qtgui = _install_qt_stubs()
-        fake_db = types.ModuleType("modules.db")
+        fake_db = types.ModuleType("metroliza.reports.db")
         fake_db.execute_with_retry = lambda *_args, **_kwargs: []
 
         with patch.dict(
@@ -319,7 +316,6 @@ class TestFilterDialogMetadata(unittest.TestCase):
                 "PyQt6.QtCore": qtcore,
                 "PyQt6.QtWidgets": qtwidgets,
                 "PyQt6.QtGui": qtgui,
-                "modules.db": fake_db,
                 "metroliza.reports.db": fake_db,
             },
             clear=False,
@@ -341,7 +337,7 @@ class TestFilterDialogMetadata(unittest.TestCase):
 
     def test_reference_selection_change_does_not_clear_selected_headers(self):
         pyqt6, qtcore, qtwidgets, qtgui = _install_qt_stubs()
-        fake_db = types.ModuleType("modules.db")
+        fake_db = types.ModuleType("metroliza.reports.db")
         fake_db.execute_with_retry = lambda *_args, **_kwargs: []
 
         with patch.dict(
@@ -351,7 +347,6 @@ class TestFilterDialogMetadata(unittest.TestCase):
                 "PyQt6.QtCore": qtcore,
                 "PyQt6.QtWidgets": qtwidgets,
                 "PyQt6.QtGui": qtgui,
-                "modules.db": fake_db,
                 "metroliza.reports.db": fake_db,
             },
             clear=False,

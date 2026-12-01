@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 from metroliza.charts.matplotlib_runtime import configure_headless_matplotlib
 from modules.contracts import AppPaths, ExportOptions, ExportRequest  # noqa: E402
-from modules.report_repository import ReportRepository  # noqa: E402
-from modules.report_schema import ensure_report_schema  # noqa: E402
+from metroliza.reports.report_repository import ReportRepository  # noqa: E402
+from metroliza.reports.report_schema import ensure_report_schema  # noqa: E402
 
 
 NS_MAIN = {'x': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}

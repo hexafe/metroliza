@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from modules.db import sqlite_connection_scope
+from metroliza.reports.db import sqlite_connection_scope
 from modules.industrial_data_repository import IndustrialDataRepository
 from metroliza.industrial.realtime.replay import (
     ReplayRequest,

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from modules.db import sqlite_connection_scope
+from metroliza.reports.db import sqlite_connection_scope
 
 try:
     from PyQt6.QtWidgets import QApplication
@@ -18,7 +18,7 @@ else:
     PYQT_IMPORT_ERROR = None
 
 from modules.industrial_data_repository import IndustrialDataRepository
-from modules.report_repository import ReportRepository
+from metroliza.reports.report_repository import ReportRepository
 
 
 pytestmark = pytest.mark.skipif(
