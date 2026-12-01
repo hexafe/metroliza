@@ -1,0 +1,327 @@
+altgraph==0.17.5
+    # via pyinstaller
+annotated-doc==0.0.7
+    # via
+    #   fastapi
+    #   typer
+annotated-types==0.8.0
+    # via pydantic
+anyio==4.16.0
+    # via
+    #   fastapi
+    #   starlette
+ast-serialize==0.13.1
+    # via mypy
+bandit==1.9.4
+    # via -r requirements-dev.txt
+bashlex==0.18
+    # via cibuildwheel
+boolean-py==5.0
+    # via license-expression
+bracex==3.2.4
+    # via cibuildwheel
+build==1.6.1
+    # via
+    #   -r requirements-build.txt
+    #   cibuildwheel
+cachecontrol==0.15.0
+    # via pip-audit
+certifi==2026.11.20
+    # via
+    #   cibuildwheel
+    #   requests
+cffi==2.1.1
+    # via cryptography
+cfgv==3.5.0
+    # via pre-commit
+charset-normalizer==3.5.3
+    # via requests
+cibuildwheel==4.3.4
+    # via -r requirements-build.txt
+click==8.5.1
+    # via uvicorn
+contourpy==1.3.3
+    # via matplotlib
+coverage==7.18.0
+    # via pytest-cov
+cryptography==50.0.2
+    # via
+    #   -r requirements.txt
+    #   google-auth
+cycler==0.12.1
+    # via matplotlib
+cyclonedx-python-lib==11.14.0
+    # via pip-audit
+defusedxml==0.7.1
+    # via
+    #   -r requirements-build.txt
+    #   -r requirements-dev.txt
+    #   py-serializable
+dependency-groups==1.3.2
+    # via cibuildwheel
+distlib==0.4.4
+    # via virtualenv
+et-xmlfile==2.0.0
+    # via openpyxl
+fastapi==0.165.0
+    # via oznak
+filelock==4.3.2
+    # via
+    #   cachecontrol
+    #   cibuildwheel
+    #   python-discovery
+    #   virtualenv
+fonttools==4.69.1
+    # via matplotlib
+google-auth==2.63.1
+    # via google-auth-oauthlib
+google-auth-oauthlib==1.5.0
+    # via -r requirements.txt
+h11==0.16.0
+    # via uvicorn
+hexafe-groupstats @ git+https://github.com/hexafe/hexafe-groupstats.git@14cc60e7412fa2647a8906f3f8833d0d789fc552
+    # via -r requirements.txt
+hexafe-plotstats @ git+https://github.com/hexafe/hexafe-plotstats.git@1e2c72107d342f44a37e5fb78d7d76992ea60315
+    # via -r requirements.txt
+humanize==4.17.0
+    # via cibuildwheel
+identify==2.6.20
+    # via pre-commit
+idna==3.20
+    # via
+    #   anyio
+    #   requests
+iniconfig==2.3.1
+    # via pytest
+kiwisolver==1.5.1
+    # via matplotlib
+librt==0.17.0
+    # via mypy
+license-expression==30.4.4
+    # via cyclonedx-python-lib
+markdown-it-py==4.3.0
+    # via rich
+matplotlib==3.11.2
+    # via
+    #   -r requirements.txt
+    #   hexafe-plotstats
+    #   seaborn
+maturin==1.15.0
+    # via -r requirements-build.txt
+mdurl==0.1.2
+    # via markdown-it-py
+msgpack==1.2.4
+    # via cachecontrol
+mypy==2.2.0
+    # via -r requirements-dev.txt
+mypy-extensions==1.2.0
+    # via
+    #   librt
+    #   mypy
+mysql-connector-python==26.10.0
+    # via oznak
+nodeenv==1.12.0
+    # via pre-commit
+nuitka==4.3.1
+    # via -r requirements-build.txt
+numpy==2.4.6
+    # via
+    #   -r requirements.txt
+    #   contourpy
+    #   hexafe-groupstats
+    #   hexafe-plotstats
+    #   matplotlib
+    #   pandas
+    #   scipy
+    #   seaborn
+oauthlib==4.0.1
+    # via requests-oauthlib
+openpyxl==3.1.5
+    # via
+    #   -r requirements.txt
+    #   oznak
+opentelemetry-api==1.45.2
+    # via fastapi
+oznak @ git+https://github.com/hexafe/oznak.git@ed51580dfdec9f91f6320c7937af6d65dd5a1290
+    # via -r requirements.txt
+packageurl-python==0.17.6
+    # via cyclonedx-python-lib
+packaging==26.3
+    # via
+    #   -r requirements-build.txt
+    #   build
+    #   cibuildwheel
+    #   dependency-groups
+    #   matplotlib
+    #   pip-audit
+    #   pip-requirements-parser
+    #   pyinstaller
+    #   pyinstaller-hooks-contrib
+    #   pytest
+    #   virtualenv
+pandas==3.0.6
+    # via
+    #   -r requirements-dev.txt
+    #   oznak
+    #   seaborn
+pathspec==1.1.1
+    # via mypy
+pillow==13.0.0
+    # via
+    #   -r requirements.txt
+    #   matplotlib
+pip==26.3
+    # via pip-api
+pip-api==0.0.35
+    # via pip-audit
+pip-audit==2.10.1
+    # via -r requirements-dev.txt
+pip-requirements-parser==32.0.1
+    # via pip-audit
+platformdirs==4.14.9
+    # via
+    #   cibuildwheel
+    #   pip-audit
+    #   virtualenv
+pluggy==1.7.0
+    # via
+    #   pytest
+    #   pytest-cov
+pre-commit==4.7.0
+    # via -r requirements-dev.txt
+py-serializable==2.2.0
+    # via cyclonedx-python-lib
+pyasn1==0.6.5
+    # via pyasn1-modules
+pyasn1-modules==0.4.2
+    # via google-auth
+pycparser==3.12
+    # via cffi
+pydantic==2.14.4
+    # via
+    #   fastapi
+    #   typer
+pydantic-core==2.50.5
+    # via pydantic
+pygments==2.21.0
+    # via
+    #   pytest
+    #   rich
+pyinstaller==6.22.3
+    # via -r requirements-build.txt
+pyinstaller-hooks-contrib==2026.9
+    # via
+    #   -r requirements-build.txt
+    #   pyinstaller
+pymupdf==1.28.2
+    # via -r requirements.txt
+pymysql==1.2.4
+    # via oznak
+pyodbc==5.5.0
+    # via oznak
+pyparsing==3.3.3
+    # via
+    #   matplotlib
+    #   pip-requirements-parser
+pyproject-hooks==1.3.3
+    # via build
+pyqt6==6.6.1
+    # via -r requirements.txt
+pyqt6-qt6==6.6.1
+    # via
+    #   -r requirements.txt
+    #   pyqt6
+pyqt6-sip==13.13.1
+    # via pyqt6
+pytest==9.1.1
+    # via
+    #   -r requirements-build.txt
+    #   -r requirements-dev.txt
+    #   pytest-cov
+pytest-cov==7.1.0
+    # via -r requirements-dev.txt
+python-dateutil==4.0.0
+    # via
+    #   matplotlib
+    #   pandas
+python-discovery==1.9.9
+    # via virtualenv
+python-dotenv==1.2.4
+    # via oznak
+pyyaml==6.0.3
+    # via
+    #   -r requirements.txt
+    #   bandit
+    #   oznak
+    #   pre-commit
+requests==2.34.2
+    # via
+    #   cachecontrol
+    #   pip-audit
+    #   requests-oauthlib
+requests-oauthlib==2.0.0
+    # via google-auth-oauthlib
+rich==15.0.0
+    # via
+    #   bandit
+    #   pip-audit
+    #   typer
+ruff==0.17.6
+    # via -r requirements-dev.txt
+scipy==1.17.1
+    # via
+    #   -r requirements.txt
+    #   hexafe-groupstats
+    #   hexafe-plotstats
+seaborn==0.13.2
+    # via -r requirements.txt
+setuptools==84.2.1
+    # via
+    #   -r requirements-build.txt
+    #   pyinstaller
+shellingham==1.5.4
+    # via typer
+sortedcontainers==2.4.0
+    # via cyclonedx-python-lib
+sqlalchemy==2.1.9
+    # via oznak
+starlette==1.10.0
+    # via fastapi
+stevedore==5.10.0
+    # via bandit
+tomli==2.5.0
+    # via pip-audit
+tomli-w==1.2.0
+    # via pip-audit
+typer==0.29.3
+    # via oznak
+typing-extensions==4.16.0
+    # via
+    #   anyio
+    #   cyclonedx-python-lib
+    #   fastapi
+    #   mypy
+    #   opentelemetry-api
+    #   pydantic
+    #   pydantic-core
+    #   sqlalchemy
+    #   starlette
+    #   typing-inspection
+typing-inspection==0.4.5
+    # via
+    #   fastapi
+    #   pydantic
+tzdata==2026.6
+    # via python-dateutil
+urllib3==2.8.0
+    # via requests
+uvicorn==0.55.0
+    # via oznak
+virtualenv==21.15.14
+    # via pre-commit
+xlrd==2.0.2
+    # via -r requirements.txt
+xlsxwriter==3.2.9
+    # via -r requirements.txt
+zstandard==0.25.0
+    # via -r requirements-build.txt

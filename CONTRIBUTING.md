@@ -52,6 +52,48 @@ Use `--locked` for Cargo tests and wheel builds with maturin. The
 [native build guide](docs/native_build_distribution.md#wheel-build-pipeline)
 describes the wheel build and runtime fallback checks.
 
+### Pinned Linux reference environment
+
+The [reference lock](requirements-linux-py311.lock) resolves the runtime, development,
+and build requirements for CPython 3.11.16 on Linux x86-64 with glibc 2.34 or newer.
+It pins resolved Python package versions and the existing Git commits. Optional OCR,
+anomaly detection, and Windows acceptance dependencies use their own manifests.
+
+To reproduce the reference dependency versions, create a fresh virtual environment
+with CPython 3.11.16 and use uv 0.12.5:
+
+```bash
+python3.11 -m venv .venv
+uv --no-config pip sync --strict --python .venv/bin/python \
+  --default-index https://pypi.org/simple requirements-linux-py311.lock
+uv --no-config pip check --python .venv/bin/python
+.venv/bin/python metroliza.py
+.venv/bin/python -m pytest -q
+```
+
+The Python version above is the verified reference patch version. The lock records
+versions and Git commits. Platform wheels and isolated build dependencies follow
+the package metadata and can vary by platform.
+
+When a direct runtime, development or build pin is added, removed or changed,
+regenerate the reference lock with uv 0.12.5 and a CPython 3.11.16 interpreter:
+
+```bash
+uv --no-config pip compile requirements-dev.txt requirements-build.txt \
+  --python .venv/bin/python --python-version 3.11.16 --no-python-downloads \
+  --python-platform x86_64-manylinux_2_34 --default-index https://pypi.org/simple \
+  --no-header --output-file requirements-linux-py311.lock
+```
+
+Repeat the sync, dependency check, startup and affected tests in a fresh environment.
+Use the regular per-purpose requirements on other platforms. Windows packaging and
+release qualification use their existing commands.
+
+The [versioning policy](docs/project/versioning_policy.md#version-date-and-immutable-evidence)
+assigns public application, report and package identity to
+[`src/metroliza/app/version.py`](src/metroliza/app/version.py).
+Each native extension crate records its wheel distribution version in its `Cargo.toml`.
+
 ## Pre-commit hooks
 
 Install and activate local hooks once per clone:
