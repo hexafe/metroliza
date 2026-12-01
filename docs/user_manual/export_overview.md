@@ -182,6 +182,7 @@ Use **Extended plots** when you want a deeper report with extra summary output.
 This is better when you want a more analysis-heavy dashboard/workbook package.
 
 Select a preset to preview the outputs and chart settings it will use. Choose **Apply preset** to activate it.
+With both paths selected, the status line asks you to apply the selected preset before export.
 Use **Save options as…** to name the current chart and output options. Saved profiles appear in the preset list.
 
 Use **Profiles → Export saved preset…** to write the selected saved profile to a

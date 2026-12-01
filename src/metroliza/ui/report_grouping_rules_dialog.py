@@ -4,15 +4,17 @@ from pathlib import Path
 from uuid import uuid4
 
 from PyQt6.QtCore import QIODeviceBase, QSaveFile, Qt
+from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
     QCheckBox, QDialog, QFileDialog, QHeaderView, QHBoxLayout, QLabel, QLineEdit,
-    QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QMenuBar, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
 from metroliza.reports.report_grouping_rules import (
     MAX_GROUPS, MAX_LABEL_CHARS, MAX_PRESET_BYTES, ReportGroupRule, ReportGroupingPreset,
     ReportGroupingSource, dump_grouping_preset, load_grouping_preset, preview_grouping_preset,
 )
+from metroliza.ui.shortcuts import MAIN_SHORTCUTS, bind_shortcut
 from metroliza.ui.ui_foundation import apply_metroliza_theme, configure_window_size
 
 _JSON_FILTER = "Grouping presets (*.json)"
@@ -55,6 +57,14 @@ class ReportGroupingRulesDialog(QDialog):
         self.apply_button.setEnabled(False)
 
         layout = QVBoxLayout(self)
+        menu_bar = QMenuBar(self)
+        help_menu = menu_bar.addMenu("Help")
+        help_action = QAction("Grouping rule help", self)
+        bind_shortcut(help_action, MAIN_SHORTCUTS["manual"][0])
+        help_action.triggered.connect(self._show_rule_help)
+        self.addAction(help_action)
+        help_menu.addAction(help_action)
+        layout.setMenuBar(menu_bar)
         layout.addLayout(self._row(name_label, self.name_input))
         layout.addWidget(self.rules_table)
         layout.addLayout(self._row(
@@ -89,6 +99,18 @@ class ReportGroupingRulesDialog(QDialog):
         self._invalidate_preview()
         apply_metroliza_theme(self)
         configure_window_size(self, minimum=(660, 480), initial=(820, 570), screen_margin=44)
+
+    def _show_rule_help(self):
+        QMessageBox.information(
+            self,
+            "Grouping rules",
+            "Write rules for reports in the current filter scope. Use Reference, Part, Revision, "
+            "Template, Sample or Date.\n\n"
+            'Try Reference="001" AND Date>=2026-01-01\n\n'
+            "Preview shows group counts, overlaps and unassigned reports. Resolve overlaps before applying. "
+            "With POPULATION checked, unassigned reports join POPULATION. With it unchecked, every "
+            "report must match a rule before applying. Use rule grouping replaces the grouping for this export.",
+        )
 
     @staticmethod
     def _row(*widgets):
@@ -171,7 +193,9 @@ class ReportGroupingRulesDialog(QDialog):
         if preview.overlap_count:
             self.feedback.setText("Edit the rules to resolve overlaps before using this grouping.")
         elif preview.unassigned_count and not include_population:
-            self.feedback.setText("Choose POPULATION if you want to keep unassigned reports.")
+            self.feedback.setText(
+                "Choose POPULATION or edit the rules. Every report must be assigned before applying."
+            )
         elif preview.unassigned_count:
             self.feedback.setText(
                 "Unassigned reports will be included in POPULATION. Applying rules replaces the current grouping."

@@ -52,6 +52,33 @@ def _rule(number, label, expression):
     return rules.ReportGroupRule(f"{number:032x}", label, "#DAE9F6", expression)
 
 
+def test_rule_grouping_dialog_f1_explains_preview_and_population(qapplication_session, tmp_path, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+    from tests.qt_key_input import press_key
+
+    opened = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: opened.append(args))
+    dialog = ReportGroupingRulesDialog(None, str(tmp_path / "synthetic.sqlite"), None, ())
+    try:
+        menu_bar = dialog.layout().menuBar()
+        assert menu_bar is not None
+        help_menu, = menu_bar.actions()
+        assert help_menu.text() == "Help"
+        action, = help_menu.menu().actions()
+        assert action.text() == "Grouping rule help"
+        dialog.show()
+        press_key(qapplication_session, dialog, "F1")
+        (parent, title, guide), = opened
+        assert parent is dialog and title == "Grouping rules"
+        assert 'Reference="001" AND Date>=2026-01-01' in guide
+        assert "Resolve overlaps before applying" in guide
+        assert "unassigned reports join POPULATION" in guide
+        assert "report must match a rule before applying" in guide
+        assert "replaces the grouping for this export" in guide
+    finally:
+        dialog.close()
+
+
 def test_preset_round_trip_retains_order_ids_text_and_style():
     original = rules.ReportGroupingPreset("Supplier drops", (
         _rule(3, "Case 001", 'Reference = "001"'),
@@ -179,14 +206,14 @@ def test_rule_grouping_feedback_explains_the_current_population_choice(qapplicat
 
         _click(editor, "Preview")
         assert not editor.apply_button.isEnabled()
-        assert "Choose POPULATION" in editor.feedback.text()
+        assert "Choose POPULATION or edit the rules" in editor.feedback.text()
         editor.default_checkbox.setChecked(True)
         assert editor.apply_button.isEnabled()
         assert "will be included in POPULATION" in editor.feedback.text()
         assert "replaces the current grouping" in editor.feedback.text()
         editor.default_checkbox.setChecked(False)
         assert not editor.apply_button.isEnabled()
-        assert "Choose POPULATION" in editor.feedback.text()
+        assert "Choose POPULATION or edit the rules" in editor.feedback.text()
 
         _click(editor, "Add group")
         editor.rules_table.item(1, 0).setText("Same reference")
