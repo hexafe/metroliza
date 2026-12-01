@@ -311,9 +311,9 @@ def test_report_grouping_rules_save_reopen_and_export_real_outputs(database, sel
         export.close()
 
 
-@pytest.mark.parametrize("level", ["light", "standard"])
+@pytest.mark.parametrize(("level", "ci_level"), [("light", None), ("standard", None), ("light", 0.9)])
 def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_and_html(
-    level, tmp_path, monkeypatch,
+    level, ci_level, tmp_path, monkeypatch,
 ):
     database = tmp_path / "one-reference.sqlite"
     ensure_report_schema(str(database))
@@ -360,6 +360,9 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
     original_plots = worker._build_group_analysis_plot_assets
 
     def observe_analysis(*args, **kwargs):
+        assert "include_effect_size_ci" not in kwargs
+        if ci_level is not None:
+            kwargs.update(include_effect_size_ci=True, ci_level=ci_level, ci_bootstrap_iterations=25)
         payload = original_analysis(*args, **kwargs)
         built.append(payload)
         return payload
@@ -386,11 +389,25 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
     assert {frozenset(pair) for pair in pairs} == {
         frozenset(pair) for pair in combinations(expected_labels, 2)
     }
+    expected_intervals = {}
     for (group_a, group_b), pair in pairs.items():
         assert (pair["group_a_id"], pair["n_a"]) == expected_groups[group_a]
         assert (pair["group_b_id"], pair["n_b"]) == expected_groups[group_b]
         assert "LOW N" in pair["flags"]
         assert pair["test_used"]
+        interval = pair["effect_size_ci"]
+        if ci_level is None:
+            assert interval is None
+        if interval is None:
+            expected_intervals[group_a, group_b] = "Unavailable"
+        else:
+            assert pair["effect_size_ci_level"] == ci_level
+            assert pair["effect_size_ci_method"] == "percentile_bootstrap"
+            lower, upper = interval
+            assert lower <= upper
+            expected_intervals[group_a, group_b] = f"90% CI {lower:.4g} to {upper:.4g} (percentile bootstrap)"
+    if ci_level is not None:
+        assert any(text != "Unavailable" for text in expected_intervals.values())
 
     workbook = load_workbook(output)
     try:
@@ -413,7 +430,7 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
         assert rows[pairwise_row + 1][12] == "Action"
         assert sheet.max_column == 15
         for pair_index, (group_a, group_b) in enumerate(pairs):
-            comparison = pairwise_row + 3 + 2 * pair_index
+            comparison = pairwise_row + 3 + 3 * pair_index
             label_cells = sheet[comparison][:2]
             assert tuple((cell.value, cell.data_type) for cell in label_cells) == (
                 (group_a, "s"), (group_b, "s"),
@@ -430,7 +447,9 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
                 assert evidence[label_index].value == header
                 value_cell = evidence[value_index]
                 assert (value_cell.value, value_cell.data_type, value_cell.hyperlink) == (value, excel_type, None)
-        comparison_rows = [pairwise_row + 3 + 2 * offset for offset in range(len(pairs))]
+            assert sheet.cell(comparison + 2, 1).value == "Effect size CI"
+            assert sheet.cell(comparison + 2, 3).value == expected_intervals[group_a, group_b]
+        comparison_rows = [pairwise_row + 3 + 3 * offset for offset in range(len(pairs))]
         assert any(str(rule.sqref) == " ".join(f"C{number}" for number in comparison_rows)
                    for rule in sheet.conditional_formatting)
         assert not any("Open plots sheet" in row for row in rows)
@@ -462,6 +481,8 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
     table_markup = pairwise_html[pairwise_html.index("<table"):pairwise_html.index("</table>") + len("</table>")]
     table = ElementTree.fromstring(table_markup)
     headers = [cell.text for cell in table.findall("thead/tr/th")]
+    assert headers[headers.index("Effect size") + 1] == "Effect size CI"
+    assert "Effect Size Ci Level" not in headers and "Effect Size Ci Method" not in headers
     pairwise_html_rows = [dict(zip(headers, [cell.text for cell in row], strict=True))
                           for row in table.findall("tbody/tr")]
     assert [(row["Group A"], row["Group B"]) for row in pairwise_html_rows] == list(pairs)
@@ -472,6 +493,7 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
         assert (row["Group B ID"], row["N B"]) == (b_id, str(n_b))
         assert "LOW N" in row["Flags"]
         assert row["Test Used"] == pairs[row["Group A"], row["Group B"]]["test_used"]
+        assert row["Effect size CI"] == expected_intervals[row["Group A"], row["Group B"]]
 
     if level == "light":
         standalone_html = tmp_path / "standalone.html"

@@ -391,7 +391,7 @@ def _descriptive_rows(result) -> list[dict[str, Any]]:
     return rows
 
 
-def _pairwise_rows(result, grouped_values: Mapping[str, Sequence[Any]]) -> list[dict[str, Any]]:
+def _pairwise_rows(result, grouped_values: Mapping[str, Sequence[Any]], *, ci_level: float) -> list[dict[str, Any]]:
     package_rows = _package_rows(_package_adapter('pairwise_rows'), result)
     if not package_rows:
         package_rows = [
@@ -437,6 +437,12 @@ def _pairwise_rows(result, grouped_values: Mapping[str, Sequence[Any]]) -> list[
             delta_mean = float(row['comparison_estimate'])
         elif row.get('group_a') in means and row.get('group_b') in means:
             delta_mean = means[row['group_a']] - means[row['group_b']]
+        effect_size_ci = row.get('effect_size_ci')
+        # The pinned engine uses the configured level and percentile bootstrap for effect sizes.
+        effect_size_ci_metadata = (
+            {'effect_size_ci_level': ci_level, 'effect_size_ci_method': 'percentile_bootstrap'}
+            if effect_size_ci is not None else {}
+        )
         rows.append(
             {
                 'metric': row.get('metric'),
@@ -454,7 +460,8 @@ def _pairwise_rows(result, grouped_values: Mapping[str, Sequence[Any]]) -> list[
                 'comparison_estimate': row.get('comparison_estimate'),
                 'comparison_estimate_label': row.get('comparison_estimate_label'),
                 'comparison_ci': row.get('comparison_ci'),
-                'effect_size_ci': row.get('effect_size_ci'),
+                'effect_size_ci': effect_size_ci,
+                **effect_size_ci_metadata,
                 'warnings': list(row.get('warnings') or []),
             }
         )
@@ -647,24 +654,25 @@ def analyze_group_metric(
     normalized_posthoc_method = _normalize_posthoc_method(posthoc_method)
     normalized_backend = _normalize_backend(backend)
     AnalysisConfig, analyze_metric, describe_correction_policy, format_correction_method = _load_engine()
+    config = AnalysisConfig(
+        alpha=float(alpha),
+        correction_method=normalized_correction_method,
+        posthoc_method=normalized_posthoc_method,
+        include_effect_size_ci=bool(include_effect_size_ci),
+        ci_level=float(ci_level),
+        ci_bootstrap_iterations=int(ci_bootstrap_iterations),
+        capability_benchmark=float(capability_benchmark),
+        simulation_validation_iterations=int(simulation_validation_iterations),
+        simulation_random_seed=int(simulation_random_seed),
+        backend=normalized_backend,
+        enable_rust_in_auto=bool(enable_rust_in_auto),
+        distribution_diagnostics=bool(distribution_diagnostics),
+    )
     result = analyze_metric(
         metric_identity,
         grouped_values,
         spec_limits=normalized_spec_records,
-        config=AnalysisConfig(
-            alpha=float(alpha),
-            correction_method=normalized_correction_method,
-            posthoc_method=normalized_posthoc_method,
-            include_effect_size_ci=bool(include_effect_size_ci),
-            ci_level=float(ci_level),
-            ci_bootstrap_iterations=int(ci_bootstrap_iterations),
-            capability_benchmark=float(capability_benchmark),
-            simulation_validation_iterations=int(simulation_validation_iterations),
-            simulation_random_seed=int(simulation_random_seed),
-            backend=normalized_backend,
-            enable_rust_in_auto=bool(enable_rust_in_auto),
-            distribution_diagnostics=bool(distribution_diagnostics),
-        ),
+        config=config,
     )
     source_spec_payload = (
         normalized_spec_records[0]
@@ -710,7 +718,7 @@ def analyze_group_metric(
         'descriptive_stats': descriptive_rows,
         'distribution_rows': _distribution_rows(result),
         'omnibus': _omnibus_payload(result, alpha=float(alpha)),
-        'pairwise_rows': _pairwise_rows(result, grouped_values),
+        'pairwise_rows': _pairwise_rows(result, grouped_values, ci_level=config.ci_level),
         'posthoc_rows': _package_rows(_package_adapter('posthoc_rows'), result),
         'capability_rows': capability_rows,
         'capability': capability_payload,

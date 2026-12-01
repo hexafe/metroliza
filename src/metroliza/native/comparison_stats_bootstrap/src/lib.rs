@@ -2,9 +2,9 @@ use numpy::PyReadonlyArray1;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
 use statrs::distribution::{ContinuousCDF, Normal, StudentsT};
+
+mod bootstrap;
 
 fn cohen_d(sample_a: &[f64], sample_b: &[f64]) -> Option<f64> {
     if sample_a.len() < 2 || sample_b.len() < 2 {
@@ -61,81 +61,6 @@ fn cliffs_delta(sample_a: &[f64], sample_b: &[f64]) -> Option<f64> {
 
     let u_statistic = rank_sum_a - (n_a * (n_a + 1.0) / 2.0);
     Some((2.0 * u_statistic) / (n_a * n_b) - 1.0)
-}
-
-fn eta_or_omega_squared(groups: &[&[f64]], use_omega: bool) -> Option<f64> {
-    if groups.len() < 2 {
-        return None;
-    }
-    if groups.iter().any(|g| g.len() < 2) {
-        return None;
-    }
-
-    let total_count: usize = groups.iter().map(|g| g.len()).sum();
-    let values: Vec<f64> = groups.iter().flat_map(|g| g.iter().copied()).collect();
-    let grand_mean = values.iter().sum::<f64>() / values.len() as f64;
-
-    let mut ss_between = 0.0;
-    let mut ss_within = 0.0;
-    for group in groups {
-        let n = group.len() as f64;
-        let mean = group.iter().sum::<f64>() / n;
-        ss_between += n * (mean - grand_mean).powi(2);
-        ss_within += group.iter().map(|v| (v - mean).powi(2)).sum::<f64>();
-    }
-    let ss_total = ss_between + ss_within;
-    if ss_total.abs() <= f64::EPSILON {
-        return None;
-    }
-    if !use_omega {
-        return Some(ss_between / ss_total);
-    }
-
-    let df_between = (groups.len() - 1) as f64;
-    let df_within = (total_count - groups.len()) as f64;
-    if df_within <= 0.0 {
-        return None;
-    }
-    let ms_within = ss_within / df_within;
-    let denom = ss_total + ms_within;
-    if denom.abs() <= f64::EPSILON {
-        return None;
-    }
-    Some(((ss_between - (df_between * ms_within)) / denom).max(0.0))
-}
-
-fn percentile_linear(sorted: &[f64], q: f64) -> f64 {
-    if sorted.len() == 1 {
-        return sorted[0];
-    }
-    let rank = (q / 100.0) * (sorted.len() - 1) as f64;
-    let low = rank.floor() as usize;
-    let high = rank.ceil() as usize;
-    if low == high {
-        return sorted[low];
-    }
-    let weight = rank - low as f64;
-    sorted[low] * (1.0 - weight) + sorted[high] * weight
-}
-
-fn evaluate_kernel(effect_kernel: &str, groups: &[&[f64]]) -> Option<f64> {
-    match effect_kernel {
-        "cohen_d" => {
-            if groups.len() != 2 {
-                return None;
-            }
-            cohen_d(&groups[0], &groups[1])
-        }
-        "cliffs_delta" => {
-            if groups.len() != 2 {
-                return None;
-            }
-            cliffs_delta(&groups[0], &groups[1])
-        }
-        "eta_squared" => eta_or_omega_squared(groups, false),
-        "omega_squared" => eta_or_omega_squared(groups, true),
-        _ => None,
-    }
 }
 
 fn normalize_correction_method(method: &str) -> String {
@@ -353,6 +278,18 @@ fn mann_whitney_pvalue(sample_a: &[f64], sample_b: &[f64]) -> Option<f64> {
         return None;
     }
 
+    // With all observations tied, U is at its null mean. SciPy clips the
+    // two-sided continuity-corrected probability to one at zero variance.
+    let common = sample_a[0];
+    if common.is_finite()
+        && sample_a
+            .iter()
+            .chain(sample_b)
+            .all(|&value| value == common)
+    {
+        return Some(1.0);
+    }
+
     let (u1, tie_correction_numer, has_ties) = mann_whitney_summary(sample_a, sample_b)?;
     if !has_ties && (sample_a.len() <= 8 || sample_b.len() <= 8) {
         return mann_whitney_exact_pvalue(u1, sample_a.len(), sample_b.len());
@@ -364,15 +301,14 @@ fn mann_whitney_pvalue(sample_a: &[f64], sample_b: &[f64]) -> Option<f64> {
 #[pyfunction]
 #[pyo3(signature = (effect_kernel, groups, level, iterations, seed))]
 fn bootstrap_percentile_ci(
+    py: Python<'_>,
     effect_kernel: &str,
     groups: Vec<PyReadonlyArray1<'_, f64>>,
     level: f64,
     iterations: usize,
     seed: u64,
 ) -> PyResult<Option<(f64, f64)>> {
-    if !(0.0 < level && level < 1.0) {
-        return Err(PyValueError::new_err("level must be between 0 and 1"));
-    }
+    bootstrap::validate_level(level)?;
     let groups: Vec<Vec<f64>> = groups
         .into_iter()
         .map(|group| {
@@ -387,45 +323,22 @@ fn bootstrap_percentile_ci(
         return Ok(None);
     }
 
-    let mut rng = StdRng::seed_from_u64(seed);
-    let mut estimates: Vec<f64> = Vec::with_capacity(iterations);
-    for _ in 0..iterations.max(1) {
-        let sampled_groups: Vec<Vec<f64>> = groups
-            .iter()
-            .map(|group| {
-                (0..group.len())
-                    .map(|_| {
-                        let idx = rng.gen_range(0..group.len());
-                        group[idx]
-                    })
-                    .collect::<Vec<f64>>()
-            })
-            .collect();
-        let sampled_group_refs: Vec<&[f64]> = sampled_groups.iter().map(Vec::as_slice).collect();
-
-        if let Some(estimate) = evaluate_kernel(effect_kernel, &sampled_group_refs) {
-            if estimate.is_finite() {
-                estimates.push(estimate);
-            }
-        }
-    }
-
-    if estimates.is_empty() {
-        return Ok(None);
-    }
-    estimates.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-
-    let lower_q = ((1.0 - level) / 2.0) * 100.0;
-    let upper_q = (1.0 - (1.0 - level) / 2.0) * 100.0;
-    Ok(Some((
-        percentile_linear(&estimates, lower_q),
-        percentile_linear(&estimates, upper_q),
-    )))
+    let groups: Vec<&[f64]> = groups.iter().map(Vec::as_slice).collect();
+    let rng_factory = py.import_bound("numpy.random")?.getattr("default_rng")?;
+    bootstrap::percentile_interval(
+        &rng_factory,
+        effect_kernel,
+        &groups,
+        level,
+        iterations,
+        seed,
+    )
 }
 
 #[pyfunction]
 #[pyo3(signature = (effect_kernel, groups, pairs, level, iterations, seed))]
 fn bootstrap_percentile_ci_batch(
+    py: Python<'_>,
     effect_kernel: &str,
     groups: Vec<PyReadonlyArray1<'_, f64>>,
     pairs: Vec<(usize, usize)>,
@@ -433,9 +346,7 @@ fn bootstrap_percentile_ci_batch(
     iterations: usize,
     seed: u64,
 ) -> PyResult<Vec<Option<(f64, f64)>>> {
-    if !(0.0 < level && level < 1.0) {
-        return Err(PyValueError::new_err("level must be between 0 and 1"));
-    }
+    bootstrap::validate_level(level)?;
     let groups: Vec<Vec<f64>> = groups
         .into_iter()
         .map(|group| {
@@ -463,45 +374,18 @@ fn bootstrap_percentile_ci_batch(
         return Ok(vec![None; pairs.len()]);
     }
 
-    let mut out: Vec<Option<(f64, f64)>> = Vec::with_capacity(pairs.len());
+    let rng_factory = py.import_bound("numpy.random")?.getattr("default_rng")?;
+    let mut out = Vec::with_capacity(pairs.len());
     for &(left, right) in &pairs {
         let pair_groups: [&[f64]; 2] = [groups[left].as_slice(), groups[right].as_slice()];
-        let mut rng = StdRng::seed_from_u64(seed);
-        let mut estimates: Vec<f64> = Vec::with_capacity(iterations);
-
-        for _ in 0..iterations.max(1) {
-            let sampled_groups: Vec<Vec<f64>> = pair_groups
-                .iter()
-                .map(|group| {
-                    (0..group.len())
-                        .map(|_| {
-                            let idx = rng.gen_range(0..group.len());
-                            group[idx]
-                        })
-                        .collect::<Vec<f64>>()
-                })
-                .collect();
-            let sampled_group_refs: Vec<&[f64]> =
-                sampled_groups.iter().map(Vec::as_slice).collect();
-
-            if let Some(estimate) = evaluate_kernel(effect_kernel, &sampled_group_refs) {
-                if estimate.is_finite() {
-                    estimates.push(estimate);
-                }
-            }
-        }
-
-        if estimates.is_empty() {
-            out.push(None);
-            continue;
-        }
-        estimates.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        let lower_q = ((1.0 - level) / 2.0) * 100.0;
-        let upper_q = (1.0 - (1.0 - level) / 2.0) * 100.0;
-        out.push(Some((
-            percentile_linear(&estimates, lower_q),
-            percentile_linear(&estimates, upper_q),
-        )));
+        out.push(bootstrap::percentile_interval(
+            &rng_factory,
+            effect_kernel,
+            &pair_groups,
+            level,
+            iterations,
+            seed,
+        )?);
     }
 
     Ok(out)
@@ -614,5 +498,11 @@ mod tests {
             (p_value - 0.11014892418594699).abs() < 1e-10,
             "unexpected p-value: {p_value}"
         );
+    }
+
+    #[test]
+    fn mann_whitney_matches_scipy_when_all_observations_are_tied() {
+        assert_eq!(mann_whitney_pvalue(&[5.0; 4], &[5.0; 3]), Some(1.0));
+        assert_eq!(mann_whitney_pvalue(&[5.0], &[5.0; 3]), None);
     }
 }

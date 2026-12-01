@@ -192,16 +192,18 @@ Read the main fields in this order:
 
 The **adjusted p-value** answers:
 
-> After accounting for multiple comparisons, how strong is the evidence that the groups are truly
-> different?
+> How strong is the evidence of a difference under the test assumptions, after accounting for the
+> comparisons in that analysis?
 
-Simple reading guide:
+Simple reading guide (the default significance level is 0.05):
 
-- **<= 0.05**: evidence supports a difference.
-- **> 0.05**: not enough corrected evidence for a confident difference claim.
+- **< 0.05**: the adjusted result is flagged as statistically significant.
+- **>= 0.05**: the test leaves the comparison unflagged.
 
 Important: **not significant** does not automatically mean **the groups are equivalent**. It can
 also mean the sample is small, noisy, or uneven.
+The threshold describes statistical evidence under the selected method; it does not determine
+whether the difference matters to the process or authorizes an engineering change.
 
 ### Effect size
 
@@ -216,6 +218,16 @@ Simple reading guide:
 
 Different statistical methods can use different effect-size formulas. You do not need to memorize
 the formulas. Read effect size as the dashboard's practical-importance signal.
+
+**Effect size CI** shows how uncertain that estimate is. The dashboard shows it in the pairwise
+table, and the worksheet shows it below the comparison. When the analysis computed an interval,
+you can read the confidence level, the lower and upper bounds, and the percentile bootstrap
+method. Wider bounds indicate greater uncertainty about the effect's magnitude.
+
+The default Reports export does not compute effect-size intervals, so these exports show
+**Unavailable**. An analysis that requests an interval can also report **Unavailable** when it
+has no usable bounds. The interval describes the effect size. Use the separately reported
+adjusted p-value for the multiple-comparison significance decision.
 
 ### Delta mean
 
@@ -249,11 +261,72 @@ Metroliza chooses the comparison method automatically based on the data. The **T
 explains why that method was selected or why the result needs caution.
 
 Read the test name, the sample size for each group and the corrected p-value together.
-The pairwise method can be Welch's t-test, Student's t-test or Mann–Whitney U. The displayed
-correction applies to the eligible comparisons in that analysis. Holm controls the risk of
-any false positive across those comparisons. If the report says Benjamini–Hochberg, read it
-as exploratory control of the expected fraction of false discoveries among flagged comparisons.
-Use the effect size and difference in the original units to judge practical importance.
+The method depends on the number of usable groups and the checked assumptions. When the report
+uses Holm, it controls the risk of any false positive across the eligible comparisons for that
+characteristic. Benjamini–Hochberg controls the expected fraction of false discoveries among
+flagged comparisons and is labelled exploratory. Use the effect size and difference in the
+original units to judge practical importance.
+
+## Statistical Contract In This Report
+
+Reports Group Analysis uses the finite numeric `MEAS` values assigned to each group. It evaluates
+characteristics separately within the selected scope and separates references in multi-reference
+analysis. Missing, non-numeric, NaN, positive-infinity and
+negative-infinity measurements are excluded before the per-group sample count (`N`) is calculated.
+A usable group has at least one finite measurement. The project contract is
+[ANA-001](../../project/product_specification.md#95-analysis).
+
+Method selection is automatic and shared across the groups for a characteristic. The engine checks
+normality with Shapiro–Wilk for each populated group where the check is available, and checks spread
+with the median-centred Brown–Forsythe test. A check at the default alpha of 0.05 passes when its
+p-value is at least 0.05. Shapiro–Wilk is skipped for groups with fewer than 3 or more than 5,000
+values, and for groups whose standard deviation is effectively zero. A skipped or failed normality
+check selects the rank-based path when the groups meet the minimum size. When every usable group
+passes normality, a passing Brown–Forsythe check selects the equal-variance path. A failed or
+unavailable spread check selects the unequal-variance path.
+
+| Scope | Equal-variance parametric | Unequal-variance parametric | Rank-based |
+|---|---|---|---|
+| Overall and pairwise, two usable groups | Student t-test | Welch t-test | Two-sided Mann–Whitney U |
+| Overall, three or more usable groups | One-way ANOVA | Welch ANOVA | Kruskal–Wallis |
+| Automatic post-hoc, three or more usable groups | Tukey HSD or Tukey–Kramer | Games–Howell | Dunn |
+
+For eligible two-group and pairwise fallback comparisons, and for Dunn, the default Holm
+correction covers the p-values produced for that characteristic. Tukey and Games–Howell supply
+p-values adjusted by their own procedures, with the same value in the raw and adjusted fields.
+Read the reported comparison method before interpreting its p-value. A group with one finite value
+makes the overall result unavailable. If automatic post-hoc cannot produce a result, the package can
+fall back to pairwise comparisons and retain an unavailable row and warning for an undersized pair.
+
+The current report rows omit the degrees of freedom (`df`) of the reference distributions.
+For two-group Student tests, `df = nA + nB - 2`. Welch tests use the
+Welch–Satterthwaite approximation. For three or more groups, one-way ANOVA uses numerator `df = k - 1`
+and denominator `df = N - k`. Welch ANOVA uses numerator `df = k - 1` and an approximate denominator
+df. Here `k` is the number of usable groups and `N` is their total finite sample count. Kruskal–Wallis
+uses a chi-square reference with `k - 1` df. Mann–Whitney U is rank-based and has no t-test df.
+Read the reported method and finite sample counts when interpreting these results.
+
+The analysis configuration can enable a pairwise effect-size confidence interval. It uses
+percentiles from a group-wise bootstrap, with a default 95% level and 1,000 resamples. The
+bootstrap helper uses seed `42`. The normal Reports path leaves this option off. Parametric
+pairwise effects use Cohen's d. The rank-based path uses Cliff's delta. An effect interval requires a calculable
+estimate. For example, Cohen's d needs at least two values in each group and nonzero pooled variance.
+Degenerate or insufficient samples can leave the interval unavailable.
+
+The Reports path defaults to the Python backend (`backend="auto"` with Rust excluded from automatic
+selection). The dependency is pinned in [`requirements.txt`](../../../requirements.txt); its
+version-bound engine source is [hexafe-groupstats](https://github.com/hexafe/hexafe-groupstats/tree/14cc60e7412fa2647a8906f3f8833d0d789fc552/src/hexafe_groupstats).
+The Metroliza [adapter](../../../src/metroliza/analytics/hexafe_groupstats_adapter.py) and
+[group-analysis service](../../../src/metroliza/analytics/group_analysis_service.py) show the options
+and result rows used here.
+
+The pinned package's selected Rust/Python parity tests use two-group fixtures. The parametric
+fixture requires its adjusted p-value and effect within `rel_tol=1e-12`, `abs_tol=1e-12`.
+The rank-based fixture checks the same values for exact equality through the Python fallback.
+The 16-resample interval fixture requires exact equality through the Python bootstrap fallback.
+These checks run when the Rust backend is available.
+
+See the [pinned package parity tests](https://github.com/hexafe/hexafe-groupstats/blob/14cc60e7412fa2647a8906f3f8833d0d789fc552/tests/test_rust_backend_parity.py).
 
 ## Reading Spec And Capability Context
 

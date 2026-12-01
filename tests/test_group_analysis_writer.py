@@ -2,6 +2,7 @@ import os
 import unittest
 
 from metroliza.shared.docs_links import DEFAULT_RELEASE_DOCS_REF
+from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
 
 from modules.group_analysis_writer import (
     GROUP_ANALYSIS_MANUAL_GITHUB_URL,
@@ -12,6 +13,27 @@ from modules.group_analysis_writer import (
     write_group_analysis_plots_sheet,
     write_group_analysis_sheet,
 )
+
+
+def test_effect_size_interval_keeps_legacy_bounds_and_rejects_invalid_values():
+    assert format_pairwise_effect_size_interval({"effect_size_ci": [-0.25, 0.75]}) == (
+        "CI -0.25 to 0.75 (confidence level unavailable, method unavailable)"
+    )
+    for invalid in (None, [0.5], [1.0, 0.0], [False, 1.0], [0.0, float("inf")],
+                    [float("nan"), 1.0], ["0.0", "1.0"]):
+        assert format_pairwise_effect_size_interval({
+            "effect_size_ci": invalid, "comparison_ci": (0.25, 0.75),
+        }) == "Unavailable"
+    assert format_pairwise_effect_size_interval({
+        "effect_size_ci": (-1.2, -0.1),
+        "effect_size_ci_level": 0.9,
+        "effect_size_ci_method": "percentile_bootstrap",
+    }) == "90% CI -1.2 to -0.1 (percentile bootstrap)"
+    assert format_pairwise_effect_size_interval({
+        "effect_size_ci": (-1.2, -0.1),
+        "effect_size_ci_level": 95,
+        "effect_size_ci_method": "unknown_method",
+    }) == "CI -1.2 to -0.1 (confidence level unavailable, method unavailable)"
 
 
 class FakeWorkbook:
@@ -299,7 +321,7 @@ class TestGroupAnalysisWriter(unittest.TestCase):
         )
         pairwise_data_height = next(height for row, height, *_ in worksheet.rows if row == pairwise_data_row)
         self.assertGreater(pairwise_data_height, 22)
-        self.assertFalse(any(value in ('Group A ID', 'Group B ID', 'N A', 'N B')
+        self.assertFalse(any(value in ('Group A ID', 'Group B ID', 'N A', 'N B', 'Effect size CI')
                              for _, _, value in worksheet.writes))
         self.assertEqual(worksheet.write_formats[(pairwise_data_row, 14)].get('props', {}).get('align'), 'left')
         self.assertEqual(worksheet.write_formats[(pairwise_data_row, 14)].get('props', {}).get('valign'), 'top')

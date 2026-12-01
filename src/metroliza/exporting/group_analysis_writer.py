@@ -14,6 +14,7 @@ from metroliza.exporting.export_summary_composition_service import (
 from metroliza.analytics.group_analysis_service import get_spec_status_label
 from metroliza.shared.docs_links import github_blob_url
 from metroliza.shared.grouping_labels import group_definition_rows
+from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
 
 SECTION_GAP = 1
 DEFAULT_PLOT_ROW_SPAN = 16
@@ -1586,7 +1587,7 @@ def _write_metric_index(worksheet, row, metric_rows, *, sheet_state=None):
     return row + SECTION_GAP, {'header_row': header_row, 'first_data_row': first_data_row}
 
 
-def _apply_metric_pairwise_formats(worksheet, bounds, *, include_evidence=False):
+def _apply_metric_pairwise_formats(worksheet, bounds, *, row_stride=1):
     headers = bounds['headers']
     first = bounds['first_data_row']
     last = bounds['last_data_row']
@@ -1605,10 +1606,12 @@ def _apply_metric_pairwise_formats(worksheet, bounds, *, include_evidence=False)
         raise ValueError(f'Missing expected pairwise column: {labels}')
 
     def apply(col, style, **options):
-        if include_evidence:
+        if row_stride > 1:
             # Format the comparison rows while leaving the interleaved evidence rows alone.
             column_name = xl_col_to_name(col)
-            options['multi_range'] = ' '.join(f'{column_name}{row + 1}' for row in range(first, last + 1, 2))
+            options['multi_range'] = ' '.join(
+                f'{column_name}{row + 1}' for row in range(first, last + 1, row_stride)
+            )
         _apply_conditional(worksheet, first, col, last, col, _style_rule(formats, style, **options))
 
     difference_col = _column_for('Status', 'difference')
@@ -1777,6 +1780,13 @@ def _write_pairwise_evidence_row(worksheet, row, entry, formats):
     _set_row_height(worksheet, row, 22, value_format)
 
 
+def _write_pairwise_interval_row(worksheet, row, entry, formats):
+    value_format = formats.get('detail_value_fmt')
+    _merge_row(worksheet, row, 0, 1, 'Effect size CI', formats.get('detail_label_fmt'))
+    _merge_row(worksheet, row, 2, 14, format_pairwise_effect_size_interval(entry), value_format)
+    _set_row_height(worksheet, row, 22, value_format)
+
+
 def _write_pairwise_comparisons_block(worksheet, row, metric_row):
     formats = _build_formats(worksheet)
     section_row = row
@@ -1812,6 +1822,8 @@ def _write_pairwise_comparisons_block(worksheet, row, metric_row):
 
     first_data_row = row
     include_evidence = any('group_a_id' in entry for entry in pairwise_rows)
+    include_interval = any('effect_size_ci' in entry for entry in pairwise_rows)
+    row_stride = 1 + include_evidence + include_interval
     for index, entry in enumerate(pairwise_rows):
         status_label = _coerce_status_label(entry.get('difference_label') or entry.get('difference')) or 'REVIEW'
         banded = index % 2 == 1
@@ -1855,6 +1867,9 @@ def _write_pairwise_comparisons_block(worksheet, row, metric_row):
         if include_evidence:
             _write_pairwise_evidence_row(worksheet, row, entry, formats)
             row += 1
+        if include_interval:
+            _write_pairwise_interval_row(worksheet, row, entry, formats)
+            row += 1
 
     _apply_metric_pairwise_formats(
         worksheet,
@@ -1862,9 +1877,9 @@ def _write_pairwise_comparisons_block(worksheet, row, metric_row):
             'headers': headers,
             'column_lookup': {label: first_col for label, first_col, _last_col in header_specs},
             'first_data_row': first_data_row,
-            'last_data_row': row - (2 if include_evidence else 1),
+            'last_data_row': row - row_stride,
         },
-        include_evidence=include_evidence,
+        row_stride=row_stride,
     )
     return row + SECTION_GAP
 

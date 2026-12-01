@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 from scipy.stats import mannwhitneyu
 
 from metroliza.native_bridges import comparison_stats_native
@@ -606,6 +607,74 @@ def test_pairwise_effect_ci_batch_native_and_python_parity(monkeypatch):
         if py_ci is not None and native_ci is not None:
             assert math.isclose(native_ci[0], py_ci[0], rel_tol=3e-2, abs_tol=3e-2)
             assert math.isclose(native_ci[1], py_ci[1], rel_tol=3e-2, abs_tol=3e-2)
+
+
+@pytest.mark.parametrize(('effect_kernel', 'scale', 'offset', 'iterations'), [
+    ('cohen_d', 1.0, 0.0, 401),
+    ('cliffs_delta', 1.0, 0.0, 401),
+    ('eta_squared', 1e-12, 0.0, 401),
+    ('omega_squared', 1e-12, 0.0, 401),
+    ('cohen_d', 1.0, 1e15, 401),
+    ('eta_squared', 1.0, 1e15, 401),
+    ('omega_squared', 1.0, 1e15, 401),
+    ('eta_squared', 1.0, 1e16, 1),
+    ('omega_squared', 1.0, 1e16, 1),
+])
+def test_native_bootstrap_matches_reference_draw_order_and_reductions(monkeypatch, effect_kernel, scale, offset, iterations):
+    if not comparison_stats_native.native_backend_available():
+        pytest.skip('compiled comparison stats extension required')
+
+    rng = np.random.default_rng(2026)
+    group_count = 16 if iterations == 1 else 3
+    groups = [
+        rng.normal(loc=index / 3, size=(85, 97, 103)[index % 3]) * scale + offset
+        for index in range(group_count)
+    ]
+    pairwise = effect_kernel in {'cohen_d', 'cliffs_delta'}
+    if effect_kernel == 'cliffs_delta':
+        groups = [np.round(group, 1) for group in groups]
+    options = dict(effect_kernel=effect_kernel, level=0.93, iterations=iterations, seed=7)
+    single_groups = groups[:2] if pairwise else groups
+    pairs = [(2, 0), (0, 1), (2, 0)] if pairwise else []
+
+    monkeypatch.setenv('METROLIZA_COMPARISON_STATS_CI_BACKEND', 'python')
+    expected = _bootstrap_effect_percentile_ci(groups=single_groups, **options)
+    expected_batch = [_bootstrap_effect_percentile_ci(groups=[groups[a], groups[b]], **options) for a, b in pairs]
+    assert expected is not None
+
+    monkeypatch.setenv('METROLIZA_COMPARISON_STATS_CI_BACKEND', 'native')
+    actual = comparison_stats_native.bootstrap_percentile_ci_native(groups=single_groups, **options)
+    assert actual == pytest.approx(expected, rel=1e-11, abs=1e-12)
+    if pairwise:
+        actual_batch = comparison_stats_native.bootstrap_percentile_ci_batch_native(groups=groups, pairs=pairs, **options)
+        assert actual_batch is not None
+        for actual_ci, expected_ci in zip(actual_batch, expected_batch, strict=True):
+            assert expected_ci is not None
+            assert actual_ci == pytest.approx(expected_ci, rel=1e-11, abs=1e-12)
+
+
+@pytest.mark.parametrize(('effect_kernel', 'scale'), [
+    ('cohen_d', 4e-163),
+    ('eta_squared', 1e-162),
+    ('omega_squared', 1e-162),
+])
+def test_native_bootstrap_matches_reference_for_subnormal_variance(monkeypatch, effect_kernel, scale):
+    if not comparison_stats_native.native_backend_available():
+        pytest.skip('compiled comparison stats extension required')
+
+    groups = [np.array([0, 1, 2, 3, 5]) * scale, np.array([3, 3, 5, 4, 8, 12, 16]) * scale]
+    options = dict(effect_kernel=effect_kernel, level=0.93, iterations=101, seed=7)
+
+    monkeypatch.setenv('METROLIZA_COMPARISON_STATS_CI_BACKEND', 'python')
+    expected = _bootstrap_effect_percentile_ci(groups=groups, **options)
+    assert expected is not None
+
+    monkeypatch.setenv('METROLIZA_COMPARISON_STATS_CI_BACKEND', 'native')
+    actual = comparison_stats_native.bootstrap_percentile_ci_native(groups=groups, **options)
+    actual_batch = comparison_stats_native.bootstrap_percentile_ci_batch_native(groups=groups, pairs=[(0, 1)], **options)
+    expected_ci = pytest.approx(expected, rel=1e-11, abs=1e-12)
+    assert actual == expected_ci
+    assert actual_batch == [expected_ci]
 
 
 def test_bootstrap_ci_runs_for_group_count_and_iterations(monkeypatch):

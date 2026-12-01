@@ -79,6 +79,7 @@ from metroliza.charts.plotly_stat_helpers import (
 )
 from metroliza.charts.value_formatting import format_metrology_legend_value as _shared_format_metrology_legend_value
 from metroliza.shared.grouping_labels import group_definition_rows
+from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
 
 
 _PLOTLY_COLORWAY = [
@@ -2655,6 +2656,7 @@ def _humanize_field_label(value: str) -> str:
         "delta_mean": "Delta mean",
         "adjusted_p_value": "Adj p",
         "effect_size": "Effect size",
+        "effect_size_ci": "Effect size CI",
         "test_rationale": "Test / why",
         "best_fit_model": "Best fit model",
         "fit_quality": "Fit quality",
@@ -2703,6 +2705,16 @@ def _group_analysis_copy_functions(labels):
         return should_hide_dashboard_debug_text(protect(value)[0])
 
     return clean, hide
+
+
+def _format_group_analysis_pairwise_rows(rows):
+    rows = [row for row in (rows or []) if isinstance(row, dict) and row]
+    if not any("effect_size_ci" in row for row in rows):
+        return rows
+    return [
+        {**row, "effect_size_ci": format_pairwise_effect_size_interval(row)}
+        for row in rows
+    ]
 
 
 def _normalize_group_analysis_manifest(
@@ -2865,7 +2877,7 @@ def _normalize_group_analysis_manifest(
                     ] + (["group_id"] if descriptors else []),
                 ),
                 "pairwise_rows": _normalize_rows_table(
-                    raw_metric.get("pairwise_rows"),
+                    _format_group_analysis_pairwise_rows(raw_metric.get("pairwise_rows")),
                     preferred_columns=[
                         "group_a",
                         "group_b",
@@ -2876,12 +2888,14 @@ def _normalize_group_analysis_manifest(
                         "delta_mean",
                         "adjusted_p_value",
                         "effect_size",
+                        "effect_size_ci",
                         "difference",
                         "comment",
                         "takeaway",
                         "test_rationale",
                     ],
-                    hidden_columns=[] if descriptors else ["n_a", "n_b"],
+                    hidden_columns=["effect_size_ci_level", "effect_size_ci_method"]
+                    + ([] if descriptors else ["n_a", "n_b"]),
                 ),
                 "distribution_difference": distribution_rows,
                 "distribution_pairwise_rows": _normalize_rows_table(raw_metric.get("distribution_pairwise_rows")),
