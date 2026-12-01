@@ -33,18 +33,18 @@ def _coerce_scalar_to_float64_or_nan(value: Any) -> float:
         return np.nan
 
 
+def _flatten_measurements(values: np.ndarray) -> np.ndarray:
+    if values.dtype == object:
+        return values.reshape(-1)
+    if values.dtype == np.float64 and values.flags.c_contiguous and values.ndim == 1:
+        return values
+    return np.ascontiguousarray(np.asarray(values, dtype=np.float64).reshape(-1))
+
+
 def _coerce_sequence_to_float64_python(values: Sequence[Any]) -> np.ndarray:
-    if isinstance(values, np.ndarray):
-        if values.dtype == np.float64 and values.flags.c_contiguous and values.ndim == 1:
-            return values
-        if values.dtype != object:
-            array = np.asarray(values, dtype=np.float64)
-            if array.ndim != 1:
-                array = array.reshape(-1)
-            return np.ascontiguousarray(array, dtype=np.float64)
-        iterable = values.reshape(-1)
-    else:
-        iterable = values
+    iterable = _flatten_measurements(values) if isinstance(values, np.ndarray) else values
+    if isinstance(iterable, np.ndarray) and iterable.dtype == np.float64:
+        return iterable
 
     coerced = np.array(
         [_coerce_scalar_to_float64_or_nan(value) for value in iterable],
@@ -61,13 +61,7 @@ def coerce_sequence_to_float64(values: Sequence[Any]) -> np.ndarray:
         return _coerce_sequence_to_float64_python(values)
 
     if _native_coerce_sequence_to_float64 is not None:
-        native_input: Sequence[Any] = values
-        if isinstance(values, np.ndarray):
-            if values.dtype == np.float64 and values.flags.c_contiguous:
-                native_input = values
-            elif values.dtype != object:
-                native_input = np.ascontiguousarray(values, dtype=np.float64)
-
+        native_input = _flatten_measurements(values) if isinstance(values, np.ndarray) else values
         coerced = _native_coerce_sequence_to_float64(native_input)
         return np.ascontiguousarray(coerced, dtype=np.float64)
 

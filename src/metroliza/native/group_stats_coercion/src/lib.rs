@@ -1,7 +1,7 @@
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PySequence;
-use pyo3::types::PyString;
+use pyo3::types::PyFloat;
 
 #[pyfunction]
 fn coerce_sequence_to_float64<'py>(
@@ -16,23 +16,29 @@ fn coerce_sequence_to_float64<'py>(
         return Ok(out.into_pyarray_bound(py));
     }
 
-    let sequence = values.downcast::<PySequence>()?;
-    let len = sequence.len()?;
-    let mut out = Vec::with_capacity(len);
+    // Python iterates the input and calls `float(value)` once per element;
+    // mirror that for every element type. Only an exact `float` is read
+    // directly (no conversion hook can run for it). Anything else, including
+    // `bytes`, `str` and arbitrary objects, goes through `float()` itself, so
+    // `TypeError`/`ValueError` become NaN and every other error propagates.
+    let mut out = Vec::new();
+    let float_type = py.get_type_bound::<PyFloat>();
 
-    for idx in 0..len {
-        let item = sequence.get_item(idx)?;
-        let value = if let Ok(v) = item.extract::<f64>() {
-            v
-        } else if let Ok(v) = item.extract::<i64>() {
-            v as f64
-        } else if let Ok(v) = item.downcast::<PyString>() {
-            v.to_str()
-                .ok()
-                .and_then(|s| s.parse::<f64>().ok())
-                .unwrap_or(f64::NAN)
+    for item in values.iter()? {
+        let item = item?;
+        let value = if item.is_exact_instance_of::<PyFloat>() {
+            item.extract::<f64>()?
         } else {
-            f64::NAN
+            match float_type.call1((&item,)) {
+                Ok(number) => number.extract::<f64>()?,
+                Err(error)
+                    if error.is_instance_of::<PyTypeError>(py)
+                        || error.is_instance_of::<PyValueError>(py) =>
+                {
+                    f64::NAN
+                }
+                Err(error) => return Err(error),
+            }
         };
         out.push(value);
     }
