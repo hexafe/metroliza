@@ -52,6 +52,7 @@ assert not any(n == 'metroliza.app' or n.startswith('metroliza.app.') for n in s
     ("0.8.0-dev.4", (0, 8, 0, 4)),
     ("0.8.0-dev.5", (0, 8, 0, 5)),
     ("0.8.0-dev.11", (0, 8, 0, 11)),
+    ("0.8.0-dev.12", (0, 8, 0, 12)),
     ("0.8.0-rc.1", (0, 8, 0, 20001)),
     ("0.8.0", (0, 8, 0, 65535)),
 ])
@@ -132,7 +133,7 @@ def test_canonical_and_compatibility_labels_have_no_pseudodate():
     import VersionDate
     from metroliza.app import version
 
-    assert VersionDate.VERSION_LABEL == version.VERSION_LABEL == "0.8.0-dev.11"
+    assert VersionDate.VERSION_LABEL == version.VERSION_LABEL == "0.8.0-dev.12"
     assert version.PUBLIC_VERSION_LABEL == version.RELEASE_VERSION == version.VERSION_LABEL
     assert version.VERSION_DATE == ""  # Deprecated import compatibility, never an artifact identity.
 

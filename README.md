@@ -332,7 +332,7 @@ the database closed throughout the check. See the script docstring for limits.
 
 ## Release metadata
 
-Current release highlight (`0.8.0-dev.11`): Reconnect moved Reports inputs, check sources from the command line and open help from the current workflow.
+Current release highlight (`0.8.0-dev.12`): Recover keyboard focus after offline Reports chart failures and preserve distribution ranking in native batch fits.
 
 Historical build `261119` contains the main Reports HTML export and safe diagnostics correction
 on the unchanged RC1 line. Exact source, CI, Windows package and delivery evidence is
@@ -345,11 +345,10 @@ version label does not change those historical receipts. The current
 Canonical release metadata is in `src/metroliza/app/version.py`. The root `VersionDate.py`
 module remains as a compatibility import for existing scripts.
 
-### Changelog highlights (release `0.8.0-dev.11`)
+### Changelog highlights (release `0.8.0-dev.12`)
 
-- Reconnect moved files when reopening a Reports workspace.
-- Check report sources and inspect saved projects from the command line.
-- Open contextual help from Reports, Production analytics, Realtime Monitor and CSV Summary.
+- Continue by keyboard from the visible status when an offline Reports chart fails.
+- Preserve distribution ranking when using native batch fitting.
 - See [`CHANGELOG.md`](CHANGELOG.md) for end-user release notes and version history.
 
 Sync docs from release metadata:

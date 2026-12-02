@@ -115,10 +115,14 @@ def run_export(database: Path, workbook: Path) -> dict:
     from metroliza.exporting.export_data_thread import ExportDataThread
     from metroliza.exporting.export_preset_utils import build_export_options_for_preset
 
+    class FixedChartPolicyExport(ExportDataThread):
+        def _apply_bottleneck_optimizations(self):
+            """Keep the same chart workload in the serial and worker trials."""
+
     options = build_export_options_for_preset('full_report')
     options['preset'] = 'full_report'
     options['allow_non_essential_chart_skipping'] = False
-    thread = ExportDataThread(ExportRequest(
+    thread = FixedChartPolicyExport(ExportRequest(
         paths=AppPaths(db_file=str(database), excel_file=str(workbook)), options=ExportOptions(**options)))
     started = time.perf_counter()
     thread.run()

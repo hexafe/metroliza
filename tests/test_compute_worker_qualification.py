@@ -12,6 +12,14 @@ from scripts import qualify_windows_compute_workers as host
 
 
 def test_large_real_import_and_extended_export_match_with_workers_on_and_off(tmp_path, monkeypatch):
+    from metroliza.exporting.export_data_thread import ExportDataThread
+
+    def force_density_transition(thread):
+        pool = thread.completion_metadata.get('summary_render_pool', {})
+        if pool.get('completed') == 1:
+            thread._optimization_toggles['chart_density_mode'] = 'reduced'
+
+    monkeypatch.setattr(ExportDataThread, '_apply_bottleneck_optimizations', force_density_transition)
     workload.write_reports(tmp_path / 'reports')
     results = []
     for enabled in (False, True):

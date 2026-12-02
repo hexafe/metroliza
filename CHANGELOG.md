@@ -1,6 +1,11 @@
 # Changelog (for end users)
 
-## 0.8.0-dev.11 — current version
+## 0.8.0-dev.12 — current version
+
+- Continue by keyboard from the visible status when an offline Reports chart fails.
+- Preserve distribution ranking when using native batch fitting.
+
+## 0.8.0-dev.11 — previous development version
 
 - Reconnect moved files when reopening a Reports workspace.
 - Check report sources and inspect saved projects from the command line.
