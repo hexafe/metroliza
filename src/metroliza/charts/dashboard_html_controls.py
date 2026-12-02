@@ -291,6 +291,7 @@ def render_dashboard_semantic_css() -> str:
       cursor: not-allowed;
       opacity: 0.58;
     }
+    .plotly-runtime-fallback:focus,
     :where(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
       outline: 3px solid var(--focus-ring, Highlight);
       outline-offset: 3px;
@@ -363,17 +364,23 @@ def render_plotly_runtime_fallback_helpers(*, indent: str = "      ") -> str:
     return f"""
 {indent}const showPlotlyRuntimeFallback = (container, reason) => {{
 {indent}  if (!container) return;
-{indent}  container.dataset.plotlyReady = 'error';
-{indent}  container.setAttribute('aria-hidden', 'true');
 {indent}  const shell = container.closest('.plotly-shell');
+{indent}  const trigger = shell ? shell.querySelector('.plotly-expand-trigger') : null;
+{indent}  const active = document.activeElement;
+{indent}  const moveFocus = active && (active === trigger || container.contains(active));
 {indent}  const fallback = shell
 {indent}    ? shell.querySelector('.plotly-runtime-fallback')
 {indent}    : document.getElementById('chart-lightbox-plotly-fallback');
 {indent}  if (fallback) {{
 {indent}    fallback.hidden = false;
 {indent}    fallback.dataset.runtimeFailure = reason || 'unknown';
+{indent}    if (moveFocus) {{
+{indent}      fallback.tabIndex = -1;
+{indent}      fallback.focus();
+{indent}    }}
 {indent}  }}
-{indent}  const trigger = shell ? shell.querySelector('.plotly-expand-trigger') : null;
+{indent}  container.dataset.plotlyReady = 'error';
+{indent}  container.setAttribute('aria-hidden', 'true');
 {indent}  if (trigger) {{
 {indent}    trigger.disabled = true;
 {indent}    trigger.setAttribute('aria-disabled', 'true');
@@ -387,14 +394,18 @@ def render_plotly_runtime_fallback_helpers(*, indent: str = "      ") -> str:
 {indent}  const fallback = shell
 {indent}    ? shell.querySelector('.plotly-runtime-fallback')
 {indent}    : document.getElementById('chart-lightbox-plotly-fallback');
-{indent}  if (fallback) {{
-{indent}    fallback.hidden = true;
-{indent}    delete fallback.dataset.runtimeFailure;
-{indent}  }}
 {indent}  const trigger = shell ? shell.querySelector('.plotly-expand-trigger') : null;
 {indent}  if (trigger) {{
 {indent}    trigger.disabled = false;
 {indent}    trigger.removeAttribute('aria-disabled');
+{indent}  }}
+{indent}  if (fallback) {{
+{indent}    if (document.activeElement === fallback) {{
+{indent}      const recoveryControl = shell ? trigger : document.getElementById('chart-lightbox-close');
+{indent}      recoveryControl?.focus();
+{indent}    }}
+{indent}    fallback.hidden = true;
+{indent}    delete fallback.dataset.runtimeFailure;
 {indent}  }}
 {indent}}};
 

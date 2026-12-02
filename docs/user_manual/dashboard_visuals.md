@@ -53,6 +53,12 @@ point marking require an interactive chart. If the enlarged chart fails to
 render, the viewer stays open and shows a message. Close it to return to the
 dashboard and use the chart's image snapshot if one is available.
 
+In a saved Reports dashboard, if a failed chart or its **Open large view**
+button has focus, focus moves to the visible failure message. Continue
+with **Tab**, or close an enlarged view with **Esc**. Focus returns to the
+button that opened the view. If that chart failed while the view was open,
+focus moves to its visible status message when the button is unavailable.
+
 For dense CSV Summary and Excel data, check the rendered and source row counts
 before interpreting individual chart points. Sampling affects the chart display.
 The statistics and workbook still use all selected rows. A static snapshot keeps

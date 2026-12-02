@@ -4322,6 +4322,7 @@ def _render_dashboard_html(
       const lightboxCaption = document.getElementById('chart-lightbox-caption');
       const closeButton = document.getElementById('chart-lightbox-close');
       let lightboxPlotlyRender = null;
+      let lightboxPlotlyReturnStatus = null;
       let plotlyAttempts = 0;
       const tryInitPlotly = () => {{
         if (initializePlotlyCharts()) {{
@@ -4428,6 +4429,8 @@ def _render_dashboard_html(
         }}
         clearPlotlyInteractionArtifacts();
         copyPlotlySpecAttributes(sourceContainer, lightboxPlotly);
+        lightboxPlotlyReturnStatus = sourceContainer.closest('.plotly-shell')
+          ?.querySelector('.plotly-runtime-fallback') || null;
         const snapshot = sourceContainer.closest('.chart-card')?.querySelector('.chart-image-trigger img');
         lightboxSnapshotGuidance.hidden = !snapshot?.naturalWidth;
         lightboxImage.setAttribute('src', '');
@@ -4472,6 +4475,13 @@ def _render_dashboard_html(
         lightboxImage.setAttribute('alt', '');
         clearLightboxPlotly();
         setLightboxMode('image');
+        const active = document.activeElement;
+        if (lightboxPlotlyReturnStatus && !lightboxPlotlyReturnStatus.hidden
+            && (active === document.body || lightbox.contains(active))) {{
+          lightboxPlotlyReturnStatus.tabIndex = -1;
+          lightboxPlotlyReturnStatus.focus();
+        }}
+        lightboxPlotlyReturnStatus = null;
       }};
 
       const closeLightbox = () => {{

@@ -11,6 +11,7 @@ from metroliza.charts.dashboard_html_controls import (
     render_dashboard_component_keys_js,
     render_dashboard_visual_dialog,
     render_dashboard_visual_runtime_js,
+    render_plotly_runtime_fallback_helpers,
 )
 from metroliza.charts.export_html_dashboard import _render_dashboard_html
 from metroliza.industrial.industrial_analytics_dashboard import (
@@ -201,6 +202,71 @@ def test_component_key_dispatch_protects_focus_editors_modifiers_and_rebinding()
     assert observed["nextCount"] == 4
     assert observed["closeCount"] == 2
     assert observed["registrations"] == 1
+
+
+@pytest.mark.parametrize("route", ["inline", "lightbox"])
+def test_plotly_failure_moves_focus_before_hiding_the_active_control(route):
+    driver = r"""
+      const { source, route } = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+      const run = new Function('route', source + `
+        const inline = route === 'inline';
+        const trigger = {
+          disabled: false,
+          focus: () => { if (!trigger.disabled) document.activeElement = trigger; },
+          setAttribute: () => {},
+          removeAttribute: () => {},
+        };
+        const close = { focus: () => { document.activeElement = close; } };
+        const chartControl = {};
+        const outside = {};
+        const fallback = {
+          hidden: true,
+          dataset: {},
+          focus: () => {
+            if (!fallback.hidden && fallback.tabIndex === -1
+                && container.dataset.plotlyReady !== 'error' && !trigger.disabled) {
+              document.activeElement = fallback;
+            }
+          },
+        };
+        const shell = {
+          querySelector: (selector) => selector === '.plotly-expand-trigger' ? trigger : fallback,
+        };
+        const container = {
+          dataset: { plotlyReady: '1' },
+          contains: (element) => element === chartControl,
+          closest: () => inline ? shell : null,
+          setAttribute: () => {},
+          removeAttribute: () => {},
+        };
+        global.document = {
+          activeElement: inline ? trigger : chartControl,
+          getElementById: (id) => id === 'chart-lightbox-close' ? close : fallback,
+        };
+        showPlotlyRuntimeFallback(container, 'render-error');
+        const statusFocused = document.activeElement === fallback
+          && !fallback.hidden && fallback.dataset.runtimeFailure === 'render-error';
+        container.dataset.plotlyReady = '1';
+        clearPlotlyRuntimeFallback(container);
+        const focusRestored = document.activeElement === (inline ? trigger : close)
+          && !trigger.disabled && fallback.hidden && !('runtimeFailure' in fallback.dataset);
+        document.activeElement = outside;
+        showPlotlyRuntimeFallback(container, 'runtime-unavailable');
+        const outsideUnaffected = document.activeElement === outside && !fallback.hidden;
+        container.dataset.plotlyReady = '1';
+        clearPlotlyRuntimeFallback(container);
+        return { statusFocused, focusRestored, outsideUnaffected,
+                 outsideStillFocused: document.activeElement === outside };
+      `);
+      process.stdout.write(JSON.stringify(run(route)));
+    """
+    observed = _node(driver, {"source": render_plotly_runtime_fallback_helpers(), "route": route})
+    assert observed == {
+        "statusFocused": True,
+        "focusRestored": True,
+        "outsideUnaffected": True,
+        "outsideStillFocused": True,
+    }
 
 
 def test_generated_csv_and_export_javascript_parse_including_snapshot_only():
