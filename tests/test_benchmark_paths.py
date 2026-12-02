@@ -995,6 +995,104 @@ def test_benchmark_main_validates_cli_choices(monkeypatch: pytest.MonkeyPatch):
     assert exc_info.value.code == 2
 
 
+def test_distribution_fit_batch_full_ranking_parity_checks_rankings_without_risk():
+    from scripts import benchmark_distribution_fit_batch as batch_benchmark
+
+    def result(nll):
+        return {'M000': {'G000': {
+            'selected_model': {'name': 'norm'},
+            'ranking_metrics': [{'model': 'norm', 'rank': 1, 'nll': nll}],
+        }}}
+
+    assert batch_benchmark._validate_parity(result(2.0), result(2.0), full_ranking=True) == []
+    assert batch_benchmark._validate_parity(result(2.0), result(3.0), full_ranking=True) == [
+        ('M000', 'G000', 'ranking_0_nll', 2.0, 3.0),
+    ]
+    assert batch_benchmark._validate_parity(result(2.0), result(3.0)) == []
+
+
+def test_distribution_candidate_kernel_uses_metric_tolerances_with_native_fitter_available(
+    monkeypatch, capsys,
+):
+    from scripts import benchmark_distribution_fit_batch as batch_benchmark
+
+    monkeypatch.setattr(sys, 'argv', ['benchmark_distribution_fit_batch', '--candidate-kernel-benchmark'])
+    monkeypatch.setattr(batch_benchmark, '_build_fixture', lambda *_args: ())
+    monkeypatch.setattr(batch_benchmark, '_run_marshaling_benchmark', lambda **_kwargs: {
+        'list_input_seconds': 0.02,
+        'ndarray_input_seconds': 0.01,
+        'ndarray_vs_list_speedup_ratio': 2.0,
+    })
+    monkeypatch.setattr(batch_benchmark, 'native_candidate_fit_backend_available', lambda: True)
+    monkeypatch.setattr(batch_benchmark, 'native_candidate_metrics_backend_available', lambda: True)
+
+    def results(nll):
+        return {'M000': {'G000': {
+            'selected_model': {'name': 'norm'},
+            'ranking_metrics': [{'model': 'norm', 'rank': 1, 'nll': nll}],
+        }}}
+
+    def run_batch(_fixture, *, candidate_kernel_mode='auto', candidate_fit_batch_mode='auto'):
+        if candidate_kernel_mode == 'native':
+            assert candidate_fit_batch_mode == 'legacy'
+            return 1.0, results(2.001)
+        return 2.0, results(2.0)
+
+    monkeypatch.setattr(batch_benchmark, '_run_legacy_per_group', lambda _fixture: (3.0, results(2.0)))
+    monkeypatch.setattr(batch_benchmark, '_run_batch', run_batch)
+
+    with pytest.raises(SystemExit) as exc:
+        batch_benchmark.main()
+
+    assert exc.value.code == 1
+    assert 'candidate_kernel_ranking_parity_mismatches=1' in capsys.readouterr().out
+
+
+def test_distribution_fit_batch_preserves_per_group_timing_with_native_comparison(
+    monkeypatch, tmp_path, capsys,
+):
+    from scripts import benchmark_distribution_fit_batch as batch_benchmark
+
+    output = tmp_path / 'distribution.json'
+    monkeypatch.setattr(sys, 'argv', [
+        'benchmark_distribution_fit_batch',
+        '--batch-native-benchmark',
+        '--output-json', str(output),
+    ])
+    monkeypatch.setattr(batch_benchmark, '_build_fixture', lambda *_args: ())
+    monkeypatch.setattr(batch_benchmark, '_run_marshaling_benchmark', lambda **_kwargs: {
+        'list_input_seconds': 0.02,
+        'ndarray_input_seconds': 0.01,
+        'ndarray_vs_list_speedup_ratio': 2.0,
+    })
+    monkeypatch.setattr(batch_benchmark, '_run_legacy_per_group', lambda _fixture: (10.0, {}))
+    def ranking(nll):
+        return {'M000': {'G000': {
+            'selected_model': {'name': 'norm'},
+            'ranking_metrics': [{'model': 'norm', 'rank': 1, 'nll': nll}],
+        }}}
+
+    batch_results = iter(((2.0, {}), (8.0, ranking(2.0)), (4.0, ranking(2.001))))
+    monkeypatch.setattr(batch_benchmark, '_run_batch', lambda *_args, **_kwargs: next(batch_results))
+    monkeypatch.setattr(batch_benchmark, 'native_candidate_metrics_backend_available', lambda: True)
+    monkeypatch.setattr(batch_benchmark, 'native_candidate_fit_backend_available', lambda: True)
+
+    batch_benchmark.main()
+
+    result, = json.loads(output.read_text(encoding='utf-8'))['results']
+    assert result['wall_time_s'] == 12.0
+    assert result['stage_timings_s']['legacy_per_group'] == 10.0
+    assert result['stage_timings_s']['batch_path'] == 2.0
+    assert result['stage_timings_s']['speedup_ratio'] == 5.0
+    assert result['batch_native']['legacy_seconds'] == 8.0
+    assert result['batch_native']['native_seconds'] == 4.0
+    assert result['batch_native']['native_speedup'] == 2.0
+    assert result['batch_native']['ranking_parity_mismatches'] == 0
+    observed = capsys.readouterr().out.splitlines()
+    assert 'legacy_seconds=10.0000' in observed
+    assert 'batch_native_legacy_seconds=8.0000' in observed
+
+
 def test_workbook_timing_counts_bulk_writes_once_and_observes_real_close(tmp_path):
     import pandas as pd
     from metroliza.tabular import tabular_xlsx_writer

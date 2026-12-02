@@ -636,9 +636,17 @@ class TestDistributionFitService(unittest.TestCase):
 
     def test_batch_native_fit_mode_uses_fit_batch_bridge_and_legacy_mode_skips_it(self):
         rng = np.random.default_rng(20260327)
+        heavy_tail_rng = np.random.default_rng(321)
         grouped = {
             'G_POS': np.ascontiguousarray(rng.gamma(shape=2.0, scale=0.8, size=80).astype(float)),
+            'G_HEAVY': heavy_tail_rng.standard_t(df=3, size=180),
         }
+
+        def _fit_with_reference(kernel_input, *, mode=None, fitters_by_distribution=None):
+            return distribution_fit_candidate_native.compute_candidate_fit_batch_fallback(
+                kernel_input,
+                fitters_by_distribution=fitters_by_distribution,
+            )
 
         def _fake_native_batch(kernel_input):
             nll = []
@@ -682,15 +690,48 @@ class TestDistributionFitService(unittest.TestCase):
         ), mock.patch.object(
             distribution_fit_service,
             'compute_candidate_fit_batch',
-            wraps=distribution_fit_service.compute_candidate_fit_batch,
-        ) as fit_batch_stub:
-            fit_measurement_distribution_batch(grouped, candidate_kernel_mode='auto', candidate_fit_batch_mode='native')
+            side_effect=_fit_with_reference,
+        ) as fit_batch_stub, mock.patch.object(
+            distribution_fit_service,
+            'compute_candidate_metrics',
+            wraps=distribution_fit_service.compute_candidate_metrics,
+        ) as metric_kernel:
+            native_results = fit_measurement_distribution_batch(
+                grouped,
+                candidate_kernel_mode='native',
+                candidate_fit_batch_mode='native',
+            )
             native_calls = fit_batch_stub.call_count
-            fit_measurement_distribution_batch(grouped, candidate_kernel_mode='auto', candidate_fit_batch_mode='legacy')
+            johnson_kernel_modes = [
+                call.kwargs['mode']
+                for call in metric_kernel.call_args_list
+                if call.args[0].distribution == 'johnsonsu'
+                and call.args[0].sample_values.size == grouped['G_HEAVY'].size
+            ]
+            legacy_results = fit_measurement_distribution_batch(
+                grouped,
+                candidate_kernel_mode='native',
+                candidate_fit_batch_mode='legacy',
+            )
             legacy_calls = fit_batch_stub.call_count - native_calls
 
         self.assertGreater(native_calls, 0)
         self.assertEqual(legacy_calls, 0)
+
+        fit_distributions = fit_batch_stub.call_args.args[0].distributions
+        self.assertNotIn('johnsonsu', fit_distributions)
+        self.assertIn('norm', fit_distributions)
+        self.assertEqual(johnson_kernel_modes, ['native'])
+        self.assertEqual(native_results['G_HEAVY']['status'], 'ok')
+        native_ranking = {row['model']: row for row in native_results['G_HEAVY']['ranking_metrics']}
+        legacy_ranking = {row['model']: row for row in legacy_results['G_HEAVY']['ranking_metrics']}
+        for metric, tolerance in _NATIVE_METRICS_RANKING_METRIC_DELTAS.items():
+            with self.subTest(metric=metric):
+                self.assertAlmostEqual(
+                    native_ranking['johnsonsu'][metric],
+                    legacy_ranking['johnsonsu'][metric],
+                    delta=tolerance,
+                )
 
     def test_batch_auto_mode_skips_fit_batch_bridge_without_native_metrics_backend(self):
         grouped = {

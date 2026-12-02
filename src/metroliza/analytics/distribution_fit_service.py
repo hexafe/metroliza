@@ -761,6 +761,9 @@ def _fit_candidates_batch_native(
         if np.isclose(float(np.min(values)), float(np.max(values))):
             continue
         for candidate in _resolve_active_candidate_pool(values, support_mode_by_group[group_name]):
+            if fit_batch_mode != 'legacy' and candidate.name == 'johnsonsu':
+                # The per-group reference fitter keeps the Johnson SU ranking within tolerance.
+                continue
             fit_metadata.append((group_name, candidate, values))
             fit_distributions.append(candidate.name)
             fit_sample_values.append(values)
