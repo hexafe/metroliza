@@ -82,6 +82,7 @@ def test_dashboard_semantic_contract_covers_accessibility_print_and_runtime_fail
     runtime_js = render_plotly_runtime_fallback_helpers()
 
     assert ":focus-visible" in css
+    assert ".plotly-runtime-fallback:focus," in css
     assert "@media (prefers-reduced-motion: reduce)" in css
     assert "@media (forced-colors: active)" in css
     assert "@media print" in css
