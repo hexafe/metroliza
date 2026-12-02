@@ -263,3 +263,12 @@ Update process:
 3. Capture evidence from measured runs: per-run `benchmark-paths.json`, `trend-report.json`, and a PR summary table of old/new medians with percent + absolute deltas.
 4. If changing any threshold (for example, `--cmm-native-min-speedup-ratio`), include explicit rationale for why the previous threshold is no longer appropriate and why the new threshold is safe.
 5. Update baseline medians in `docs/perf_baseline_snapshot.json` in the same dedicated governance PR as any threshold changes.
+
+## Frozen compute qualification
+
+The synthetic packaged compute comparison uses the same fixed chart policy in
+the serial and worker trials. It verifies worker use, database rows, workbook
+parts and cleanup while changing only the worker configuration. Normal
+Reports exports adapt chart density to measured rendering time and may replay
+queued groups under the updated policy. The summary render-pool tests exercise
+that behavior.

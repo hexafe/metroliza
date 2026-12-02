@@ -10,7 +10,7 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
     def test_load_metadata_has_required_fields(self):
         metadata = sync_release_metadata.load_metadata()
 
-        self.assertEqual(metadata.release_version, "0.8.0-dev.11")
+        self.assertEqual(metadata.release_version, "0.8.0-dev.12")
         self.assertEqual(metadata.build, "")
         self.assertEqual(metadata.version_label, metadata.release_version)
         self.assertEqual(metadata.public_version_label, metadata.release_version)
@@ -34,10 +34,25 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
         self.assertEqual(
             [line.strip() for line in version_section.splitlines() if line.strip().startswith("- ")],
             [
-                '- Reconnect moved files when reopening a Reports workspace<br>',
-                '- Check report sources and inspect saved projects from the command line<br>',
-                '- Open contextual help from Reports, Production analytics, Realtime Monitor and CSV Summary<br>',
+                '- Continue by keyboard from the visible status when an offline Reports chart fails<br>',
+                '- Preserve distribution ranking when using native batch fitting<br>',
             ],
+        )
+        release_bullets = [
+            line.strip().removesuffix("<br>") + "."
+            for line in version_section.splitlines()
+            if line.strip().startswith("- ")
+        ]
+        root = pathlib.Path(__file__).resolve().parents[1]
+        changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ", 2)[1]
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        readme_section = readme.split(
+            f"### Changelog highlights (release `{version.RELEASE_VERSION}`)\n", 1,
+        )[1].split("\nSync docs from release metadata", 1)[0]
+        self.assertEqual([line for line in changelog.splitlines() if line.startswith("- ")], release_bullets)
+        self.assertEqual(
+            [line for line in readme_section.splitlines() if line.startswith("- ") and "CHANGELOG.md" not in line],
+            release_bullets,
         )
         self.assertIn("The changelog lists no migration steps for this version.", version_section)
         self.assertIn("The online manuals need access to GitHub.", version_section)
@@ -68,6 +83,8 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
         self.assertEqual(
             current_bullets,
             [
+                '- Continue by keyboard from the visible status when an offline Reports chart fails<br>',
+                '- Preserve distribution ranking when using native batch fitting<br>',
                 '- Reconnect moved files when reopening a Reports workspace<br>',
                 '- Check report sources and inspect saved projects from the command line<br>',
                 '- Open contextual help from Reports, Production analytics, Realtime Monitor and CSV Summary<br>',
@@ -146,7 +163,7 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
             updated = temp_readme.read_text(encoding="utf-8")
             self.assertIn(f"Current release highlight (`{metadata.public_version_label}`):", updated)
             self.assertIn(f"### Changelog highlights (release `{metadata.public_version_label}`)", updated)
-            self.assertIn("0.8.0-dev.11", updated)
+            self.assertIn("0.8.0-dev.12", updated)
             self.assertNotIn("2000.01rc1", updated)
 
     def test_sync_changelog_writes_current_header(self):
