@@ -17,7 +17,8 @@ param(
     [ValidateSet('auto', 'gcc', 'clang')]
     [string]$CompilerStrategy = 'auto',
     [switch]$AutoInstallCompiler,
-    [switch]$OpenInstallHelp
+    [switch]$OpenInstallHelp,
+    [string]$OutputDirectory
 )
 
 $ErrorActionPreference = "Stop"
@@ -113,9 +114,16 @@ function Invoke-CheckedPythonCommand {
         [string]$FailureMessage
     )
 
-    python @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw $FailureMessage
+    # Redirected Python output on Windows can use a legacy code page for paths.
+    $previousPythonIOEncoding = $env:PYTHONIOENCODING
+    try {
+        $env:PYTHONIOENCODING = 'utf-8'
+        python @Arguments
+        if ($LASTEXITCODE -ne 0) {
+            throw $FailureMessage
+        }
+    } finally {
+        $env:PYTHONIOENCODING = $previousPythonIOEncoding
     }
 }
 
@@ -456,6 +464,15 @@ function Get-DefaultOutputName {
 if (-not $OutputName) {
     $OutputName = Get-DefaultOutputName
 }
+$outputNameParts = $OutputName -split '[/\\]'
+if ([System.IO.Path]::IsPathRooted($OutputName) -or $OutputName.Contains(':') -or
+    @($outputNameParts | Where-Object { $_ -in @('', '.', '..') }).Count -ne 0) {
+    throw '-OutputName must be a relative filename inside the build output directory.'
+}
+if ($Mode -eq 'standalone' -and $outputNameParts.Count -ne 1) {
+    throw '-OutputName must be a filename without directories in standalone mode.'
+}
+$OutputName = $outputNameParts -join [System.IO.Path]::DirectorySeparatorChar
 
 # Section: environment validation
 Write-Host '[1/6] Validating environment'
@@ -659,8 +676,7 @@ $commonArgs = @(
     "--output-filename=$OutputName",
     '--assume-yes-for-downloads',
     '--remove-output',
-    "--jobs=$jobs",
-    '--report=nuitka-build-report.xml'
+    "--jobs=$jobs"
 )
 
 if ($isWindowsHost) {
@@ -804,47 +820,74 @@ if ($BundleCredentials) {
     Write-Host '      Credential bundling disabled; OAuth credentials must remain outside the packaged artifact.'
 }
 
-$artifactPath = $OutputName
-if ($isWindowsHost -and [System.IO.Path]::GetExtension($artifactPath) -ine '.exe') {
-    $artifactPath += '.exe'
+if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+    $OutputDirectory = Join-Path $repoRoot "build/nuitka/$([Guid]::NewGuid().ToString('N'))"
 }
+$attemptPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+$outputPath = Join-Path $attemptPath 'output'
+$reportPath = Join-Path $attemptPath 'nuitka-build-report.xml'
+$manifestPath = Join-Path $attemptPath 'build_provenance.json'
+$commonArgs += @("--output-dir=$outputPath", "--report=$reportPath")
+
 if ($Mode -eq 'onefile') {
     $commonArgs += '--onefile'
+    $artifactPath = Join-Path $outputPath $OutputName
 } else {
     $entryName = (Get-Item -LiteralPath $EntryPoint -ErrorAction Stop).Name
     $standaloneDirectory = [System.IO.Path]::GetFileNameWithoutExtension($entryName) + '.dist'
     $commonArgs += '--standalone'
     $commonArgs += "--output-folder-name=$standaloneDirectory"
-    $artifactPath = Join-Path $standaloneDirectory $artifactPath
+    $artifactPath = Join-Path (Join-Path $outputPath $standaloneDirectory) $OutputName
+}
+if ($isWindowsHost -and [System.IO.Path]::GetExtension($artifactPath) -ine '.exe') {
+    $artifactPath += '.exe'
 }
 
-# Section: build execution
-Write-Host '[5/6] Running Nuitka build'
-Invoke-CheckedPythonCommand -Arguments $commonArgs -FailureMessage "Nuitka build failed. See the compiler output above. Selected compiler: $($compilerResolution.Selected.Name)."
+# Create a new directory without -Force so no attempt can adopt existing output.
+New-Item -ItemType Directory -Path $attemptPath -ErrorAction Stop | Out-Null
+$completed = $false
+try {
+    if ($Mode -eq 'onefile') {
+        [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $artifactPath))
+    }
+    Invoke-CheckedPythonCommand -Arguments @(
+        'scripts/build_provenance.py', 'generate', '--output', $manifestPath, '--packager', 'nuitka'
+    ) -FailureMessage 'Failed to record Nuitka build provenance.'
 
-# Section: post-build validation
-Write-Host '[6/6] Validating packaged PDF parser dependencies'
-$validationArgs = @('scripts/validate_packaged_pdf_parser.py', '--report', 'nuitka-build-report.xml')
-if ($AllowBrokenPdfParserBuild) {
-    $validationArgs += '--allow-broken-pdf-parser-build'
-}
-if ($AllowMissingHeaderOcrBuild) {
-    $validationArgs += '--allow-missing-header-ocr-build'
-} else {
-    $validationArgs += '--require-header-ocr'
-}
-Invoke-CheckedPythonCommand -Arguments $validationArgs -FailureMessage "Packaged PDF parser dependency validation failed. See 'nuitka-build-report.xml' details above."
+    Write-Host '[5/6] Running Nuitka build'
+    Invoke-CheckedPythonCommand -Arguments $commonArgs -FailureMessage "Nuitka build failed. See the compiler output above. Selected compiler: $($compilerResolution.Selected.Name)."
 
-$noticeStageArgs = @(
-    'scripts/stage_release_notices.py',
-    '--dist-dir',
-    'dist',
-    '--artifact',
-    $artifactPath
-)
-Invoke-CheckedPythonCommand -Arguments $noticeStageArgs -FailureMessage 'Failed to stage third-party notice sidecars.'
+    $artifact = Get-Item -LiteralPath $artifactPath -ErrorAction SilentlyContinue
+    if ($null -eq $artifact -or $artifact.PSIsContainer -or $artifact.Length -eq 0) {
+        throw "Expected fresh Nuitka executable is missing or empty: $artifactPath"
+    }
+
+    Write-Host '[6/6] Validating packaged PDF parser dependencies'
+    $validationArgs = @('scripts/validate_packaged_pdf_parser.py', '--report', $reportPath)
+    if ($AllowBrokenPdfParserBuild) {
+        $validationArgs += '--allow-broken-pdf-parser-build'
+    }
+    if ($AllowMissingHeaderOcrBuild) {
+        $validationArgs += '--allow-missing-header-ocr-build'
+    } else {
+        $validationArgs += '--require-header-ocr'
+    }
+    Invoke-CheckedPythonCommand -Arguments $validationArgs -FailureMessage 'Packaged PDF parser dependency validation failed. See the validation output above.'
+    Invoke-CheckedPythonCommand -Arguments @(
+        'scripts/build_provenance.py', 'stage-nuitka', '--manifest', $manifestPath,
+        '--report', $reportPath, '--artifact', $artifactPath, '--mode', $Mode
+    ) -FailureMessage 'Failed to stage exact Nuitka artifact provenance.'
+    Invoke-CheckedPythonCommand -Arguments @(
+        'scripts/stage_release_notices.py', '--dist-dir', $attemptPath, '--artifact', $artifactPath
+    ) -FailureMessage 'Failed to stage third-party notice sidecars.'
+    $completed = $true
+} finally {
+    if (-not $completed) {
+        Remove-Item -LiteralPath $attemptPath -Recurse -Force -ErrorAction Continue
+    }
+}
 
 Write-Host 'Done'
 Write-Host "Build output path: $artifactPath"
-Write-Host 'Dependency report: nuitka-build-report.xml'
+Write-Host "Dependency report: $reportPath"
 Write-Host 'Note: this build path intentionally avoids MSVC/Visual Studio Build Tools and prefers MinGW-w64 GCC, with Clang as the non-MSVC fallback.'

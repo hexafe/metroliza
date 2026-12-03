@@ -2284,6 +2284,8 @@ jobs:
     concurrency:
       group: windows-nuitka-qualification-${{ github.repository }}
       cancel-in-progress: false
+    env:
+      NUITKA_OUTPUT_DIRECTORY: ${{ github.workspace }}/build/nuitka/qualification
     steps:
       - name: Checkout exact source from the dispatch event
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -2310,9 +2312,7 @@ jobs:
           "NUITKA_SOURCE_TREE=$tree" >> $env:GITHUB_ENV
           $status = git status --porcelain=v1
           if ($LASTEXITCODE -ne 0 -or $status) { throw 'Expected a clean source checkout' }
-          foreach ($path in @('metroliza_package_entry.dist', 'nuitka-build-report.xml', 'dist')) {
-            if (Test-Path -LiteralPath $path) { throw 'Unexpected pre-existing Nuitka output' }
-          }
+          if (Test-Path -LiteralPath $env:NUITKA_OUTPUT_DIRECTORY) { throw 'Unexpected pre-existing Nuitka output' }
           python -m pip install --disable-pip-version-check -r requirements-build.txt -r requirements-ocr.txt
           if ($LASTEXITCODE -ne 0) { throw 'Build dependency installation failed' }
           python -m pip check
@@ -2322,7 +2322,7 @@ jobs:
 
       - name: Build one native standalone application without credential bundling
         shell: pwsh
-        run: .\packaging\build_nuitka.ps1 -Mode standalone -CompilerStrategy clang
+        run: .\packaging\build_nuitka.ps1 -Mode standalone -CompilerStrategy clang -OutputDirectory $env:NUITKA_OUTPUT_DIRECTORY
 
       - name: Verify compiled Windows assets and their serialized notice manifest
         shell: pwsh
@@ -2345,19 +2345,19 @@ jobs:
           from struct import unpack_from
           import sys
 
-          from defusedxml.ElementTree import parse
           from metroliza.app.release_identity import current_identity
           from scripts.release_zip import NOTICE_MANIFEST, REQUIRED_NOTICES
+          from scripts.validate_packaged_pdf_parser import read_nuitka_report
           from scripts.vendored_plotly import PLOTLY_ASSET_DIRECTORY, PLOTLY_ASSET_HASHES, verified_plotly_files
 
           def digest(path):
               with path.open('rb') as stream:
                   return file_digest(stream, 'sha256').hexdigest()
 
-          def report_output_matches(raw, executable):
+          def report_output_matches(raw, executable, root):
               reported = PureWindowsPath(raw)
               expected = PureWindowsPath(executable)
-              relative = PureWindowsPath(expected.parent.name, expected.name)
+              relative = expected.relative_to(PureWindowsPath(root))
               if reported.parts[:1] == ('${cwd}',):
                   return PureWindowsPath(*reported.parts[1:]) == relative
               return reported in (relative, expected)
@@ -2413,19 +2413,28 @@ jobs:
           if sys.platform != 'win32' or os.environ['RUNNER_ARCH'] != 'X64':
               raise SystemExit('Native Windows x64 runner required')
           root = Path.cwd()
-          distribution = root / 'metroliza_package_entry.dist'
+          attempt = Path(os.environ['NUITKA_OUTPUT_DIRECTORY'])
+          distribution = attempt / 'output' / 'metroliza_package_entry.dist'
           exe = distribution / current_identity(root).nuitka_name
-          report_path = root / 'nuitka-build-report.xml'
-          report = parse(report_path).getroot()
+          report_path = attempt / 'nuitka-build-report.xml'
+          report = read_nuitka_report(report_path)
           nuitka_version = version('Nuitka')
           if (report.tag != 'nuitka-compilation-report' or report.get('completion') != 'yes'
               or report.get('mode') != 'standalone' or report.get('nuitka_version') != nuitka_version):
               raise SystemExit('Nuitka standalone completion report does not match the build')
           reported_output = report.find('output')
-          if reported_output is None or not report_output_matches(reported_output.get('run_filename', ''), exe):
+          if reported_output is None or not report_output_matches(reported_output.get('run_filename', ''), exe, root):
               raise SystemExit('Nuitka report does not identify the observed executable')
 
           exe_size = verify_x64_executable(exe)
+          exe_sha256 = digest(exe)
+          report_sha256 = digest(report_path)
+          provenance_path = exe.with_name(f'{exe.name}.provenance.json')
+          provenance = json.loads(provenance_path.read_text(encoding='utf-8'))
+          if (provenance.get('git_sha') != os.environ['GITHUB_SHA'] or provenance.get('dirty') is not False
+              or provenance.get('mode') != 'standalone' or provenance.get('report_sha256') != report_sha256
+              or provenance.get('artifact') != {'name': exe.name, 'sha256': exe_sha256, 'size_bytes': exe_size}):
+              raise SystemExit('Standalone artifact provenance does not match the observed build')
           assets = verified_plotly_files(distribution / PLOTLY_ASSET_DIRECTORY)
           licenses = exe.with_name(f'{exe.name}.licenses')
           if {path.name for path in licenses.iterdir()} != {*REQUIRED_NOTICES, NOTICE_MANIFEST}:
@@ -2446,9 +2455,10 @@ jobs:
               'run_id': os.environ['GITHUB_RUN_ID'], 'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
               'runner_os': os.environ['RUNNER_OS'], 'runner_arch': os.environ['RUNNER_ARCH'],
               'runner_image_version': os.environ.get('ImageVersion'), 'nuitka_version': nuitka_version,
-              'report_sha256': digest(report_path), 'notice_manifest_sha256': digest(manifest_path),
+              'report_sha256': report_sha256, 'notice_manifest_sha256': digest(manifest_path),
+              'provenance_sha256': digest(provenance_path),
               'notice_manifest': notice_records,
-              'exe': {'name': exe.name, 'sha256': digest(exe), 'bytes': exe_size},
+              'exe': {'name': exe.name, 'sha256': exe_sha256, 'bytes': exe_size},
               'plotly_assets': [{'path': path.relative_to(distribution).as_posix(),
                                   'sha256': PLOTLY_ASSET_HASHES[path.name], 'bytes': path.stat().st_size}
                                  for path in assets],

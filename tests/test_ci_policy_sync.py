@@ -462,7 +462,12 @@ def test_nuitka_notice_qualification_is_owner_only_and_uploads_one_bound_receipt
     assert job['runs-on'] == 'windows-2025' and python['with'] == {'python-version': '3.11', 'architecture': 'x64'}
     assert 'git rev-parse HEAD' in prepare['run'] and 'git rev-parse HEAD' in verification['run']
     assert "$tree -cne $env:NUITKA_SOURCE_TREE" in verification['run']
-    assert build['run'] == r'.\packaging\build_nuitka.ps1 -Mode standalone -CompilerStrategy clang'
+    assert job['env']['NUITKA_OUTPUT_DIRECTORY'] == '${{ github.workspace }}/build/nuitka/qualification'
+    assert build['run'] == (
+        r'.\packaging\build_nuitka.ps1 -Mode standalone -CompilerStrategy clang '
+        r'-OutputDirectory $env:NUITKA_OUTPUT_DIRECTORY'
+    )
+    assert "'provenance_sha256': digest(provenance_path)" in verification['run']
     assert all('continue-on-error' not in step for step in job['steps'])
     assert [step for step in job['steps'] if 'actions/upload-artifact@' in step.get('uses', '')] == [upload]
     assert upload['with']['path'] == '${{ runner.temp }}/nuitka-standalone-notices.json'
@@ -520,8 +525,10 @@ def _synthetic_amd64_image(mutation):
     ('pe32-magic', 'Invalid Windows x64 PE executable'),
     ('compiled-license', 'unexpected SHA-256'),
     ('serialized-manifest', 'does not describe the staged files'),
+    ('wrong-provenance', 'artifact provenance does not match'),
 ])
 def test_nuitka_notice_lane_verifies_compiled_and_visible_notice_bytes(tmp_path, monkeypatch, mutation, failure):
+    from hashlib import sha256
     from importlib import metadata
     import json
     import shutil
@@ -548,7 +555,8 @@ def test_nuitka_notice_lane_verifies_compiled_and_visible_notice_bytes(tmp_path,
     metadata_path.parent.mkdir(parents=True)
     release = ReleaseIdentity.parse('1.2.3-dev.4')
     metadata_path.write_text(f'RELEASE_VERSION = {release.label!r}\n', encoding='utf-8')
-    distribution = tmp_path / 'metroliza_package_entry.dist'
+    attempt = tmp_path / 'build/nuitka/qualification'
+    distribution = attempt / 'output' / 'metroliza_package_entry.dist'
     assets = distribution / PLOTLY_ASSET_DIRECTORY
     shutil.copytree(Path('src') / PLOTLY_ASSET_DIRECTORY, assets)
     exe = distribution / release.nuitka_name
@@ -556,7 +564,7 @@ def test_nuitka_notice_lane_verifies_compiled_and_visible_notice_bytes(tmp_path,
     exe.write_bytes(pe_image)
     manifest = stage_release_notices(dist_dir=tmp_path / 'dist', artifacts=(exe,))[-1]
     assert manifest.name == NOTICE_MANIFEST
-    recorded_relative = f'{distribution.name}/{exe.name}'
+    recorded_relative = exe.relative_to(tmp_path).as_posix()
     recorded_exe = {
         'relative-output': recorded_relative,
         'absolute-output': str(exe),
@@ -567,11 +575,21 @@ def test_nuitka_notice_lane_verifies_compiled_and_visible_notice_bytes(tmp_path,
         'prefixed-relative-output': f'other/{recorded_relative}',
         'traversal-output': f'${{cwd}}/../{recorded_relative}',
     }.get(mutation, '${cwd}/' + recorded_relative)
-    (tmp_path / 'nuitka-build-report.xml').write_text(
+    report_path = attempt / 'nuitka-build-report.xml'
+    report_path.write_text(
         '<nuitka-compilation-report completion="yes" mode="standalone" nuitka_version="4.3.1">'
         f'<output run_filename={quoteattr(recorded_exe)}/>'
         '</nuitka-compilation-report>', encoding='utf-8',
     )
+    provenance_path = exe.with_name(f'{exe.name}.provenance.json')
+    provenance_path.write_text(json.dumps({
+        'git_sha': 'a' * 40, 'dirty': False, 'mode': 'standalone',
+        'report_sha256': sha256(report_path.read_bytes()).hexdigest(),
+        'artifact': {
+            'name': exe.name, 'size_bytes': len(pe_image),
+            'sha256': sha256(b'stale' if mutation == 'wrong-provenance' else pe_image).hexdigest(),
+        },
+    }), encoding='utf-8')
     if mutation == 'compiled-license':
         (assets / PLOTLY_NOTICE_FILENAME).write_bytes(b'altered license')
     if mutation == 'serialized-manifest':
@@ -582,6 +600,7 @@ def test_nuitka_notice_lane_verifies_compiled_and_visible_notice_bytes(tmp_path,
     for key, value in {
         'RUNNER_TEMP': str(tmp_path), 'RUNNER_OS': 'Windows', 'RUNNER_ARCH': 'X64',
         'GITHUB_SHA': 'a' * 40, 'NUITKA_SOURCE_TREE': 'b' * 40, 'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '1',
+        'NUITKA_OUTPUT_DIRECTORY': str(attempt),
     }.items():
         monkeypatch.setenv(key, value)
     receipt_path = tmp_path / 'nuitka-standalone-notices.json'
@@ -598,13 +617,15 @@ def test_nuitka_notice_lane_verifies_compiled_and_visible_notice_bytes(tmp_path,
     receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
     assert receipt['source_sha'] == 'a' * 40 and receipt['source_tree'] == 'b' * 40
     assert receipt['exe']['name'] == exe.name and receipt['exe']['bytes'] == len(pe_image)
+    assert receipt['provenance_sha256'] == sha256(provenance_path.read_bytes()).hexdigest()
     assert {Path(asset['path']).name: asset['sha256'] for asset in receipt['plotly_assets']} == PLOTLY_ASSET_HASHES
     assert receipt['notice_manifest'] == json.loads(manifest.read_text(encoding='utf-8'))['files']
     if mutation == 'none':
         match = namespace['report_output_matches']
-        exact_windows_path = rf'D:\a\checkout\{distribution.name}\{exe.name}'
-        assert match(exact_windows_path.lower(), exact_windows_path)
-        assert not match(exact_windows_path.replace('checkout', 'sibling'), exact_windows_path)
+        windows_root = r'D:\a\checkout'
+        exact_windows_path = rf'{windows_root}\{recorded_relative}'
+        assert match(exact_windows_path.lower(), exact_windows_path, windows_root)
+        assert not match(exact_windows_path.replace('checkout', 'sibling'), exact_windows_path, windows_root)
 
 
 def test_static_checks_verify_the_pinned_release_docs_ref(tmp_path, monkeypatch) -> None:
