@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from metroliza.exporting.google_drive_export import GoogleDriveOAuthSupportError
+
 
 _GOOGLE_STAGE_LABELS = {
     "generating": "Google export stage: generating workbook",
@@ -63,8 +65,11 @@ def build_google_fallback_metadata(*, excel_file: str, error: Exception) -> dict
         reason = "network"
 
     suffix = f" ({reason}: {error_text})" if error_text else ""
-    return {
+    metadata = {
         "fallback_reason": reason,
         "fallback_message": f"Google export failed; using local .xlsx fallback: {excel_file}{suffix}",
         "conversion_warnings": [error_text] if error_text else [],
     }
+    if isinstance(error, GoogleDriveOAuthSupportError):
+        metadata["google_oauth_support_guidance"] = error_text
+    return metadata

@@ -12,7 +12,11 @@ from metroliza.shared.release_identity import current_identity
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INVENTORY_PATH = Path("docs/release_checks/third_party_inventory.json")
-DEFAULT_REQUIREMENTS = (Path("requirements.txt"), Path("requirements-ocr.txt"))
+DEFAULT_REQUIREMENTS = (
+    Path("requirements.txt"),
+    Path("requirements-google.txt"),
+    Path("requirements-ocr.txt"),
+)
 PACKAGING_INPUTS = (
     Path("requirements-build.txt"),
     Path("requirements-ocr-benchmark.txt"),

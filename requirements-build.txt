@@ -1,5 +1,7 @@
 # Packaging/build dependencies.
 -r requirements.txt
+# Distributed executables include Google Sheets sign-in support.
+-r requirements-google.txt
 Nuitka==4.3.1
 pyinstaller==6.22.3
 setuptools==84.2.1

@@ -138,6 +138,7 @@ def test_google_conversion_fallback_is_omission_with_usable_workbook(tmp_path):
     metadata = {
         "local_xlsx_path": str(workbook),
         "local_export_outcome": "completed",
+        "converted_url": None,
         "fallback_message": "authorization failed",
         "conversion_warnings": ["token rejected"],
     }
@@ -153,6 +154,7 @@ def test_google_conversion_fallback_is_omission_with_usable_workbook(tmp_path):
         artifact for artifact in result.artifacts if artifact.artifact_id == "google_sheet"
     )
     assert google.status is ExportArtifactStatus.OMITTED
+    assert google.location == ""
     assert any(
         artifact.artifact_id == "workbook"
         and artifact.status is ExportArtifactStatus.COMPLETE
@@ -263,7 +265,7 @@ def test_late_cancellation_preserves_completed_workbook_and_cancels_pending_clou
     metadata = {
         "local_xlsx_path": str(workbook),
         "local_export_outcome": "completed",
-        "converted_url": "",
+        "converted_url": None,
         "conversion_warnings": [],
         "fallback_message": "",
     }

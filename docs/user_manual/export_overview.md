@@ -213,9 +213,15 @@ This means:
 - Metroliza still creates the local **.xlsx file**, and
 - it also tries to create a Google Sheets version.
 
-This option is optional. The local Excel workbook remains the base editable output.
+The local Excel workbook remains the base editable output. If Google conversion fails,
+the result keeps the workbook and identifies its local path.
 When conversion succeeds, the final success message includes the Google Sheet link.
 Use **Open workbook** to open the local Excel file.
+
+Standard packaged Windows builds include Google Sheets sign-in. If the app reports
+that the build lacks Google OAuth support, use a distribution with Google Sheets support.
+If you run Metroliza from source, install `requirements-google.txt` in the same Python
+environment as the app to enable interactive sign-in. See the [Google conversion guide](../google_conversion_smoke_runbook.md).
 
 ### Choosing the right output
 

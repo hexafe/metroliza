@@ -22,6 +22,7 @@ from typing import Iterable, Sequence
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENT_FILES = (
     "requirements.txt",
+    "requirements-google.txt",
     "requirements-ocr.txt",
     "requirements-ocr-benchmark.txt",
     "requirements-build.txt",
