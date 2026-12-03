@@ -308,6 +308,57 @@ def stage_artifact_provenance(
     return tuple(_write_json(sidecar, payload) for sidecar, payload in sidecars.items())
 
 
+def stage_nuitka_provenance(
+    manifest_path: str | Path,
+    report_path: str | Path,
+    artifact_path: str | Path,
+    *,
+    mode: str,
+    repo_root: Path = REPO_ROOT,
+) -> Path:
+    """Bind an isolated build's completed Nuitka report and executable to its source receipt."""
+    from defusedxml.ElementTree import parse
+
+    binary_tag = {"onefile": "onefile_binary", "standalone": "python_binary"}[mode]
+    artifact = Path(artifact_path)
+    report = Path(report_path)
+    if any(path.is_symlink() or not path.is_file() for path in (artifact, report)):
+        raise ValueError("Nuitka output requires a regular executable and report")
+
+    root = parse(report).getroot()
+    if (
+        root.tag != "nuitka-compilation-report"
+        or root.get("completion") != "yes"
+        or root.get("mode") != mode
+    ):
+        raise ValueError(f"Nuitka report does not record a completed {mode} build")
+
+    output = root.find("output")
+    reported_path = Path(output.get("run_filename", "")) if output is not None else Path()
+    if reported_path.parts[:1] == ("${cwd}",):
+        reported_path = Path(*reported_path.parts[1:])
+    if not reported_path.parts or reported_path.absolute() != artifact.absolute():
+        raise ValueError("Nuitka report does not identify the expected executable")
+
+    binary = root.find(binary_tag)
+    size = artifact.stat().st_size
+    if binary is None or binary.get("filename") != artifact.name or size == 0 or binary.get("size") != str(size):
+        raise ValueError("Nuitka executable size or filename does not match the completed build report")
+
+    provenance = validate_build_provenance_manifest(
+        manifest_path, expected_packager="nuitka",
+        expected_release_label=current_identity(repo_root).label,
+    )
+    git_sha, dirty = inspect_git_identity(repo_root)
+    expected_source = (git_sha, dirty, platform.python_version())
+    if (provenance.git_sha, provenance.dirty, provenance.python_version) != expected_source:
+        raise ValueError("Nuitka build provenance no longer matches the source checkout or Python version")
+
+    payload = provenance.to_mapping()
+    payload.update({"artifact": _artifact_identity(artifact), "mode": mode, "report_sha256": sha256_file(report)})
+    return _write_json(artifact.with_name(f"{artifact.name}.provenance.json"), payload)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -330,6 +381,12 @@ def _parser() -> argparse.ArgumentParser:
     stage.add_argument("--from-onedir", type=Path, help="Exact existing onedir being wrapped.")
     stage.add_argument("--wrapper-format", choices=("portable", "launcher"))
     stage.add_argument("--launcher-entry", default="metroliza.exe", help="Expected native launcher entry.")
+
+    stage_nuitka = subparsers.add_parser("stage-nuitka", help="verify and describe one isolated Nuitka build")
+    stage_nuitka.add_argument("--manifest", required=True)
+    stage_nuitka.add_argument("--report", required=True)
+    stage_nuitka.add_argument("--artifact", required=True)
+    stage_nuitka.add_argument("--mode", choices=("onefile", "standalone"), required=True)
     return parser
 
 
@@ -358,6 +415,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "validate-onedir":
         print(validate_onedir_provenance(args.onedir).release_label)
+        return 0
+
+    if args.command == "stage-nuitka":
+        print(stage_nuitka_provenance(args.manifest, args.report, args.artifact, mode=args.mode))
         return 0
 
     for sidecar in stage_artifact_provenance(

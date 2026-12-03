@@ -120,49 +120,81 @@ def test_nuitka_includes_all_native_acceleration_modules_when_available():
         assert f"'--include-module={module_name}'" in script
 
 
-@pytest.mark.parametrize(
-    ("mode_args", "entry_name", "output_name", "expected_relative", "make_output"),
-    [
-        (("-Mode", "standalone"), "application.py", "example.exe", "application.dist/example.exe", True),
-        (("-FastDev",), "alternate.app.py", "custom output.exe", "alternate.app.dist/custom output.exe", True),
-        (("-Mode", "standalone"), "application.py", "example.exe", "application.dist/example.exe", False),
-        ((), "application.py", "nested/onefile.exe", "nested/onefile.exe", True),
-        pytest.param(
-            ("-Mode", "standalone"), "application.py", "custom", "application.dist/custom.exe", True,
-            marks=pytest.mark.skipif(sys.platform != "win32", reason="Nuitka adds .exe on Windows"),
-        ),
-    ],
-)
-def test_nuitka_stages_notices_for_the_exact_compiler_output(
-    tmp_path, monkeypatch, mode_args, entry_name, output_name, expected_relative, make_output,
-):
+@pytest.fixture
+def nuitka_build(tmp_path, monkeypatch):
     powershell = shutil.which("pwsh")
     if powershell is None:
         pytest.skip("PowerShell Core is not installed")
-    if not any(shutil.which(name) for name in ("clang-cl", "clang")):
+    clang_commands = ("clang-cl", "clang") if sys.platform == "win32" else ("clang", "clang++")
+    if not any(shutil.which(name) for name in clang_commands):
         pytest.skip("A Clang executable is needed by the build script's compiler probe")
 
     root = Path(__file__).resolve().parents[1]
-    packaging = tmp_path / "packaging"
-    packaging.mkdir()
-    shutil.copyfile(root / "packaging/build_nuitka.ps1", packaging / "build_nuitka.ps1")
-    (packaging / entry_name).touch()
-    shutil.copyfile(root / "THIRD_PARTY_NOTICES.md", tmp_path / "THIRD_PARTY_NOTICES.md")
+    for relative in (
+        "packaging/build_nuitka.ps1", "THIRD_PARTY_NOTICES.md",
+        "scripts/build_provenance.py", "src/metroliza/app/version.py",
+    ):
+        destination = tmp_path / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / relative, destination)
     asset_dir = Path("src") / PLOTLY_ASSET_DIRECTORY
     shutil.copytree(root / asset_dir, tmp_path / asset_dir)
-    artifact = tmp_path / expected_relative
-    artifact.parent.mkdir(exist_ok=True)
-    stale_exe = tmp_path / artifact.name
-    stale_exe.write_bytes(b"not the current build")
+    monkeypatch.setenv("PYTHONPATH", str(root / "src"))
+    monkeypatch.setenv("METROLIZA_BUILD_GIT_SHA", "1" * 40)
+    monkeypatch.setenv("METROLIZA_BUILD_GIT_DIRTY", "false")
+    monkeypatch.setenv("METROLIZA_BUILD_FLAVOR", "user")
     monkeypatch.setenv("METROLIZA_TEST_NUITKA_PYTHON", sys.executable)
     monkeypatch.setenv("METROLIZA_TEST_NUITKA_STAGER", str(root / "scripts/stage_release_notices.py"))
-    monkeypatch.setenv("METROLIZA_TEST_NUITKA_EMIT", "1" if make_output else "0")
 
-    # Substitute the compiler and dependency probes, then execute the real notice stager.
+    # The fake compiler consumes Nuitka's flags and emits independently controlled outputs.
+    (tmp_path / "compile-fixture.py").write_text(
+        """
+import os
+from pathlib import Path
+import sys
+from xml.etree import ElementTree as ET
+
+entry, *flags = sys.argv[1:]
+options = dict(flag[2:].split('=', 1) for flag in flags if '=' in flag)
+output = Path(options['output-dir'])
+report = Path(options['report'])
+assert (output.parent / 'build_provenance.json').is_file(), 'provenance must precede compilation'
+assert ('--standalone' in flags) != ('--onefile' in flags)
+mode = 'standalone' if '--standalone' in flags else 'onefile'
+behavior = os.environ['METROLIZA_TEST_NUITKA_BEHAVIOR']
+if behavior == 'wrong-mode':
+    mode = 'standalone' if mode == 'onefile' else 'onefile'
+name = Path(options['output-filename'])
+if sys.platform == 'win32' and name.suffix.lower() != '.exe':
+    name = name.with_name(name.name + '.exe')
+artifact = output / name
+if mode == 'standalone':
+    folder = options.get('output-folder-name', Path(entry).stem + '.dist')
+    artifact = output / folder / name.name
+content = os.environ['METROLIZA_TEST_NUITKA_PAYLOAD'].encode('utf-8')
+if behavior == 'empty-executable':
+    content = b''
+if behavior != 'missing-executable':
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_bytes(content)
+if behavior != 'missing-report':
+    report_mode = 'standalone' if behavior == 'wrong-mode-report' else mode
+    completion = 'no' if behavior == 'incomplete-report' else 'yes'
+    document = ET.Element('nuitka-compilation-report', completion=completion, mode=report_mode)
+    node = 'python_binary' if report_mode == 'standalone' else 'onefile_binary'
+    ET.SubElement(document, node, filename=artifact.name, size=str(len(content)))
+    ET.SubElement(document, 'output', run_filename=str(artifact.resolve()))
+    ET.ElementTree(document).write(report, encoding='utf-8')
+if behavior == 'compiler-error':
+    sys.exit(12)
+""",
+        encoding="utf-8",
+    )
     wrapper = tmp_path / "run-test.ps1"
     wrapper.write_text(
         r"""
-param([string]$EntryPoint, [string]$OutputName, [string]$Mode, [switch]$FastDev)
+param([string]$EntryPoint, [string]$OutputName, [string]$OutputDirectory,
+      [string]$Mode, [switch]$FastDev)
 
 function python {
     $global:LASTEXITCODE = 0
@@ -170,53 +202,229 @@ function python {
         if ($args[1] -match 'PyQt5|_metroliza_|openvino') { $global:LASTEXITCODE = 1 }
         return
     }
+    [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'calls.jsonl'),
+        (ConvertTo-Json -InputObject @($args) -Compress) + [Environment]::NewLine)
     if ($args[0] -eq '-m' -and $args[1] -eq 'nuitka') {
-        if ($env:METROLIZA_TEST_NUITKA_EMIT -eq '0') { return }
-        $name = ($args | Where-Object { $_.StartsWith('--output-filename=') }).Substring(18)
-        if ($IsWindows -and [IO.Path]::GetExtension($name) -ine '.exe') { $name += '.exe' }
-        if ($args -contains '--standalone') {
-            $folder = $args | Where-Object { $_.StartsWith('--output-folder-name=') }
-            $directory = if ($folder) { $folder.Substring(21) } else {
-                [IO.Path]::GetFileNameWithoutExtension($args[2]) + '.dist'
-            }
-            $name = Join-Path $directory $name
-        }
-        [IO.File]::WriteAllText((Join-Path (Get-Location) $name), 'compiled fixture')
+        $compilerArgs = @($args | Select-Object -Skip 2)
+        & $env:METROLIZA_TEST_NUITKA_PYTHON ./compile-fixture.py @compilerArgs
         return
     }
     $command = Split-Path $args[0] -Leaf
-    if ($command -eq 'stage_release_notices.py') {
-        $stagerArgs = @($args | Select-Object -Skip 1)
-        & $env:METROLIZA_TEST_NUITKA_PYTHON $env:METROLIZA_TEST_NUITKA_STAGER @stagerArgs
-        return
-    }
-    if ($command -notin @('vendored_plotly.py', 'validate_packaged_pdf_parser.py')) {
-        throw 'Unexpected command in the isolated Nuitka build test'
+    $scriptArgs = @($args | Select-Object -Skip 1)
+    if ($command -eq 'build_provenance.py') {
+        & $env:METROLIZA_TEST_NUITKA_PYTHON $args[0] @scriptArgs
+    } elseif ($command -eq 'stage_release_notices.py') {
+        & $env:METROLIZA_TEST_NUITKA_PYTHON $env:METROLIZA_TEST_NUITKA_STAGER @scriptArgs
+    } elseif ($command -notin @('vendored_plotly.py', 'validate_packaged_pdf_parser.py')) {
+        throw "Unexpected command in the isolated Nuitka build test: $command"
     }
 }
 & ./packaging/build_nuitka.ps1 -CompilerStrategy clang @PSBoundParameters
 """,
         encoding="utf-8",
     )
-    result = subprocess.run(
-        [powershell, "-NoProfile", "-NonInteractive", "-File", str(wrapper),
-         "-EntryPoint", f"packaging/{entry_name}", "-OutputName", output_name, *mode_args],
-        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45, check=False,
-    )
 
-    assert not stale_exe.with_name(f"{stale_exe.name}.licenses").exists()
-    if not make_output:
-        assert result.returncode != 0
-        assert "Failed to stage third-party notice sidecars" in result.stderr
-        return
+    def run(
+        *mode_args, entry_name="application.py", output_name="example.exe", output_directory=None,
+        behavior="success", payload="compiled fixture", timestamp="2026-01-02T03:04:05Z",
+    ):
+        (tmp_path / "packaging" / entry_name).touch()
+        monkeypatch.setenv("METROLIZA_TEST_NUITKA_BEHAVIOR", behavior)
+        monkeypatch.setenv("METROLIZA_TEST_NUITKA_PAYLOAD", payload)
+        monkeypatch.setenv("METROLIZA_BUILD_TIMESTAMP_UTC", timestamp)
+        calls_path = tmp_path / "calls.jsonl"
+        calls_path.unlink(missing_ok=True)
+        output_args = [] if output_directory is None else ["-OutputDirectory", str(output_directory)]
+        result = subprocess.run(
+            [powershell, "-NoProfile", "-NonInteractive", "-File", str(wrapper),
+             "-EntryPoint", f"packaging/{entry_name}", "-OutputName", output_name,
+             *output_args, *mode_args],
+            cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=45, check=False,
+        )
+        calls = []
+        if calls_path.exists():
+            calls = [json.loads(line) for line in calls_path.read_text(encoding="utf-8").splitlines()]
+        return result, calls
 
+    return run
+
+
+def _nuitka_option(arguments, flag):
+    index = arguments.index(flag)
+    return arguments[index + 1]
+
+
+def _assert_nuitka_build(result, calls, attempt, expected_relative, mode, payload=b"compiled fixture"):
     assert result.returncode == 0, result.stdout + result.stderr
-    assert artifact.read_bytes() == b"compiled fixture"
-    sidecar = artifact.with_name(f"{artifact.name}.licenses")
-    manifest = json.loads((sidecar / "NOTICE_MANIFEST.json").read_text(encoding="utf-8"))
-    actual_notice_sha = hashlib.sha256((sidecar / PLOTLY_NOTICE_FILENAME).read_bytes()).hexdigest()
+    assert [Path(call[0]).name for call in calls] == [
+        "vendored_plotly.py", "build_provenance.py", "-m", "validate_packaged_pdf_parser.py",
+        "build_provenance.py", "stage_release_notices.py",
+    ]
+    _, generate, compile_args, validate, stage, notices = calls
+    output = attempt / "output"
+    report = attempt / "nuitka-build-report.xml"
+    manifest_path = attempt / "build_provenance.json"
+    artifact = output / expected_relative
+    assert generate[1] == "generate"
+    assert Path(_nuitka_option(generate, "--output")) == manifest_path
+    assert _nuitka_option(generate, "--packager") == "nuitka"
+    assert f"--output-dir={output}" in compile_args
+    assert f"--report={report}" in compile_args
+    assert Path(_nuitka_option(validate, "--report")) == report
+    assert stage[1] == "stage-nuitka"
+    assert _nuitka_option(stage, "--mode") == mode
+    assert Path(_nuitka_option(stage, "--report")) == report
+    assert Path(_nuitka_option(stage, "--manifest")) == manifest_path
+    assert Path(_nuitka_option(stage, "--artifact")) == artifact
+    assert Path(_nuitka_option(notices, "--artifact")) == artifact
+    assert Path(_nuitka_option(notices, "--dist-dir")) == attempt
+    assert artifact.read_bytes() == payload
+
+    provenance = json.loads(manifest_path.read_text(encoding="utf-8"))
+    sidecar_path = artifact.with_name(f"{artifact.name}.provenance.json")
+    sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    assert sidecar.pop("artifact") == {
+        "name": artifact.name, "sha256": hashlib.sha256(payload).hexdigest(), "size_bytes": len(payload),
+    }
+    assert sidecar.pop("mode") == mode
+    assert sidecar.pop("report_sha256") == hashlib.sha256(report.read_bytes()).hexdigest()
+    assert sidecar == provenance
+    license_dir = artifact.with_name(f"{artifact.name}.licenses")
+    manifest = json.loads((license_dir / "NOTICE_MANIFEST.json").read_text(encoding="utf-8"))
+    actual_notice_sha = hashlib.sha256((license_dir / PLOTLY_NOTICE_FILENAME).read_bytes()).hexdigest()
     assert actual_notice_sha == PLOTLY_ASSET_HASHES[PLOTLY_NOTICE_FILENAME]
     assert {"name": PLOTLY_NOTICE_FILENAME, "sha256": actual_notice_sha} in manifest["files"]
+    return provenance
+
+
+def _snapshot_nuitka_attempt(directory):
+    return {
+        path.relative_to(directory): path.read_bytes() if path.is_file() else None
+        for path in directory.rglob("*")
+    }
+
+
+def _seed_legacy_nuitka_outputs(root, entry_name, executable_name):
+    paths = (
+        root / executable_name,
+        root / f"{Path(entry_name).stem}.dist" / executable_name,
+        root / "nuitka-build-report.xml",
+        root / "build_provenance.json",
+        root / "dist/release-notices/NOTICE_MANIFEST.json",
+    )
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"previous attempt: {path.name}", encoding="utf-8")
+    return paths
+
+
+@pytest.mark.parametrize(
+    ("mode_args", "mode", "entry_name", "output_name", "expected_relative"),
+    [
+        (("-Mode", "standalone"), "standalone", "application.py", "example.exe",
+         "application.dist/example.exe"),
+        (("-FastDev",), "standalone", "alternate.app.py", "własny program.exe",
+         "alternate.app.dist/własny program.exe"),
+        ((), "onefile", "application.py", "folder z plikami/onefile.exe", "folder z plikami/onefile.exe"),
+        pytest.param(
+            ("-Mode", "standalone"), "standalone", "application.py", "custom",
+            "application.dist/custom.exe",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason="Nuitka adds .exe on Windows"),
+        ),
+    ],
+)
+def test_nuitka_stages_notices_for_the_exact_compiler_output(
+    tmp_path, nuitka_build, mode_args, mode, entry_name, output_name, expected_relative,
+):
+    legacy_paths = _seed_legacy_nuitka_outputs(tmp_path, entry_name, Path(expected_relative).name)
+    legacy_before = {path: path.read_bytes() for path in legacy_paths}
+    relative_attempt = Path("build próby") / "próba & wynik"
+    result, calls = nuitka_build(
+        *mode_args, entry_name=entry_name, output_name=output_name, output_directory=relative_attempt,
+    )
+    _assert_nuitka_build(result, calls, tmp_path / relative_attempt, expected_relative, mode)
+    assert {path: path.read_bytes() for path in legacy_paths} == legacy_before
+    assert not list((tmp_path / "dist").rglob("*.licenses"))
+    for path in legacy_paths[:2]:
+        assert not path.with_name(f"{path.name}.licenses").exists()
+        assert not path.with_name(f"{path.name}.provenance.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("mode", "behavior", "error"),
+    [
+        ("onefile", "missing-executable", "Expected fresh Nuitka executable is missing or empty"),
+        ("standalone", "missing-executable", "Expected fresh Nuitka executable is missing or empty"),
+        ("onefile", "wrong-mode", "Expected fresh Nuitka executable is missing or empty"),
+        ("standalone", "wrong-mode", "Expected fresh Nuitka executable is missing or empty"),
+        ("standalone", "empty-executable", "Expected fresh Nuitka executable is missing or empty"),
+        ("onefile", "missing-report", "Failed to stage exact Nuitka artifact provenance"),
+        ("onefile", "incomplete-report", "Failed to stage exact Nuitka artifact provenance"),
+        ("onefile", "wrong-mode-report", "Failed to stage exact Nuitka artifact provenance"),
+    ],
+)
+def test_nuitka_rejects_incomplete_attempts_with_stale_legacy_outputs(
+    tmp_path, nuitka_build, mode, behavior, error,
+):
+    legacy_paths = _seed_legacy_nuitka_outputs(tmp_path, "application.py", "example.exe")
+    legacy_before = {path: path.read_bytes() for path in legacy_paths}
+    attempt = tmp_path / "failed attempt"
+    result, calls = nuitka_build("-Mode", mode, output_directory=attempt, behavior=behavior)
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert error in result.stderr
+    assert any(call[:2] == ["-m", "nuitka"] for call in calls)
+    assert all(Path(call[0]).name != "stage_release_notices.py" for call in calls)
+    assert not attempt.exists()
+    assert {path: path.read_bytes() for path in legacy_paths} == legacy_before
+    assert not list(tmp_path.rglob("*.licenses"))
+    assert not list(tmp_path.rglob("*.provenance.json"))
+
+
+def test_nuitka_default_attempts_remain_isolated_across_compiler_failure_and_retry(tmp_path, nuitka_build):
+    attempts = tmp_path / "build" / "nuitka"
+    result, calls = nuitka_build()
+    assert result.returncode == 0, result.stdout + result.stderr
+    (first,) = attempts.iterdir()
+    first_manifest = _assert_nuitka_build(result, calls, first, "example.exe", "onefile")
+    first_snapshot = _snapshot_nuitka_attempt(first)
+
+    failed, failed_calls = nuitka_build(behavior="compiler-error", payload="failed compiler output")
+    assert failed.returncode != 0, failed.stdout + failed.stderr
+    assert "Nuitka build failed" in failed.stderr
+    assert failed_calls[-1][:2] == ["-m", "nuitka"]
+    assert list(attempts.iterdir()) == [first]
+    assert _snapshot_nuitka_attempt(first) == first_snapshot
+
+    newer_payload = "fresh retry"
+    retried, retry_calls = nuitka_build(payload=newer_payload, timestamp="2026-01-02T03:04:06Z")
+    assert retried.returncode == 0, retried.stdout + retried.stderr
+    (second,) = set(attempts.iterdir()) - {first}
+    second_manifest = _assert_nuitka_build(
+        retried, retry_calls, second, "example.exe", "onefile", newer_payload.encode("utf-8"),
+    )
+    assert second_manifest["built_at_utc"] != first_manifest["built_at_utc"]
+    assert _snapshot_nuitka_attempt(first) == first_snapshot
+
+
+def test_nuitka_preserves_preexisting_read_only_attempt(tmp_path, nuitka_build):
+    attempt = tmp_path / "previous attempt"
+    attempt.mkdir()
+    artifact = attempt / "example.exe"
+    artifact.write_bytes(b"previous build")
+    artifact.chmod(0o444)
+    attempt.chmod(0o555)
+    try:
+        result, calls = nuitka_build(output_directory=attempt)
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert not any(call[:2] == ["-m", "nuitka"] for call in calls)
+        assert _snapshot_nuitka_attempt(attempt) == {Path("example.exe"): b"previous build"}
+    finally:
+        if attempt.exists():
+            attempt.chmod(0o755)
+        if artifact.exists():
+            artifact.chmod(0o644)
 
 
 def test_windows_runtime_setup_and_diagnostic_scripts_cover_ocr_prerequisites():
