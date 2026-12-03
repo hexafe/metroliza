@@ -21,7 +21,7 @@ from metroliza.exporting.google_drive_export import (
     GOOGLE_OAUTH_SCOPES,
     GoogleDriveAuthError,
     GoogleDriveCanceledError,
-    GoogleDriveOAuthSupportMissing,
+    GoogleDriveOAuthSupportError,
     GoogleDriveQuotaError,
     GoogleDriveResponseError,
     GoogleDriveTimeoutError,
@@ -1079,25 +1079,27 @@ class TestGoogleDriveExport(unittest.TestCase):
         with (
             patch.dict(sys.modules, {"google_auth_oauthlib.flow": None}),
             patch.object(sys, "frozen", True, create=True),
-            self.assertRaises(GoogleDriveOAuthSupportMissing) as caught,
+            self.assertRaises(GoogleDriveOAuthSupportError) as caught,
         ):
             _interactive_oauth_authorization(Path("unused-client.json"), Path("unused-token.json"))
 
         self.assertIn("Use a Metroliza distribution with Google Sheets support", str(caught.exception))
         self.assertNotIn("pip install", str(caught.exception))
 
-    def test_unrelated_oauth_import_failures_are_not_reported_as_missing_support(self):
+    def test_unloadable_oauth_flow_or_dependency_has_actionable_error(self):
         original_import = builtins.__import__
-        for failure in (ModuleNotFoundError(name="oauthlib"), ImportError("broken flow"), RuntimeError("import bug")):
+        for failure in (ModuleNotFoundError(name="oauthlib"), ImportError("broken flow")):
             def failing_import(name, *args, **kwargs):
                 if name == "google_auth_oauthlib.flow":
                     raise failure
                 return original_import(name, *args, **kwargs)
 
             with self.subTest(error=failure), patch.object(builtins, "__import__", failing_import):
-                with self.assertRaises(type(failure)) as caught:
+                with self.assertRaises(GoogleDriveOAuthSupportError) as caught:
                     _interactive_oauth_authorization(Path("unused-client.json"), Path("unused-token.json"))
-                self.assertIs(failure, caught.exception)
+                self.assertIn("Google OAuth support could not load", str(caught.exception))
+                self.assertIn("requirements-google.txt --force-reinstall", str(caught.exception))
+                self.assertIs(failure, caught.exception.__cause__)
 
     def test_valid_cached_token_is_usable_without_interactive_oauth_support(self):
         with tempfile.TemporaryDirectory() as tmpdir:

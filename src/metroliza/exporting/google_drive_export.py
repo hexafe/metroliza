@@ -77,22 +77,21 @@ class GoogleDriveAuthError(GoogleDriveExportError):
     """Authentication or authorization failure."""
 
 
-class GoogleDriveOAuthSupportMissing(GoogleDriveAuthError):
-    """Interactive sign-in requires the optional OAuth package."""
+class GoogleDriveOAuthSupportError(GoogleDriveAuthError):
+    """The optional dependency for interactive sign-in could not be loaded."""
 
-    def __init__(self, *, frozen: bool) -> None:
+    def __init__(self, *, missing: bool, frozen: bool) -> None:
+        problem = "is missing" if missing else "could not load"
         if frozen:
-            message = (
-                "Google OAuth support is missing from this build. "
-                "Use a Metroliza distribution with Google Sheets support to sign in."
-            )
+            guidance = "Use a Metroliza distribution with Google Sheets support to sign in."
         else:
-            message = (
-                "Google OAuth support is missing. From the Metroliza source directory, run "
-                "python -m pip install -r requirements-google.txt in the app's Python environment, "
+            reinstall = "" if missing else " --force-reinstall"
+            guidance = (
+                "From the Metroliza source directory, run "
+                f"python -m pip install -r requirements-google.txt{reinstall} in the app's Python environment, "
                 "then retry Google Sheets export."
             )
-        super().__init__(message)
+        super().__init__(f"Google OAuth support {problem}. {guidance}")
 
 
 class GoogleDriveQuotaError(GoogleDriveExportError):
@@ -413,10 +412,12 @@ def _interactive_oauth_authorization(credentials_path: Path, token_path: Path) -
 
     try:
         from google_auth_oauthlib.flow import InstalledAppFlow
-    except ModuleNotFoundError as exc:
-        if exc.name not in {"google_auth_oauthlib", "google_auth_oauthlib.flow"}:
-            raise
-        raise GoogleDriveOAuthSupportMissing(
+    except ImportError as exc:
+        missing = isinstance(exc, ModuleNotFoundError) and exc.name in {
+            "google_auth_oauthlib", "google_auth_oauthlib.flow",
+        }
+        raise GoogleDriveOAuthSupportError(
+            missing=missing,
             frozen=is_frozen_runtime() or "__compiled__" in globals(),
         ) from exc
 

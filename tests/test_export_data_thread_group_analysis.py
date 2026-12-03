@@ -404,8 +404,14 @@ def _seed_grouped_measurements(db_path):
     return overview_df[['REPORT_ID', 'REFERENCE', 'DATE', 'SAMPLE_NUMBER', 'GROUP']]
 
 
-@pytest.mark.parametrize("target", ["excel_xlsx", "google_sheets_drive_convert"])
-def test_real_workbook_export_without_google_oauth(tmp_path, monkeypatch, qapplication_session, target):
+@pytest.mark.parametrize(("target", "broken_oauth"), [
+    pytest.param("excel_xlsx", False, id="local-xlsx"),
+    pytest.param("google_sheets_drive_convert", False, id="oauth-absent"),
+    pytest.param("google_sheets_drive_convert", True, id="oauth-unloadable"),
+])
+def test_real_workbook_export_with_unavailable_google_oauth(
+    tmp_path, monkeypatch, qapplication_session, target, broken_oauth,
+):
     from openpyxl import load_workbook
     from metroliza.exporting import google_drive_export
 
@@ -421,8 +427,12 @@ def test_real_workbook_export_without_google_oauth(tmp_path, monkeypatch, qappli
     token = tmp_path / "private-cache" / "token.json"
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(google_drive_export, "default_google_token_path", lambda: token)
-    monkeypatch.delitem(sys.modules, "google_auth_oauthlib.flow", raising=False)
-    monkeypatch.setitem(sys.modules, "google_auth_oauthlib", None)
+    if broken_oauth:
+        # A flow module that cannot provide InstalledAppFlow represents an incomplete install.
+        monkeypatch.setitem(sys.modules, "google_auth_oauthlib.flow", types.ModuleType("google_auth_oauthlib.flow"))
+    else:
+        monkeypatch.delitem(sys.modules, "google_auth_oauthlib.flow", raising=False)
+        monkeypatch.setitem(sys.modules, "google_auth_oauthlib", None)
 
     request = ExportRequest(
         paths=AppPaths(db_file=str(database), excel_file=str(workbook)),
@@ -454,6 +464,8 @@ def test_real_workbook_export_without_google_oauth(tmp_path, monkeypatch, qappli
         _, _, message = build_export_run_message(result)
         assert str(workbook) in message
         assert "python -m pip install -r requirements-google.txt" in message
+        expected_problem = "could not load" if broken_oauth else "is missing"
+        assert f"Google OAuth support {expected_problem}" in message
         assert "dummy-secret" not in message
     else:
         assert result.status is ExportRunStatus.COMPLETE
