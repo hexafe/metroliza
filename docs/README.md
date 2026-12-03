@@ -11,6 +11,7 @@ Start here for current product scope, architecture, planning, and development pr
 - `project/product_specification.md` — product personas, workflows, functional/non-functional requirements, boundaries, and release-quality target.
 - `project/feature_catalog.md` — capability maturity, roadmap phase, dependencies, completion rules, and tracking Issues.
 - `project/architecture.md` — canonical package ownership, data flows, compatibility/native policies, and active architecture risks.
+- [Current implementation map](project/current_state.md) — source branches, Reports execution, native boundaries and characterization coverage.
 - [`project/roadmap.md`](project/roadmap.md) — single current planning overview backed by open GitHub Issues.
 - `project/development_workflow.md` — issue-first workflow, active development/release branch rules, validation tiers, and definitions of ready/done.
 - [`project/versioning_policy.md`](project/versioning_policy.md) — accepted semantic development/RC/stable versions, actual build dates, immutable packages and the two additional 1.0 product targets (#1228/#920).
