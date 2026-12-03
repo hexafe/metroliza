@@ -143,6 +143,7 @@ def nuitka_build(tmp_path, monkeypatch):
     monkeypatch.setenv("METROLIZA_BUILD_GIT_SHA", "1" * 40)
     monkeypatch.setenv("METROLIZA_BUILD_GIT_DIRTY", "false")
     monkeypatch.setenv("METROLIZA_BUILD_FLAVOR", "user")
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252:strict")
     monkeypatch.setenv("METROLIZA_TEST_NUITKA_PYTHON", sys.executable)
     monkeypatch.setenv("METROLIZA_TEST_NUITKA_STAGER", str(root / "scripts/stage_release_notices.py"))
 
@@ -225,7 +226,14 @@ function python {
         throw "Unexpected command in the isolated Nuitka build test: $command"
     }
 }
-& ./packaging/build_nuitka.ps1 -CompilerStrategy clang @PSBoundParameters
+$encodingBefore = $env:PYTHONIOENCODING
+try {
+    & ./packaging/build_nuitka.ps1 -CompilerStrategy clang @PSBoundParameters
+} finally {
+    if ($env:PYTHONIOENCODING -cne $encodingBefore) {
+        throw 'Nuitka build changed the caller Python output encoding'
+    }
+}
 """,
         encoding="utf-8",
     )

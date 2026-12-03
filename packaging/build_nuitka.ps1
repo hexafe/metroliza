@@ -114,9 +114,16 @@ function Invoke-CheckedPythonCommand {
         [string]$FailureMessage
     )
 
-    python @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw $FailureMessage
+    # Redirected Python output on Windows can use a legacy code page for paths.
+    $previousPythonIOEncoding = $env:PYTHONIOENCODING
+    try {
+        $env:PYTHONIOENCODING = 'utf-8'
+        python @Arguments
+        if ($LASTEXITCODE -ne 0) {
+            throw $FailureMessage
+        }
+    } finally {
+        $env:PYTHONIOENCODING = $previousPythonIOEncoding
     }
 }
 
