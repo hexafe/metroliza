@@ -176,17 +176,23 @@ if behavior == 'empty-executable':
     content = b''
 if behavior != 'missing-executable':
     artifact.parent.mkdir(parents=True, exist_ok=True)
-    artifact.write_bytes(content)
+    artifact.write_bytes(content[:-1] if behavior == 'truncated-executable' else content)
 if behavior != 'missing-report':
-    report_mode = 'standalone' if behavior == 'wrong-mode-report' else mode
+    report_mode = mode
+    if behavior == 'wrong-mode-report':
+        report_mode = 'standalone' if mode == 'onefile' else 'onefile'
     completion = 'no' if behavior == 'incomplete-report' else 'yes'
     document = ET.Element('nuitka-compilation-report', completion=completion, mode=report_mode)
     node = 'python_binary' if report_mode == 'standalone' else 'onefile_binary'
     ET.SubElement(document, node, filename=artifact.name, size=str(len(content)))
-    ET.SubElement(document, 'output', run_filename=str(artifact.resolve()))
+    reported_path = artifact.with_name('wrong.exe') if behavior == 'wrong-report-path' else artifact
+    recorded = Path('${cwd}') / reported_path.relative_to(Path.cwd())
+    ET.SubElement(document, 'output', run_filename=str(recorded))
     ET.ElementTree(document).write(report, encoding='utf-8')
 if behavior == 'compiler-error':
     sys.exit(12)
+if behavior == 'source-edit':
+    Path('tracked-source.txt').write_text('changed during build', encoding='utf-8')
 """,
         encoding="utf-8",
     )
@@ -322,7 +328,7 @@ def _seed_legacy_nuitka_outputs(root, entry_name, executable_name):
 @pytest.mark.parametrize(
     ("mode_args", "mode", "entry_name", "output_name", "expected_relative"),
     [
-        (("-Mode", "standalone"), "standalone", "application.py", "example.exe",
+        (("-Mode", "standalone"), "standalone", "application.py", "ignored/example.exe",
          "application.dist/example.exe"),
         (("-FastDev",), "standalone", "alternate.app.py", "własny program.exe",
          "alternate.app.dist/własny program.exe"),
@@ -359,9 +365,11 @@ def test_nuitka_stages_notices_for_the_exact_compiler_output(
         ("onefile", "wrong-mode", "Expected fresh Nuitka executable is missing or empty"),
         ("standalone", "wrong-mode", "Expected fresh Nuitka executable is missing or empty"),
         ("standalone", "empty-executable", "Expected fresh Nuitka executable is missing or empty"),
-        ("onefile", "missing-report", "Failed to stage exact Nuitka artifact provenance"),
-        ("onefile", "incomplete-report", "Failed to stage exact Nuitka artifact provenance"),
-        ("onefile", "wrong-mode-report", "Failed to stage exact Nuitka artifact provenance"),
+        ("onefile", "missing-report", "Nuitka output requires a regular executable and report"),
+        ("onefile", "incomplete-report", "Nuitka report does not record a completed onefile build"),
+        ("standalone", "wrong-mode-report", "Nuitka report does not record a completed standalone build"),
+        ("standalone", "truncated-executable", "Nuitka executable size or filename does not match"),
+        ("onefile", "wrong-report-path", "Nuitka report does not identify the expected executable"),
     ],
 )
 def test_nuitka_rejects_incomplete_attempts_with_stale_legacy_outputs(
@@ -380,6 +388,41 @@ def test_nuitka_rejects_incomplete_attempts_with_stale_legacy_outputs(
     assert {path: path.read_bytes() for path in legacy_paths} == legacy_before
     assert not list(tmp_path.rglob("*.licenses"))
     assert not list(tmp_path.rglob("*.provenance.json"))
+
+
+def test_nuitka_custom_output_inside_checkout_is_not_a_source_change(tmp_path, monkeypatch, nuitka_build):
+    monkeypatch.delenv("METROLIZA_BUILD_GIT_SHA")
+    monkeypatch.delenv("METROLIZA_BUILD_GIT_DIRTY")
+    (tmp_path / ".gitignore").write_text("calls.jsonl\n", encoding="utf-8")
+    (tmp_path / "packaging/application.py").touch()
+    source = tmp_path / "tracked-source.txt"
+    source.write_text("original source", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Build Test", "-c", "user.email=test@example.invalid",
+         "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
+        cwd=tmp_path, check=True,
+    )
+
+    attempt = tmp_path / "unignored custom output"
+    result, calls = nuitka_build(output_directory=attempt)
+    provenance = _assert_nuitka_build(result, calls, attempt, "example.exe", "onefile")
+    assert provenance["dirty"] is False
+
+    # Keep the first successful result while testing a genuinely changed input.
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Build Test", "-c", "user.email=test@example.invalid",
+         "-c", "commit.gpgsign=false", "commit", "-qm", "first build"],
+        cwd=tmp_path, check=True,
+    )
+    second_attempt = tmp_path / "source-change attempt"
+    result, _ = nuitka_build(output_directory=second_attempt, behavior="source-edit")
+    assert result.returncode != 0
+    assert "Nuitka build provenance no longer matches the source checkout" in result.stderr
+    assert source.read_text(encoding="utf-8") == "changed during build"
+    assert not second_attempt.exists()
 
 
 def test_nuitka_default_attempts_remain_isolated_across_compiler_failure_and_retry(tmp_path, nuitka_build):

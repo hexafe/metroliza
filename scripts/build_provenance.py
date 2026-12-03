@@ -43,7 +43,9 @@ def _run_git(repo_root: Path, *arguments: str) -> str:
     return result.stdout.strip()
 
 
-def inspect_git_identity(repo_root: str | Path = REPO_ROOT) -> tuple[str, bool]:
+def inspect_git_identity(
+    repo_root: str | Path = REPO_ROOT, *, generated_directory: Path | None = None,
+) -> tuple[str, bool]:
     """Return a full commit hash and whether tracked or untracked changes exist."""
 
     root = Path(repo_root).resolve()
@@ -51,7 +53,17 @@ def inspect_git_identity(repo_root: str | Path = REPO_ROOT) -> tuple[str, bool]:
     override_dirty = os.getenv(BUILD_GIT_DIRTY_ENV)
     if (root / ".git").exists():
         git_sha = _run_git(root, "rev-parse", "HEAD")
-        dirty = bool(_run_git(root, "status", "--porcelain", "--untracked-files=normal"))
+        output = generated_directory.resolve() if generated_directory is not None else None
+        if output is not None and output != root and output.is_relative_to(root):
+            # Keep tracked changes visible, including tracked deletions under the output path.
+            relative = output.relative_to(root).as_posix()
+            dirty = bool(
+                _run_git(root, "status", "--porcelain", "--untracked-files=no")
+                or _run_git(root, "ls-files", "--others", "--exclude-standard", "--", ".",
+                            f":(top,exclude,literal){relative}")
+            )
+        else:
+            dirty = bool(_run_git(root, "status", "--porcelain", "--untracked-files=normal"))
         if override_sha is not None and override_sha.strip().lower() != git_sha:
             raise ValueError(f"{BUILD_GIT_SHA_ENV} disagrees with the checkout")
     else:
@@ -322,8 +334,12 @@ def stage_nuitka_provenance(
     binary_tag = {"onefile": "onefile_binary", "standalone": "python_binary"}[mode]
     artifact = Path(artifact_path)
     report = Path(report_path)
+    manifest = Path(manifest_path)
     if any(path.is_symlink() or not path.is_file() for path in (artifact, report)):
         raise ValueError("Nuitka output requires a regular executable and report")
+    attempt = report.resolve().parent
+    if manifest.resolve().parent != attempt or not artifact.resolve().is_relative_to(attempt / "output"):
+        raise ValueError("Nuitka manifest, report and executable must belong to the same build attempt")
 
     root = parse(report).getroot()
     if (
@@ -335,8 +351,15 @@ def stage_nuitka_provenance(
 
     output = root.find("output")
     reported_path = Path(output.get("run_filename", "")) if output is not None else Path()
-    if reported_path.parts[:1] == ("${cwd}",):
-        reported_path = Path(*reported_path.parts[1:])
+    prefixes = {
+        "${cwd}": Path.cwd(),
+        "${sys.prefix}": Path(sys.prefix),
+        "${sys.real_prefix}": Path(sys.base_prefix),
+    }
+    if reported_path.parts and reported_path.parts[0] in prefixes:
+        reported_path = prefixes[reported_path.parts[0]].joinpath(*reported_path.parts[1:])
+    else:
+        reported_path = reported_path.expanduser()
     if not reported_path.parts or reported_path.absolute() != artifact.absolute():
         raise ValueError("Nuitka report does not identify the expected executable")
 
@@ -346,10 +369,10 @@ def stage_nuitka_provenance(
         raise ValueError("Nuitka executable size or filename does not match the completed build report")
 
     provenance = validate_build_provenance_manifest(
-        manifest_path, expected_packager="nuitka",
+        manifest, expected_packager="nuitka",
         expected_release_label=current_identity(repo_root).label,
     )
-    git_sha, dirty = inspect_git_identity(repo_root)
+    git_sha, dirty = inspect_git_identity(repo_root, generated_directory=attempt)
     expected_source = (git_sha, dirty, platform.python_version())
     if (provenance.git_sha, provenance.dirty, provenance.python_version) != expected_source:
         raise ValueError("Nuitka build provenance no longer matches the source checkout or Python version")
