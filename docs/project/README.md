@@ -20,7 +20,8 @@ rules and ordered roadmap. The [versioning policy](versioning_policy.md) records
 3. [Roadmap](./roadmap.md) — eight ordered delivery phases, exit gates, milestone mapping and Issue
    prerequisite/integration sequencing.
 4. [Architecture](./architecture.md) — canonical packages, dependency direction, data flows,
-   compatibility layers, native backends and concentration risks.
+   compatibility layers, native backends and concentration risks. The [current implementation map](./current_state.md)
+   traces the integrated code paths and fixture coverage.
 5. [Development workflow](./development_workflow.md) — issue-first delivery, branch/PR rules,
    validation tiers, Definition of Ready and Definition of Done.
 6. [AI orchestration and model routing](../engineering/codex-model-routing.md) — authority,
