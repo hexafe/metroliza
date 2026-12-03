@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from metroliza.shared.log_context import build_google_conversion_log_extra, get_operation_logger
+from metroliza.shared.runtime_backend_policy import is_frozen_runtime
 
 GOOGLE_DRIVE_UPLOAD_URL = (
     "https://www.googleapis.com/upload/drive/v3/files"
@@ -74,6 +75,24 @@ class GoogleDriveExportError(RuntimeError):
 
 class GoogleDriveAuthError(GoogleDriveExportError):
     """Authentication or authorization failure."""
+
+
+class GoogleDriveOAuthSupportMissing(GoogleDriveAuthError):
+    """Interactive sign-in requires the optional OAuth package."""
+
+    def __init__(self, *, frozen: bool) -> None:
+        if frozen:
+            message = (
+                "Google OAuth support is missing from this build. "
+                "Use a Metroliza distribution with Google Sheets support to sign in."
+            )
+        else:
+            message = (
+                "Google OAuth support is missing. From the Metroliza source directory, run "
+                "python -m pip install -r requirements-google.txt in the app's Python environment, "
+                "then retry Google Sheets export."
+            )
+        super().__init__(message)
 
 
 class GoogleDriveQuotaError(GoogleDriveExportError):
@@ -392,7 +411,14 @@ def _interactive_oauth_authorization(credentials_path: Path, token_path: Path) -
         GoogleDriveAuthError: If authorization is canceled, times out, or fails.
     """
 
-    from google_auth_oauthlib.flow import InstalledAppFlow
+    try:
+        from google_auth_oauthlib.flow import InstalledAppFlow
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"google_auth_oauthlib", "google_auth_oauthlib.flow"}:
+            raise
+        raise GoogleDriveOAuthSupportMissing(
+            frozen=is_frozen_runtime() or "__compiled__" in globals(),
+        ) from exc
 
     flow = InstalledAppFlow.from_client_secrets_file(str(credentials_path), scopes=list(GOOGLE_OAUTH_SCOPES))
     try:

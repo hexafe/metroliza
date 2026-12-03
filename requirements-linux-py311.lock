@@ -76,7 +76,7 @@ fonttools==4.69.1
 google-auth==2.63.1
     # via google-auth-oauthlib
 google-auth-oauthlib==1.5.0
-    # via -r requirements.txt
+    # via -r requirements-google.txt
 h11==0.16.0
     # via uvicorn
 hexafe-groupstats @ git+https://github.com/hexafe/hexafe-groupstats.git@14cc60e7412fa2647a8906f3f8833d0d789fc552

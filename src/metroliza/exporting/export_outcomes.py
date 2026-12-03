@@ -438,7 +438,7 @@ def _cancelled_export_result(
                 required=target == "html_dashboard",
             )
     if google_requested:
-        converted_url = str(metadata.get("converted_url", "")).strip()
+        converted_url = str(metadata.get("converted_url") or "").strip()
         conversion_warnings = _text_values(metadata.get("conversion_warnings", ()))
         fallback_message = str(metadata.get("fallback_message", "")).strip()
         if converted_url or conversion_warnings or fallback_message:
@@ -448,6 +448,7 @@ def _cancelled_export_result(
                 url=converted_url,
                 warnings=conversion_warnings,
                 fallback=fallback_message,
+                oauth_support_guidance=str(metadata.get("google_oauth_support_guidance", "")).strip(),
             )
         else:
             _append_cancelled_outcome(
@@ -694,8 +695,11 @@ def _append_google_outcome(
     url: str,
     warnings: tuple[str, ...],
     fallback: str,
+    oauth_support_guidance: str,
 ) -> None:
     status, message = _google_status(url, warnings, fallback)
+    if status is ExportArtifactStatus.OMITTED and oauth_support_guidance:
+        message = oauth_support_guidance
     diagnostic_ids = tuple(
         f"google_conversion-{index}" for index in range(1, len(warnings) + 1)
     )
@@ -851,9 +855,10 @@ def derive_export_run_result(
         _append_google_outcome(
             artifacts,
             stages,
-            url=str(metadata.get("converted_url", "")).strip(),
+            url=str(metadata.get("converted_url") or "").strip(),
             warnings=_text_values(metadata.get("conversion_warnings", ())),
             fallback=str(metadata.get("fallback_message", "")).strip(),
+            oauth_support_guidance=str(metadata.get("google_oauth_support_guidance", "")).strip(),
         )
     return ExportRunResult(
         status=_run_status(artifacts, terminal_failure=terminal_failure),

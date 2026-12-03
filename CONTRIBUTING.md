@@ -41,7 +41,8 @@ Dependency files are split by purpose:
 
 - `requirements.txt` for runtime.
 - `requirements-dev.txt` for local development/tests.
-- `requirements-build.txt` for packaging executables.
+- `requirements-google.txt` for optional Google Sheets sign-in in source installations.
+- `requirements-build.txt` for packaging executables with Google Sheets sign-in support.
 
 The exact pins cover direct requirements, including full revisions for VCS
 sources. The resolver selects transitive dependencies for the current platform,
@@ -56,8 +57,9 @@ describes the wheel build and runtime fallback checks.
 
 The [reference lock](requirements-linux-py311.lock) resolves the runtime, development,
 and build requirements for CPython 3.11.16 on Linux x86-64 with glibc 2.34 or newer.
-It pins resolved Python package versions and the existing Git commits. Optional OCR,
-anomaly detection, and Windows acceptance dependencies use their own manifests.
+It pins resolved Python package versions and the existing Git commits, including
+Google Sheets sign-in via the build requirements. Optional OCR, anomaly detection,
+and Windows acceptance dependencies use their own manifests.
 
 To reproduce the reference dependency versions, create a fresh virtual environment
 with CPython 3.11.16 and use uv 0.12.5:

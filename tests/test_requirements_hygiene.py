@@ -32,7 +32,7 @@ class RequirementsHygieneTests(unittest.TestCase):
         lock = pathlib.Path('requirements-linux-py311.lock')
         locked = {}
         locked_sources = set()
-        manifests = ('requirements.txt', 'requirements-dev.txt', 'requirements-build.txt')
+        manifests = ('requirements.txt', 'requirements-dev.txt', 'requirements-build.txt', 'requirements-google.txt')
         current_package = None
         for line in lock.read_text(encoding='utf-8').splitlines():
             entry, _, annotation = line.partition('#')
@@ -108,6 +108,7 @@ class RequirementsHygieneTests(unittest.TestCase):
             pathlib.Path('requirements.txt'),
             pathlib.Path('requirements-dev.txt'),
             pathlib.Path('requirements-build.txt'),
+            pathlib.Path('requirements-google.txt'),
             pathlib.Path('requirements-ocr.txt'),
             pathlib.Path('requirements-ocr-benchmark.txt'),
         ]:
@@ -136,6 +137,17 @@ class RequirementsHygieneTests(unittest.TestCase):
         self.assertNotIn('openvino', ocr_names)
         self.assertIn('openvino', benchmark_names)
         self.assertIn('opencv-python', pathlib.Path('requirements-ocr.txt').read_text(encoding='utf-8').lower())
+
+    def test_google_sign_in_uses_an_opt_in_manifest_and_stays_in_packaged_builds(self):
+        manifests = [pathlib.Path(name) for name in ('requirements.txt', 'requirements-dev.txt')]
+        for path in manifests:
+            contents = path.read_text(encoding='utf-8')
+            self.assertNotIn('google-auth-oauthlib', contents)
+            self.assertNotIn('requirements-google.txt', contents)
+        build = pathlib.Path('requirements-build.txt').read_text(encoding='utf-8')
+        self.assertIn('-r requirements-google.txt', build.splitlines())
+        optional = pathlib.Path('requirements-google.txt').read_text(encoding='utf-8')
+        self.assertIn('google-auth-oauthlib==1.5.0', optional.splitlines())
 
     def test_runtime_requirements_pin_pyqt_wrapper_and_qt_payload_together(self):
         runtime_entries = self._runtime_requirements()

@@ -58,6 +58,7 @@ def test_public_audit_requirements_exclude_internal_git_pins():
     assert "hexafe-plotstats" not in joined
     assert "oznak" not in joined
     assert "Pillow==13.0.0" in lines
+    assert "google-auth-oauthlib==1.5.0" in lines
     assert warnings
 
 

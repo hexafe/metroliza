@@ -1,3 +1,4 @@
+import builtins
 import json
 import os
 import stat
@@ -20,12 +21,15 @@ from metroliza.exporting.google_drive_export import (
     GOOGLE_OAUTH_SCOPES,
     GoogleDriveAuthError,
     GoogleDriveCanceledError,
+    GoogleDriveOAuthSupportMissing,
     GoogleDriveQuotaError,
     GoogleDriveResponseError,
     GoogleDriveTimeoutError,
     GoogleDriveTransientError,
     TokenStore,
     _build_upload_request_body,
+    _ensure_access_token,
+    _interactive_oauth_authorization,
     _resolve_credentials_path,
     _load_token_payload,
     _migrate_legacy_token_if_present,
@@ -1061,8 +1065,6 @@ class TestGoogleDriveExport(unittest.TestCase):
                 "sys.modules",
                 {"google_auth_oauthlib.flow": type("M", (), {"InstalledAppFlow": _FakeInstalledAppFlow})()},
             ):
-                from metroliza.exporting.google_drive_export import _interactive_oauth_authorization
-
                 payload = _interactive_oauth_authorization(credentials_path, token_path)
 
             self.assertEqual([GOOGLE_DRIVE_SCOPE], payload["scopes"])
@@ -1072,6 +1074,42 @@ class TestGoogleDriveExport(unittest.TestCase):
             persisted = json.loads(token_path.read_text(encoding="utf-8"))
             self.assertNotIn("client_id", persisted)
             self.assertNotIn("client_secret", persisted)
+
+    def test_missing_oauth_flow_in_frozen_build_points_to_supported_distribution(self):
+        with (
+            patch.dict(sys.modules, {"google_auth_oauthlib.flow": None}),
+            patch.object(sys, "frozen", True, create=True),
+            self.assertRaises(GoogleDriveOAuthSupportMissing) as caught,
+        ):
+            _interactive_oauth_authorization(Path("unused-client.json"), Path("unused-token.json"))
+
+        self.assertIn("Use a Metroliza distribution with Google Sheets support", str(caught.exception))
+        self.assertNotIn("pip install", str(caught.exception))
+
+    def test_unrelated_oauth_import_failures_are_not_reported_as_missing_support(self):
+        original_import = builtins.__import__
+        for failure in (ModuleNotFoundError(name="oauthlib"), ImportError("broken flow"), RuntimeError("import bug")):
+            def failing_import(name, *args, **kwargs):
+                if name == "google_auth_oauthlib.flow":
+                    raise failure
+                return original_import(name, *args, **kwargs)
+
+            with self.subTest(error=failure), patch.object(builtins, "__import__", failing_import):
+                with self.assertRaises(type(failure)) as caught:
+                    _interactive_oauth_authorization(Path("unused-client.json"), Path("unused-token.json"))
+                self.assertIs(failure, caught.exception)
+
+    def test_valid_cached_token_is_usable_without_interactive_oauth_support(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "fixture-token.json"
+            payload = {"access_token": "dummy-token", "expires_at": 9999999999}
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with (
+                patch.dict(sys.modules, {"google_auth_oauthlib.flow": None}),
+                patch("metroliza.exporting.google_drive_export._read_credentials", return_value={}),
+            ):
+                self.assertEqual("dummy-token", _ensure_access_token(Path("unused-client.json"), path))
+            self.assertEqual(payload, json.loads(path.read_text(encoding="utf-8")))
 
     def test_refresh_access_token_without_refresh_token_requires_reauthentication(self):
         with self.assertRaises(GoogleDriveAuthError) as exc:
@@ -1159,8 +1197,6 @@ class TestGoogleDriveExport(unittest.TestCase):
                 "sys.modules",
                 {"google_auth_oauthlib.flow": type("M", (), {"InstalledAppFlow": _FakeInstalledAppFlow})()},
             ):
-                from metroliza.exporting.google_drive_export import _interactive_oauth_authorization
-
                 with self.assertRaises(GoogleDriveAuthError) as exc:
                     _interactive_oauth_authorization(credentials_path, token_path)
 

@@ -25,7 +25,9 @@ default CI as a substitute.
 Before running smoke:
 
 1. **Python environment is ready**
-   - Active virtualenv with dependencies installed from `requirements-dev.txt`.
+   - Active virtualenv with dependencies installed from `requirements-dev.txt` and
+     `requirements-google.txt`. The latter enables interactive OAuth in source installations.
+     Standard packaged Windows builds include it through `requirements-build.txt`.
 2. **Sandbox Google account available**
    - Use a non-production account/project intended for validation runs.
 3. **OAuth secret/token files exist locally**

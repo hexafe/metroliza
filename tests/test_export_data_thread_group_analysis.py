@@ -1,9 +1,11 @@
 from contextlib import closing
 from dataclasses import replace
+import json
 import os
 import re
 import tempfile
 import sqlite3
+import sys
 import types
 import unittest
 import zipfile
@@ -27,7 +29,12 @@ from metroliza.charts.export_html_dashboard import (
     resolve_html_dashboard_path,
 )
 from metroliza.exporting.export_data_thread import ExportDataThread
-from metroliza.exporting.export_outcomes import ExportRunStatus, render_export_failure
+from metroliza.exporting.export_outcomes import (
+    ExportArtifactStatus,
+    ExportRunStatus,
+    build_export_run_message,
+    render_export_failure,
+)
 from metroliza.exporting.output_publication import OutputConsent
 import metroliza.exporting.export_data_thread as export_data_thread_module
 from metroliza.reports.report_repository import ReportRepository
@@ -395,6 +402,62 @@ def _seed_grouped_measurements(db_path):
 
     overview_df['GROUP'] = [row['GROUP'] for row in persisted_rows]
     return overview_df[['REPORT_ID', 'REFERENCE', 'DATE', 'SAMPLE_NUMBER', 'GROUP']]
+
+
+@pytest.mark.parametrize("target", ["excel_xlsx", "google_sheets_drive_convert"])
+def test_real_workbook_export_without_google_oauth(tmp_path, monkeypatch, qapplication_session, target):
+    from openpyxl import load_workbook
+    from metroliza.exporting import google_drive_export
+
+    database = tmp_path / "reports.db"
+    _seed_grouped_measurements(str(database))
+    workbook = tmp_path / "export.xlsx"
+    credentials = tmp_path / "credentials.json"
+    credentials.write_text(json.dumps({"installed": {
+        "client_id": "fixture-id",
+        "client_secret": "dummy-secret",
+        "token_uri": "https://oauth2.googleapis.com/token",
+    }}), encoding="utf-8")
+    token = tmp_path / "private-cache" / "token.json"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(google_drive_export, "default_google_token_path", lambda: token)
+    monkeypatch.delitem(sys.modules, "google_auth_oauthlib.flow", raising=False)
+    monkeypatch.setitem(sys.modules, "google_auth_oauthlib", None)
+
+    request = ExportRequest(
+        paths=AppPaths(db_file=str(database), excel_file=str(workbook)),
+        options=ExportOptions(export_target=target),
+    )
+    worker = ExportDataThread(request)
+    errors, completed = [], []
+    worker.error_occurred.connect(errors.append)
+    worker.completed.connect(lambda: completed.append(True))
+    with patch.object(google_drive_export, "_urlopen_google_https") as network:
+        worker.run()
+        network.assert_not_called()
+
+    assert completed == [True] and not errors
+    assert not token.exists()
+    result = worker.export_run_result
+    artifacts = {artifact.artifact_id: artifact for artifact in result.artifacts}
+    assert artifacts["workbook"].status is ExportArtifactStatus.COMPLETE
+    assert artifacts["workbook"].location == str(workbook)
+    saved = load_workbook(workbook, read_only=True)
+    try:
+        assert any(10.42 in row for row in saved["MEASUREMENTS"].values)
+    finally:
+        saved.close()
+    if target == "google_sheets_drive_convert":
+        assert result.status is ExportRunStatus.COMPLETE_WITH_OMISSIONS
+        assert artifacts["google_sheet"].status is ExportArtifactStatus.OMITTED
+        assert artifacts["google_sheet"].location == ""
+        _, _, message = build_export_run_message(result)
+        assert str(workbook) in message
+        assert "python -m pip install -r requirements-google.txt" in message
+        assert "dummy-secret" not in message
+    else:
+        assert result.status is ExportRunStatus.COMPLETE
+        assert "google_sheet" not in artifacts
 
 
 @pytest.mark.parametrize("group_b_upper_limit", [0.50, 0.75], ids=["common-limit", "different-limits"])

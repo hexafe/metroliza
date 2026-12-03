@@ -28,8 +28,11 @@ python metroliza.py
 
 ## Configuration essentials
 
-- Google Sheets export is optional. Most users can run local Excel exports only; use Google export only if you need cloud sharing/sync.
-- Google export needs local OAuth setup (Google Cloud project + OAuth client) before first use.
+- Local Excel export works with the standard install. To enable interactive Google Sheets
+  sign-in when running from source, run `python -m pip install -r requirements-google.txt`
+  in the app's Python environment. Standard packaged Windows builds include it.
+- Set up a local Google OAuth client before first use. When conversion fails, Metroliza
+  keeps the local workbook and shows its path.
 - Keep Google OAuth secrets local only: `credentials.json` and generated `token.json` should stay on your machine and must never be committed.
 - For complete setup, validation, and troubleshooting, use the dedicated runbook: [`docs/google_conversion_smoke_runbook.md`](docs/google_conversion_smoke_runbook.md).
 
@@ -50,7 +53,8 @@ python metroliza.py
 Dependency files:
 - `requirements.txt` - runtime
 - `requirements-dev.txt` - development/testing
-- `requirements-build.txt` - packaging
+- `requirements-build.txt` - packaging with Google Sheets sign-in support
+- `requirements-google.txt` - source install opt-in for Google Sheets sign-in
 - `requirements-ocr.txt` - packaged header OCR runtime (ONNX Runtime; user builds)
 - `requirements-ocr-benchmark.txt` - adds OpenVINO for OCR benchmarks and the explicit
   `METROLIZA_BUILD_FLAVOR=benchmark` build; user builds never ship OpenVINO
