@@ -132,7 +132,7 @@ def nuitka_build(tmp_path, monkeypatch):
     root = Path(__file__).resolve().parents[1]
     for relative in (
         "packaging/build_nuitka.ps1", "THIRD_PARTY_NOTICES.md",
-        "scripts/build_provenance.py", "src/metroliza/app/version.py",
+        "scripts/build_provenance.py", "scripts/validate_packaged_pdf_parser.py", "src/metroliza/app/version.py",
     ):
         destination = tmp_path / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -188,7 +188,7 @@ if behavior != 'missing-report':
     reported_path = artifact.with_name('wrong.exe') if behavior == 'wrong-report-path' else artifact
     recorded = Path('${cwd}') / reported_path.relative_to(Path.cwd())
     ET.SubElement(document, 'output', run_filename=str(recorded))
-    ET.ElementTree(document).write(report, encoding='utf-8')
+    ET.ElementTree(document).write(report, encoding='utf8')
 if behavior == 'compiler-error':
     sys.exit(12)
 if behavior == 'source-edit':
@@ -328,7 +328,7 @@ def _seed_legacy_nuitka_outputs(root, entry_name, executable_name):
 @pytest.mark.parametrize(
     ("mode_args", "mode", "entry_name", "output_name", "expected_relative"),
     [
-        (("-Mode", "standalone"), "standalone", "application.py", "ignored/example.exe",
+        (("-Mode", "standalone"), "standalone", "application.py", "example.exe",
          "application.dist/example.exe"),
         (("-FastDev",), "standalone", "alternate.app.py", "własny program.exe",
          "alternate.app.dist/własny program.exe"),
@@ -393,7 +393,7 @@ def test_nuitka_rejects_incomplete_attempts_with_stale_legacy_outputs(
 def test_nuitka_custom_output_inside_checkout_is_not_a_source_change(tmp_path, monkeypatch, nuitka_build):
     monkeypatch.delenv("METROLIZA_BUILD_GIT_SHA")
     monkeypatch.delenv("METROLIZA_BUILD_GIT_DIRTY")
-    (tmp_path / ".gitignore").write_text("calls.jsonl\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("calls.jsonl\n__pycache__/\n", encoding="utf-8")
     (tmp_path / "packaging/application.py").touch()
     source = tmp_path / "tracked-source.txt"
     source.write_text("original source", encoding="utf-8")
@@ -423,6 +423,15 @@ def test_nuitka_custom_output_inside_checkout_is_not_a_source_change(tmp_path, m
     assert "Nuitka build provenance no longer matches the source checkout" in result.stderr
     assert source.read_text(encoding="utf-8") == "changed during build"
     assert not second_attempt.exists()
+
+
+def test_nuitka_rejects_standalone_subdirectory_in_output_name(tmp_path, nuitka_build):
+    attempt = tmp_path / "unused attempt"
+    result, calls = nuitka_build("-FastDev", output_name="folder/executable.exe", output_directory=attempt)
+    assert result.returncode != 0
+    assert "-OutputName must be a filename without directories in standalone mode" in result.stderr
+    assert not calls
+    assert not attempt.exists()
 
 
 def test_nuitka_default_attempts_remain_isolated_across_compiler_failure_and_retry(tmp_path, nuitka_build):

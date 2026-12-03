@@ -45,7 +45,9 @@ def test_validate_nuitka_report_has_pdf_backend_accepts_report(tmp_path):
     report.write_text(
         textwrap.dedent(
             '''
+            <?xml version='1.0' encoding='utf8'?>
             <nuitka-report>
+              <output run_filename="próba.exe" />
               <module name="metroliza.parsing.cmm_report_parser" />
               <module name="metroliza.parsing.report_parser_factory" />
               <module name="metroliza.reports.report_parser_factory" />
@@ -62,6 +64,7 @@ def test_validate_nuitka_report_has_pdf_backend_accepts_report(tmp_path):
     )
 
     assert validate_nuitka_report_has_pdf_backend(report) == ('pymupdf',)
+    assert validator.read_nuitka_report(report).find('output').get('run_filename') == 'próba.exe'
 
 
 def test_validate_nuitka_report_has_pdf_backend_rejects_missing_backend(tmp_path):

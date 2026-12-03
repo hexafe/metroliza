@@ -22,6 +22,7 @@ for import_root in (REPO_ROOT / "src", REPO_ROOT):
 
 from metroliza.app.build_provenance import BuildProvenance  # noqa: E402
 from metroliza.shared.release_identity import current_identity  # noqa: E402
+from scripts.validate_packaged_pdf_parser import read_nuitka_report  # noqa: E402
 
 
 BUILD_GIT_SHA_ENV = "METROLIZA_BUILD_GIT_SHA"
@@ -329,8 +330,6 @@ def stage_nuitka_provenance(
     repo_root: Path = REPO_ROOT,
 ) -> Path:
     """Bind an isolated build's completed Nuitka report and executable to its source receipt."""
-    from defusedxml.ElementTree import parse
-
     binary_tag = {"onefile": "onefile_binary", "standalone": "python_binary"}[mode]
     artifact = Path(artifact_path)
     report = Path(report_path)
@@ -341,7 +340,7 @@ def stage_nuitka_provenance(
     if manifest.resolve().parent != attempt or not artifact.resolve().is_relative_to(attempt / "output"):
         raise ValueError("Nuitka manifest, report and executable must belong to the same build attempt")
 
-    root = parse(report).getroot()
+    root = read_nuitka_report(report)
     if (
         root.tag != "nuitka-compilation-report"
         or root.get("completion") != "yes"

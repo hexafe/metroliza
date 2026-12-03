@@ -87,6 +87,15 @@ def _load_defusedxml_element_tree():
     return ElementTree
 
 
+def read_nuitka_report(report_path: str | Path) -> Any:
+    report = Path(report_path)
+    if not report.is_file():
+        raise PackagingValidationError(f"Nuitka build report not found: {report}")
+    xml = _load_defusedxml_element_tree()
+    # Nuitka declares "utf8". Pass the canonical spelling so Expat accepts non-ASCII text.
+    return xml.parse(report, parser=xml.DefusedXMLParser(encoding="utf-8")).getroot()
+
+
 def require_pdf_backend_available(*, allow_broken: bool = False) -> str:
     _, resolve_pdf_backend_module_name = _load_pdf_backend_helpers()
     backend_name = resolve_pdf_backend_module_name()
@@ -110,10 +119,7 @@ def _flatten_report_strings(root: Any) -> list[str]:
 
 def validate_nuitka_report_has_pdf_backend(report_path: str | Path) -> tuple[str, ...]:
     report = Path(report_path)
-    if not report.is_file():
-        raise PackagingValidationError(f"Nuitka build report not found: {report}")
-
-    root = _load_defusedxml_element_tree().parse(report).getroot()
+    root = read_nuitka_report(report)
     haystack = "\n".join(_flatten_report_strings(root))
     PDF_BACKEND_CANDIDATES, _ = _load_pdf_backend_helpers()
     included = tuple(name for name in PDF_BACKEND_CANDIDATES if name in haystack)
@@ -246,10 +252,7 @@ def validate_third_party_notice(notice_path: str | Path | None = None) -> Path:
 
 def validate_nuitka_report_has_header_ocr(report_path: str | Path) -> tuple[str, ...]:
     report = Path(report_path)
-    if not report.is_file():
-        raise PackagingValidationError(f"Nuitka build report not found: {report}")
-
-    root = _load_defusedxml_element_tree().parse(report).getroot()
+    root = read_nuitka_report(report)
     haystack = "\n".join(_flatten_report_strings(root))
     report_modules = (*REQUIRED_HEADER_OCR_REPORT_PREFIX_MODULES, *required_header_ocr_modules())
     missing_modules = tuple(module_name for module_name in report_modules if module_name not in haystack)

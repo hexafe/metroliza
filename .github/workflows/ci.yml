@@ -2345,9 +2345,9 @@ jobs:
           from struct import unpack_from
           import sys
 
-          from defusedxml.ElementTree import parse
           from metroliza.app.release_identity import current_identity
           from scripts.release_zip import NOTICE_MANIFEST, REQUIRED_NOTICES
+          from scripts.validate_packaged_pdf_parser import read_nuitka_report
           from scripts.vendored_plotly import PLOTLY_ASSET_DIRECTORY, PLOTLY_ASSET_HASHES, verified_plotly_files
 
           def digest(path):
@@ -2417,7 +2417,7 @@ jobs:
           distribution = attempt / 'output' / 'metroliza_package_entry.dist'
           exe = distribution / current_identity(root).nuitka_name
           report_path = attempt / 'nuitka-build-report.xml'
-          report = parse(report_path).getroot()
+          report = read_nuitka_report(report_path)
           nuitka_version = version('Nuitka')
           if (report.tag != 'nuitka-compilation-report' or report.get('completion') != 'yes'
               or report.get('mode') != 'standalone' or report.get('nuitka_version') != nuitka_version):

@@ -462,6 +462,9 @@ if ([System.IO.Path]::IsPathRooted($OutputName) -or $OutputName.Contains(':') -o
     @($outputNameParts | Where-Object { $_ -in @('', '.', '..') }).Count -ne 0) {
     throw '-OutputName must be a relative filename inside the build output directory.'
 }
+if ($Mode -eq 'standalone' -and $outputNameParts.Count -ne 1) {
+    throw '-OutputName must be a filename without directories in standalone mode.'
+}
 $OutputName = $outputNameParts -join [System.IO.Path]::DirectorySeparatorChar
 
 # Section: environment validation
@@ -827,7 +830,7 @@ if ($Mode -eq 'onefile') {
     $standaloneDirectory = [System.IO.Path]::GetFileNameWithoutExtension($entryName) + '.dist'
     $commonArgs += '--standalone'
     $commonArgs += "--output-folder-name=$standaloneDirectory"
-    $artifactPath = Join-Path (Join-Path $outputPath $standaloneDirectory) $outputNameParts[-1]
+    $artifactPath = Join-Path (Join-Path $outputPath $standaloneDirectory) $OutputName
 }
 if ($isWindowsHost -and [System.IO.Path]::GetExtension($artifactPath) -ine '.exe') {
     $artifactPath += '.exe'
