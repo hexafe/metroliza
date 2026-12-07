@@ -1335,6 +1335,9 @@ class MainWindow(QMainWindow):
         self.db_file = current.database_file
         if current.database_file != _previous.database_file:
             self.report_grouping_draft = None
+            commands = getattr(self, "_workspace_file_commands", None)
+            if commands is not None:
+                commands.clear_pending_report_filter()
             self._on_report_import_batch_finished(None)
         if self._reports_workspace is not None:
             self._reports_workspace.apply_workspace_snapshot(current)
@@ -2056,11 +2059,17 @@ class MainWindow(QMainWindow):
                 if batch is not None and batch is not latest:
                     self.export_dialog.set_import_batch(None, select=True)
                 self.export_dialog.set_import_batch(latest, select=batch is not None and batch is latest)
+            self._apply_workspace_export_filter(batch)
             self.export_dialog.raise_()
             self.export_dialog.activateWindow()
             _bugreport_recorder.record(BugReportAction.WORKSPACE_EXPORT_OPENED)
         except Exception as e:
             self.log_and_exit(e)
+
+    def _apply_workspace_export_filter(self, batch):
+        commands = getattr(self, "_workspace_file_commands", None)
+        if commands is not None and batch is None:
+            commands.apply_pending_report_filter()
 
     def _create_report_export_dialog(self, factory, database):
         dialog = factory(self, database)

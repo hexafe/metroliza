@@ -284,7 +284,7 @@ def test_inspect_workspace_cli_reports_version_without_loading_state(tmp_path, c
     assert sorted(tmp_path.rglob("*")) == entries
 
 
-@pytest.mark.parametrize("version,outcome", [(1, "has a reader"), (3, "has a reader"), (4, "is newer")])
+@pytest.mark.parametrize("version,outcome", [(1, "has a reader"), (3, "has a reader"), (4, "has a reader"), (5, "is newer")])
 def test_inspect_workspace_cli_text_output_states_only_the_format(tmp_path, capsys, version, outcome):
     workspace = tmp_path / "private-token-926.metroliza-workspace"
     workspace.write_text(json.dumps({"version": version, "state": {"page": "private-token-926"}}), encoding="utf-8")
@@ -338,8 +338,8 @@ def test_inspect_workspace_cli_reports_unreadable_path_without_traceback(tmp_pat
 
 def test_inspection_does_not_make_a_newer_or_extended_workspace_loadable(tmp_path, capsys):
     newer = tmp_path / "newer.metroliza-workspace"
-    newer.write_text('{"version": 4, "state": {"unknown": "private-token-926"}}', encoding="utf-8")
-    assert inspect_workspace(newer) == WorkspaceFormatInspection(4, False)
+    newer.write_text('{"version": 5, "state": {"unknown": "private-token-926"}}', encoding="utf-8")
+    assert inspect_workspace(newer) == WorkspaceFormatInspection(5, False)
     with pytest.raises(ValueError, match="supported Metroliza workspace"):
         read_workspace(newer)
     assert cli.main(["validate-workspace", str(newer), "--json"]) == 2
