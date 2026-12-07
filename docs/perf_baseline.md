@@ -244,10 +244,36 @@ Fixture sizes:
 - `--samples 160`
 - `--ci-iterations 600`
 
-Notes:
-- CI flow enables effect-size bootstrap CI path.
-- Pairwise flow benchmarks assumption-driven pairwise rows and multiplicity correction path.
-- Native timings are recorded when native backend is available; otherwise Python-only metrics are still emitted.
+The CI flow includes bootstrap effect-size confidence intervals. The pairwise
+flow covers assumption-driven tests and multiplicity correction. Both use the
+same seeded synthetic groups, with the pairwise and CI switches pinned together
+for each backend. The CI scenario wall time remains the sum of the measured
+backend flow times. When only Python runs, the receipt omits native timings.
+
+To require a compiled comparison extension installed from a locked release build,
+run the strict comparison from the same checkout and Python environment.
+
+```bash
+PYTHONPATH=src:. python scripts/benchmark_comparison_stats.py --require-native \
+  --groups 8 --samples 160 --seed 2026 --ci-iterations 600 --ci-level 0.95 \
+  --marshal-repeats 2000 --output-json /tmp/comparison-stats.json
+```
+
+For native comparisons, an untimed preflight checks actual native calls and
+sample counts. It requires the complete ordered pair rows, with exact methods,
+status and warnings, relative/absolute tolerance `0.02` for numerical results and
+`0.03` for interval endpoints, matching the existing parity tests. Timed outputs must also match. Failed
+qualification exits nonzero before writing timing results. The receipt records
+fixture counts and the Python, NumPy and platform versions. Record the checkout,
+wheel, build mode, dependency versions and host conditions alongside each series.
+The script takes one observation per backend and flow after the preflight.
+Repeat with the same environment and options for a timing comparison.
+
+The marshaling scenario measures Python-side bridge input normalization on the
+same groups and reports seconds per call for lists and contiguous NumPy arrays.
+The flow timings cover the entire service call, including assumptions, bridge
+work and result assembly. A standalone Rust kernel measurement and an
+end-to-end application profile require separate instrumentation and fixtures.
 
 ## Baseline Snapshot
 

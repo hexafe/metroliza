@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -423,56 +424,106 @@ def test_validate_qt_runtime_main_writes_compact_failure(
     assert output_path.read_text(encoding="utf-8") == '{"ok": false, "pyqt": {}}\n'
 
 
-def test_benchmark_comparison_stats_main_writes_payload(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
-) -> None:
-    output_path = tmp_path / "comparison.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "benchmark_comparison_stats.py",
-            "--groups",
-            "2",
-            "--samples",
-            "3",
-            "--ci-iterations",
-            "1",
-            "--marshal-repeats",
-            "1",
-            "--output-json",
-            str(output_path),
-        ],
-    )
-    monkeypatch.setattr(
-        benchmark_comparison_stats,
-        "_build_fixture",
-        lambda *, group_count, samples_per_group, seed: {"A": [1.0, 2.0], "B": [2.0, 3.0]},
-    )
-    monkeypatch.setattr(benchmark_comparison_stats, "_run_ci_path", lambda *_args, **_kwargs: 1.0)
-    monkeypatch.setattr(
-        benchmark_comparison_stats,
-        "_run_pairwise_path",
-        lambda *_args, **_kwargs: 2.0,
-    )
-    monkeypatch.setattr(benchmark_comparison_stats, "native_backend_available", lambda: False)
-    monkeypatch.setattr(
-        benchmark_comparison_stats,
-        "_run_marshaling_benchmark",
-        lambda **_kwargs: {
-            "list_input_seconds": 3.0,
-            "ndarray_input_seconds": 1.0,
-            "ndarray_vs_list_speedup_ratio": 3.0,
-        },
-    )
+def test_benchmark_comparison_stats_main_writes_payload(tmp_path, monkeypatch, capsys):
+    benchmark = benchmark_comparison_stats
+    backend_env = benchmark._BACKEND_ENV
+    monkeypatch.setenv(backend_env[0], 'native')
+    monkeypatch.delenv(backend_env[1], raising=False)
+    monkeypatch.setattr(benchmark, '_compiled_native_available', lambda: False)
+    output_path = tmp_path / 'comparison.json'
+    assert benchmark.main([
+        '--groups', '2', '--samples', '3', '--ci-iterations', '2',
+        '--marshal-repeats', '3', '--output-json', str(output_path),
+    ]) == 0
 
-    result = benchmark_comparison_stats.main()
+    payload = json.loads(output_path.read_text(encoding='utf-8'))
+    assert payload['config']['group_sample_counts'] == {'G00': 3, 'G01': 3}
+    assert payload['native_parity'] == 'unavailable'
+    ci, pairwise, marshaling = payload['results']
+    assert ci['scenario'] == 'comparison_stats_ci_flow'
+    assert pairwise['scenario'] == 'comparison_stats_pairwise_flow'
+    assert ci['wall_time_s'] == ci['stage_timings_s']['python_ci_seconds']
+    assert pairwise['wall_time_s'] == pairwise['stage_timings_s']['python_pairwise_seconds']
+    assert 'native_ci_seconds' not in ci['stage_timings_s']
+    assert 'native_pairwise_seconds' not in pairwise['stage_timings_s']
+    stages = marshaling['stage_timings_s']
+    assert stages['list_input_seconds_per_call'] == stages['list_input_seconds'] / 3
+    assert stages['ndarray_input_seconds_per_call'] == stages['ndarray_input_seconds'] / 3
+    assert 'compute_share' not in stages
+    assert 'comparison_stats_ci_python_seconds=' in capsys.readouterr().out
+    assert os.environ.get(backend_env[0]) == 'native'
+    assert backend_env[1] not in os.environ
 
-    payload = json.loads(output_path.read_text(encoding="utf-8"))
-    assert result == 0
-    assert payload["config"]["groups"] == 2
-    assert payload["results"][0]["stage_timings_s"]["python_ci_seconds"] == 1.0
-    assert "comparison_stats_ci_python_seconds=1.000000" in capsys.readouterr().out
+
+def test_benchmark_comparison_stats_rejects_noncompiled_backend(tmp_path, monkeypatch, capsys):
+    benchmark = benchmark_comparison_stats
+    # An importable wrapper with callable symbols cannot qualify as a compiled backend.
+    monkeypatch.setitem(sys.modules, benchmark._NATIVE_MODULE, SimpleNamespace())
+    monkeypatch.setattr(benchmark.native_bridge, 'native_backend_available', lambda: True)
+    output_path = tmp_path / 'comparison.json'
+    with pytest.raises(SystemExit) as error:
+        benchmark.main(['--require-native', '--output-json', str(output_path)])
+    assert error.value.code == 2
+    assert 'compiled comparison-stats extension' in capsys.readouterr().err
+    assert not output_path.exists()
+
+
+@pytest.mark.parametrize('defect', [None, 'changed_p_value', 'changed_timed_p_value', 'missing_ci_result'])
+def test_benchmark_comparison_stats_checks_native_results(tmp_path, monkeypatch, capsys, defect):
+    benchmark = benchmark_comparison_stats
+    bridge = benchmark.native_bridge
+    core = '_native_pairwise_stats'
+    batch = '_native_bootstrap_percentile_ci_batch'
+    monkeypatch.setattr(benchmark, '_compiled_native_available', lambda: True)
+    monkeypatch.setattr(bridge, core, lambda *_: [{'p_value': 0.7 if defect == 'changed_p_value' else 0.2}])
+    monkeypatch.setattr(bridge, batch, lambda *_: None if defect == 'missing_ci_result' else [(-0.2, 0.3)])
+    monkeypatch.setenv(benchmark._BACKEND_ENV[0], 'auto')
+    monkeypatch.delenv(benchmark._BACKEND_ENV[1], raising=False)
+    backend_calls = []
+
+    def compare_rows(metric, groups, *, config):
+        core_choice, ci_choice = (os.environ[name] for name in benchmark._BACKEND_ENV)
+        assert core_choice == ci_choice
+        backend_calls.append((metric, core_choice))
+        labels, values = list(groups), list(groups.values())
+        row = {'group_a': labels[0], 'group_b': labels[1], 'test_used': 'Welch t-test', 'p_value': 0.2}
+        if core_choice == 'native':
+            row.update(getattr(bridge, core)(labels, values)[0])
+            if defect == 'changed_timed_p_value' and len(backend_calls) == 4:
+                row['p_value'] = 0.7
+        if config.include_effect_size_ci:
+            row['effect_size_ci'] = (-0.2, 0.3)
+            if ci_choice == 'native':
+                getattr(bridge, batch)('cohen_d', values)
+        return [row]
+
+    monkeypatch.setattr(benchmark, 'compute_metric_pairwise_stats', compare_rows)
+    output_path = tmp_path / 'comparison.json'
+    args = ['--require-native', '--groups', '2', '--samples', '3', '--marshal-repeats', '2',
+            '--output-json', str(output_path)]
+    if defect:
+        output_path.write_bytes(b'prior receipt')
+        with pytest.raises(SystemExit) as error:
+            benchmark.main(args)
+        assert error.value.code == 2
+        assert output_path.read_bytes() == b'prior receipt'
+        expected = 'returned no native result' if defect == 'missing_ci_result' else 'differs in p_value'
+        assert expected in capsys.readouterr().err
+        repetitions = 2 if defect == 'changed_timed_p_value' else 1
+        assert backend_calls == [('METRIC_CI', 'python'), ('METRIC_CI', 'native')] * repetitions
+    else:
+        assert benchmark.main(args) == 0
+        payload = json.loads(output_path.read_text(encoding='utf-8'))
+        assert payload['native_parity'] == 'passed'
+        assert 'native_ci_seconds' in payload['results'][0]['stage_timings_s']
+        assert 'native_pairwise_seconds' in payload['results'][1]['stage_timings_s']
+        assert backend_calls == [
+            (metric, backend)
+            for metric in ('METRIC_CI', 'METRIC_PAIRWISE')
+            for backend in ('python', 'native', 'python', 'native')
+        ]
+    assert os.environ.get(benchmark._BACKEND_ENV[0]) == 'auto'
+    assert benchmark._BACKEND_ENV[1] not in os.environ
 
 
 def test_benchmark_distribution_fit_main_covers_optional_branches(
