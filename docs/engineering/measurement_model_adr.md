@@ -38,13 +38,30 @@ Selection also keeps its own meaning. Record a row excluded by selection with a
 reason, distinct from the existing metric-level `metric_excluded` comparability
 status.
 
-The current Reports parser measurement type and storage table have no unit
-field. Add explicit unit representation in a later typed contract. Preserve
-the declared unit when available, and require a known, compatible unit before
-converting values across sources. Treat an unspecified unit as unknown in the
-first typed consumer and in report labels. The policy for comparing or pooling
-observations across sources with unknown units remains open. Resolve how to flag
-or withhold those results before introducing the first typed analysis consumer.
+## Units at the parser and SQLite boundary
+
+`MeasurementV2.source_unit` carries the unit text declared for the measured value.
+A declarative row pattern can capture that source text in a named `source_unit`
+group. For example, a row ending in `10.02 UNIT=µm` can capture `10.02` as `measured`
+and `µm` as `source_unit`. The generic V2 writer stores the label in
+`raw_measurement_json.source_unit` alongside the existing block, raw tokens and
+line references. It accepts nonblank printable text up to 128 characters and
+preserves the captured text as supplied, including case, spacing and symbols.
+A failed unit check rejects the V2 payload before the repository writes it.
+
+A missing, unmatched or blank capture yields `None`, which represents an unknown
+unit. The writer omits the JSON key for unknown units, including older parser
+objects that lack the field. The `meas` column still holds `10.02` in the example.
+The change uses the existing SQLite schema and leaves source digest binding,
+tolerance outcomes, current value edits and row selection independent of the unit.
+
+Treat the stored label as source evidence. A future typed analysis consumer must
+establish compatible units before combining or converting observations from
+different sources. The unit vocabulary, aliases, conversion precision and handling
+of unknown or incompatible units in comparison results are open. This slice
+carries unit provenance through the supported parser write path. The current
+Reports query, workbook, dashboard and statistical calculations continue to use
+the accepted #912 projection.
 
 Derive identity from the source/report/row provenance and the accepted grouping
 rules. Keep display names as presentation metadata. For compatibility, carry the
@@ -61,13 +78,31 @@ Native engines receive validated numerical arrays and return method/result data.
 Keep source tokens, exclusions, and structured diagnostics at the Python
 boundary. Conformance must compare the same eligible rows and grouping.
 
-Use the [synthetic Reports journey](../../tests/test_1089_acceptance_analytics.py),
-[parser persistence tests](../../tests/test_parse_result_v2_persistence.py) and
-[curated edge fixtures](../../tests/fixtures/edge_fixture_manifest.md) to compare
-existing and migrated behavior. The existing dataset covers missing reference
-metadata, selection exclusion, and publication. The SQLite persistence tests
-cover explicit missing and invalid states, numeric eligibility and retained
-row provenance. Source parsers still need to emit the states from actual report
-input, and the specialized CMM writer needs to carry them through its own
-persistence path. The first typed analysis consumer needs those parser fixtures,
-selection exclusion and a decision on canonical units.
+## Acceptance evidence and follow-up
+
+The accepted #912 reference fixture covers missing reference metadata, selection
+exclusion, and publication. It retains distinct missing and invalid source states
+in SQLite and selects five X rows with three finite observations. The workbook and
+dashboard report group sample sizes of two and one. The one-observation pairwise
+control retains `insufficient_n` and an empty p-value. [#912 disposition](https://github.com/hexafe/metroliza/issues/912#issuecomment-7298411751)
+
+The declarative profile regression exercises approval, discovery, parsing and
+SQLite import with a declared unit and unknown-unit controls. The persistence
+regression applies the Reports axis filter to stored rows and checks source state,
+tolerance status and numeric eligibility independently. The stored row and source
+digest provide provenance for the unit. [Profile test](../../tests/test_declarative_parser_profiles.py) [Persistence test](../../tests/test_parse_result_v2_persistence.py)
+
+Resolve the following before approving wider migration under #915.
+
+- Establish authoritative CMM body-column layouts for missing and invalid values
+  before adapting the specialized CMM extractor and writer. The characterized
+  plain text can hide which source cell was blank. [#912 parser evidence](https://github.com/hexafe/metroliza/issues/912#issuecomment-7289505898)
+- Select how a typed measurement query exposes selection membership and exclusion
+  reason with source, sample and characteristic identity. Confirm whether stored
+  edits and source observations need separate units when edits are allowed.
+- Select the persisted analysis configuration identity and schema evolution rules
+  for runs. The current presets capture requested settings, and replay also needs
+  effective grouping, source revisions, eligible rows and method versions.
+- Define report-ready result fields for values, warnings, assumptions, validation
+  severity and recoverability. Specify error and version mapping at the Python and
+  Rust boundary, with deterministic order and parity on the accepted fixture.

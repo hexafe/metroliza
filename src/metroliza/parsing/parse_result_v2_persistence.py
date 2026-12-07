@@ -22,6 +22,7 @@ from metroliza.reports.report_repository import (
 
 MAX_RAW_PROVENANCE_DIAGNOSTICS = 50
 MAX_RAW_PROVENANCE_TEXT_CHARS = 500
+_MAX_SOURCE_UNIT_CHARS = 128
 
 
 class ParseResultContractError(ValueError):
@@ -369,6 +370,20 @@ def _checked_source_value(measurement: MeasurementV2) -> tuple[float | None, Mea
     return numeric, state
 
 
+def _checked_source_unit(measurement: MeasurementV2) -> str | None:
+    unit = getattr(measurement, "source_unit", None)
+    if unit is not None and (
+        not isinstance(unit, str)
+        or len(unit) > _MAX_SOURCE_UNIT_CHARS
+        or not unit.isprintable()
+        or not unit.strip()
+    ):
+        raise ParseResultContractError(
+            f"Declared measurement source unit must be nonblank printable text up to {_MAX_SOURCE_UNIT_CHARS} characters."
+        )
+    return unit
+
+
 def measurements_from_parse_result_v2(parse_result: ParseResultV2) -> tuple[dict[str, Any], ...]:
     """Convert V2 measurement blocks into repository measurement dictionaries."""
 
@@ -380,6 +395,7 @@ def measurements_from_parse_result_v2(parse_result: ParseResultV2) -> tuple[dict
         header = header or f"Block {block.block_index}"
         for measurement in block.dimensions:
             measured, state = _checked_source_value(measurement)
+            source_unit = _checked_source_unit(measurement)
             extensions = dict(measurement.extensions or {})
             raw_measurement = {
                 "source": "ParseResultV2",
@@ -391,6 +407,8 @@ def measurements_from_parse_result_v2(parse_result: ParseResultV2) -> tuple[dict
             }
             if state is not None:
                 raw_measurement["source_value_state"] = state.value
+            if source_unit is not None:
+                raw_measurement["source_unit"] = source_unit
             outtol = measurement.out_of_tolerance
             try:
                 outtol_value = None if outtol is None else float(outtol)

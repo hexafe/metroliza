@@ -137,6 +137,9 @@ class MeasurementV2:
 
     Omit the state for legacy producers. An explicitly valid measured value is
     finite; missing and invalid measured values use None.
+
+    source_unit is the unit text declared for the measured value, or None when
+    unknown. It carries no guarantee of compatibility with another reading.
     """
 
     axis_code: str
@@ -151,6 +154,7 @@ class MeasurementV2:
     raw_line_refs: tuple[int, ...] = ()
     extensions: dict[str, str | float | int | bool | None] = field(default_factory=dict)
     source_value_state: MeasurementValueState | None = None
+    source_unit: str | None = None
 
 
 @dataclass(frozen=True)

@@ -838,6 +838,7 @@ def parse_profile_result(
         dimensions: list[MeasurementV2] = []
         for line_number, match in block_matches:
             group = match.groupdict()
+            source_unit = group.get("source_unit") or ""
 
             def numeric(name: str) -> float | None:
                 return _parse_float_with_missing_tokens(
@@ -858,6 +859,7 @@ def parse_profile_result(
                     out_of_tolerance=numeric("out_of_tolerance"),
                     raw_tokens=tuple(str(value) for value in match.groups() if value is not None),
                     raw_line_refs=(line_number,),
+                    source_unit=source_unit if source_unit.strip() else None,
                 )
             )
         blocks.append(

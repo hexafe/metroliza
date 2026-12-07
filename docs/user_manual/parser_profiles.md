@@ -288,6 +288,12 @@ normalization:
   missing_value_tokens: ["", "-", "NA", "N/A"]
 ```
 
+When a measurement row explicitly declares a unit, its pattern can capture the
+unit text in an optional `source_unit` group such as `(?P<source_unit>[^;]+)` in a
+semicolon-delimited field. The import stores the captured unit as provenance,
+accepts up to 128 printable characters, and treats an absent or blank capture as
+unknown. Numeric processing uses the captured `measured` value as before.
+
 ## Visible keyboard commands
 
 | Command | Shortcut | Context |
