@@ -1,6 +1,11 @@
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
+from metroliza.industrial.realtime import realtime_dashboard_service as dashboard_service_module
+from metroliza.industrial.realtime.offset_store import StreamOffsetStore
 from metroliza.industrial.realtime.realtime_dashboard_service import RealtimeDashboardService
 from metroliza.industrial.realtime.realtime_dashboard_html import (
     DashboardAggregateRow,
@@ -15,6 +20,7 @@ from metroliza.industrial.realtime.realtime_dashboard_html import (
 )
 import metroliza.industrial.realtime.realtime_dashboard_html as dashboard_html_module
 from metroliza.industrial.realtime.replay import ReplayRequest, replay_industrial_stream
+from metroliza.industrial.realtime.stream_contracts import StreamOffset
 
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "industrial_realtime"
@@ -101,6 +107,66 @@ def test_realtime_dashboard_header_reports_latest_watermark_and_freshness() -> N
     assert "Current snapshot" in html
     assert 'class="skip-link" href="#dashboard-content"' in html
     assert '<main id="dashboard-content" tabindex="-1">' in html
+
+
+@pytest.mark.parametrize("status, health", [("running", "error"), (" FAILED ", "healthy")])
+def test_realtime_dashboard_keeps_measured_lag_when_a_source_fails(status, health) -> None:
+    snapshot = _snapshot()
+    failing = DashboardSourceHealth(source_name="Second stream", status=status, health=health)
+    html = render_realtime_dashboard_html(
+        replace(snapshot, generated_at="2026-06-13T10:30:00Z", source_health=(*snapshot.source_health, failing))
+    )
+
+    assert 'data-freshness="stale">' in html
+    assert "Stale data" in html
+    assert "26 minutes behind" in html
+    assert "One or more sources reported a failure." in html
+
+
+def test_realtime_dashboard_reports_failed_offset_with_recent_persisted_data(tmp_path, monkeypatch) -> None:
+    db_path = str(tmp_path / "failed-source-dashboard.db")
+    profile = IndustrialDataRepository(db_path).upsert_source_profile(
+        profile_key="assembly",
+        profile_name="Assembly",
+        source_db_alias="assembly_mes",
+        database_type="mssql",
+        source_object_name="dbo.events",
+    )
+    generated_at = "2026-06-13T10:05:00Z"
+    monkeypatch.setattr(dashboard_service_module, "utc_timestamp", lambda: generated_at)
+    watermark = "2026-06-13T10:04:00.000000Z"
+    offsets = StreamOffsetStore(db_path)
+    saved = offsets.upsert_offset(StreamOffset(
+        source_profile_id=profile.id,
+        stream_key="cycle_time",
+        cursor_column="event_id",
+        cursor_value="1",
+        event_time_watermark=watermark,
+        last_success_at="2026-06-13T10:04:50Z",
+        lag_seconds=10,
+        status="succeeded",
+    ))
+    service = RealtimeDashboardService(db_path)
+    assert 'data-freshness="current">' in render_realtime_dashboard_html(service.dashboard_snapshot())
+
+    failed = offsets.upsert_offset(replace(saved, status="failed", last_error="synthetic-offset-detail"))
+    snapshot = service.dashboard_snapshot()
+    assert snapshot["source_health"][0]["health"] == "error"
+    output = write_realtime_dashboard_html(snapshot, tmp_path / "dashboard.html")
+    html = output.read_text(encoding="utf-8")
+
+    assert 'data-freshness="unknown">' in html
+    assert "Freshness unavailable" in html
+    assert "One or more sources reported a failure." in html
+    assert "1 minute behind this snapshot." in html
+    assert f'Generated at</dt><dd><time datetime="{generated_at}">{generated_at}</time>' in html
+    assert f'Data through</dt><dd><time datetime="{watermark}">{watermark}</time>' in html
+    assert '>error</span>' in html
+    assert "synthetic-offset-detail" not in html
+    assert "Current snapshot" not in html
+
+    offsets.upsert_offset(replace(failed, status="succeeded", last_error=None))
+    assert 'data-freshness="current">' in render_realtime_dashboard_html(service.dashboard_snapshot())
 
 
 def test_realtime_dashboard_marks_stale_data_only_when_timestamps_support_it() -> None:
