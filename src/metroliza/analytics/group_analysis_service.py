@@ -424,7 +424,7 @@ def _build_canonical_metric_series(frame):
     return _ColumnList(canonical)
 
 
-def _resolve_canonical_metric_aliases(frame, canonical_metric_series, *, alias_db_path=None):
+def _resolve_canonical_metric_aliases(frame, canonical_metric_series, *, alias_db_path=None, alias_connection=None):
     """Resolve canonical metric identities with reference-aware alias mappings."""
     table = _as_row_table(frame)
     resolved_metric_values = _ColumnList(_normalize_text(value) for value in canonical_metric_series)
@@ -440,7 +440,7 @@ def _resolve_canonical_metric_aliases(frame, canonical_metric_series, *, alias_d
     ]
     lookup_keys = list(zip(resolved_metric_values, reference_values))
     unique_lookup_keys = list(dict.fromkeys(key for key in lookup_keys if key[0]))
-    resolved_lookup = resolve_characteristic_aliases_bulk(unique_lookup_keys, alias_db_path)
+    resolved_lookup = resolve_characteristic_aliases_bulk(unique_lookup_keys, alias_db_path, connection=alias_connection)
 
     return _ColumnList(
         resolved_lookup.get(key) or metric_name
@@ -1514,7 +1514,8 @@ def _build_unmatched_metrics_summary(metric_frame, *, metric_column, reference_c
     return {'count': len(unmatched_metrics), 'metrics': unmatched_metrics}
 
 
-def _normalize_grouped_working_df(grouped_df, *, alias_db_path=None, default_group_label='POPULATION'):
+def _normalize_grouped_working_df(grouped_df, *, alias_db_path=None, alias_connection=None,
+                                  default_group_label='POPULATION'):
     default_group_label = normalize_default_group_label(default_group_label)
     working = _as_row_table(grouped_df)
     if 'GROUP' not in working.columns:
@@ -1531,6 +1532,7 @@ def _normalize_grouped_working_df(grouped_df, *, alias_db_path=None, default_gro
         working,
         canonical_metric_series,
         alias_db_path=alias_db_path,
+        alias_connection=alias_connection,
     )
 
     if 'NOMINAL' not in working.columns and 'NOM' in working.columns:
@@ -1563,7 +1565,8 @@ def _normalize_grouped_working_df(grouped_df, *, alias_db_path=None, default_gro
     return _filter_table(working, lambda row: row['MEAS'] is not None and math.isfinite(row['MEAS']))
 
 
-def evaluate_group_analysis_readiness(grouped_df, *, requested_scope='auto', eligible_metrics=None, alias_db_path=None):
+def evaluate_group_analysis_readiness(grouped_df, *, requested_scope='auto', eligible_metrics=None,
+                                      alias_db_path=None, alias_connection=None):
     """Check minimum runnable conditions and return skip metadata when unmet."""
     original_table = _as_row_table(grouped_df)
     grouped_table = _filter_known_reference_rows(original_table)
@@ -1603,7 +1606,7 @@ def evaluate_group_analysis_readiness(grouped_df, *, requested_scope='auto', eli
             ),
         }
 
-    working = _normalize_grouped_working_df(grouped_table, alias_db_path=alias_db_path)
+    working = _normalize_grouped_working_df(grouped_table, alias_db_path=alias_db_path, alias_connection=alias_connection)
 
     if working.empty:
         return {
@@ -1921,6 +1924,7 @@ def build_group_analysis_payload(
     distribution_diagnostics=True,
     analysis_level='light',
     alias_db_path=None,
+    alias_connection=None,
     distribution_fit_policy=None,
     default_group_label='POPULATION',
     progress_callback=None,
@@ -1929,7 +1933,7 @@ def build_group_analysis_payload(
     include_chart_payloads=True,
     group_descriptors: tuple[GroupDescriptor, ...] = (),
 ):
-    """Assemble Group Analysis with optional ordered identities from the grouping source."""
+    """Assemble Group Analysis, reusing the supplied connection for alias reads when provided."""
     default_group_label = normalize_default_group_label(default_group_label)
     group_index = {group.label: (rank, group.group_id) for rank, group in enumerate(group_descriptors)}
     provenance = {'group_descriptors': group_descriptors} if group_descriptors else {}
@@ -1943,6 +1947,7 @@ def build_group_analysis_payload(
         requested_scope=requested_scope,
         eligible_metrics=eligible_metrics,
         alias_db_path=alias_db_path,
+        alias_connection=alias_connection,
     )
     _check_cancelled(should_cancel=should_cancel, cancel_check=cancel_check)
     reference_count = int(_nunique(_column_values(grouped_table, 'REFERENCE'), dropna=True))
@@ -1989,6 +1994,7 @@ def build_group_analysis_payload(
     working = _normalize_grouped_working_df(
         grouped_table,
         alias_db_path=alias_db_path,
+        alias_connection=alias_connection,
         default_group_label=default_group_label,
     )
     metric_column = '__canonical_metric__'

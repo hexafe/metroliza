@@ -467,6 +467,7 @@ class ExportDialog(QDialog):
         self.filter_query = DEFAULT_FILTER_QUERY
         self.filter_state = None
         self._typed_report_scope = None
+        self.workspace_filter_source = None
         self.df_for_grouping = None
         self._grouping_rule_source = None
         self._report_grouping_draft = None
@@ -1771,6 +1772,7 @@ class ExportDialog(QDialog):
             self.filter_query = DEFAULT_FILTER_QUERY
             self.filter_state = None
             self._typed_report_scope = None
+            self.workspace_filter_source = None
             self.df_for_grouping = None
             self._grouping_rule_source = None
             self._report_grouping_draft = None
@@ -1837,6 +1839,7 @@ class ExportDialog(QDialog):
         try:
             had_typed_scope = getattr(self, "_typed_report_scope", None) is not None
             self._typed_report_scope = None
+            self.workspace_filter_source = None
             self.filter_query = query
             self._refresh_draft_request_summary()
             if had_typed_scope:
@@ -1876,6 +1879,7 @@ class ExportDialog(QDialog):
             raise ValueError(blocker)
         scope.require_current_database(self.db_file)
         self._typed_report_scope = scope
+        self.workspace_filter_source = None
         self.filter_query = DEFAULT_FILTER_QUERY
         self.set_filter_state(scope.state)
         self.set_filter_applied(scope.state)
@@ -1906,6 +1910,20 @@ class ExportDialog(QDialog):
         self._report_grouping_draft = preset
         if self._grouping_rule_source is not None:
             self.clear_grouping()
+
+    def restore_workspace_filter(self, query, filter_state, source):
+        if self._settings_locked() or self.has_open_scope_editors() or self.df_for_grouping is not None:
+            raise ValueError("Finish the active operation, close the scope editors and clear grouping before restoring a filter.")
+        source.require(self.db_file)
+        self.use_whole_database()
+        self.clear_filters()
+        self.set_filter_query(query)
+        self.set_filter_state(filter_state)
+        self.set_filter_applied(filter_state)
+        self.workspace_filter_source = source
+
+    def _active_workspace_filter_source(self):
+        return getattr(self, "workspace_filter_source", None) if self._scope_mode() == _WHOLE_DATABASE else None
 
     def get_filter_query(self):
         try:
@@ -1938,6 +1956,7 @@ class ExportDialog(QDialog):
             self.filter_query = DEFAULT_FILTER_QUERY
             self.filter_state = None
             self._typed_report_scope = None
+            self.workspace_filter_source = None
             self._refresh_filter_state_summary()
             self._discard_child_dialog('filter_window')
             self._refresh_draft_request_summary()
@@ -2054,7 +2073,8 @@ class ExportDialog(QDialog):
             group_analysis_scope=self._selected_group_analysis_scope(),
             dashboard_visual_settings=getattr(self, "dashboard_visual_settings", None),
         )
-        request = replace(request, application_version=VERSION_LABEL)
+        request = replace(request, application_version=VERSION_LABEL,
+                          workspace_filter_source=self._active_workspace_filter_source())
         if typed is not None or rule_source is not None:
             from metroliza.exporting.contracts import validate_export_request
 
@@ -2074,6 +2094,8 @@ class ExportDialog(QDialog):
         )
 
     def _build_recipe_export_request(self):
+        if self._active_workspace_filter_source() is not None:
+            raise ValueError("Apply the filter again before saving this selection as a recipe.")
         if getattr(self, "_typed_report_scope", None) is not None:
             raise ValueError("Clear the typed filter before saving a recipe.")
         if getattr(self, "_grouping_rule_source", None) is not None:
@@ -2088,7 +2110,8 @@ class ExportDialog(QDialog):
             request = self._build_recipe_export_request()
             open_capture_editor(self, "reports", request, filter_state=self.filter_state)
         except ValueError as exc:
-            message = (str(exc) if getattr(self, "_grouping_rule_source", None) is not None
+            message = (str(exc) if (getattr(self, "_grouping_rule_source", None) is not None
+                                    or self._active_workspace_filter_source() is not None)
                        else "Review the configuration before saving it as a recipe.")
             QMessageBox.warning(self, "Recipe", message)
 
@@ -2151,6 +2174,15 @@ class ExportDialog(QDialog):
             self._complete_deferred_close_if_idle()
 
     def _allow_export_start(self):
+        source = self._active_workspace_filter_source()
+        if source is not None:
+            from metroliza.reports.db import DatabaseSourceChanged
+
+            try:
+                source.require(self.db_file)
+            except (DatabaseSourceChanged, ValueError, OSError):
+                self.path_readiness_label.setText("The saved filter's database changed. Reopen the workspace or apply a new filter.")
+                return False
         return self.operation_start_allowed is None or self.operation_start_allowed(self.db_file)
 
     def _start_export_worker(self, request, action_started_at):

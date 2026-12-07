@@ -1,4 +1,4 @@
-"""Save Reports locations, page and optional grouping draft with checked relinking."""
+"""Save Reports locations, page and analysis settings with checked relinking."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import tempfile
 from typing import TYPE_CHECKING
 
 from metroliza.exporting.output_publication import publish_output
+from metroliza.shared.filter_state import FilterState
 
 if TYPE_CHECKING:
     from metroliza.reports.db import SQLiteFileBinding
@@ -21,8 +22,10 @@ if TYPE_CHECKING:
 WORKSPACE_FILTER = "Metroliza workspace (*.metroliza-workspace)"
 _MAX_WORKSPACE_BYTES = 64 * 1024
 _WORKSPACE_VERSION = 3
-_SUPPORTED_WORKSPACE_VERSIONS = frozenset({1, 2, _WORKSPACE_VERSION})
+_REPORT_ANALYSIS_VERSION = 4
+_SUPPORTED_WORKSPACE_VERSIONS = frozenset({1, 2, _WORKSPACE_VERSION, _REPORT_ANALYSIS_VERSION})
 _NON_PORTABLE_PATH_CHARACTERS = re.compile(r'[\x00-\x1f<>:"\\|?*]')
+REPORT_NOK_FILTER = FilterState(status_code_values=("nok",))
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,7 @@ class SavedWorkspace:
     source: WorkspaceLocation | None
     database: WorkspaceLocation | None
     report_grouping_draft: ReportGroupingPreset | None = None
+    report_filter: FilterState | None = None
 
 
 @dataclass(frozen=True)
@@ -155,27 +159,43 @@ def _serialize_location(location: WorkspaceLocation | None, relative: str | None
     return serialized
 
 
-def _workspace_payload(state, report_grouping_draft, relative_source, relative_database):
+def _workspace_payload(state, relative_source, relative_database):
     serialized = {
         "page": state.page,
         "source": _serialize_location(state.source, relative_source),
         "database": _serialize_location(state.database, relative_database),
     }
-    if report_grouping_draft is not None:
+    if state.report_grouping_draft is not None:
         from metroliza.reports.report_grouping_rules import ReportGroupingPreset, dump_grouping_preset
 
-        if type(report_grouping_draft) is not ReportGroupingPreset or state.database is None:
+        if type(state.report_grouping_draft) is not ReportGroupingPreset or state.database is None:
             raise ValueError("Select the Reports database before saving its grouping draft.")
-        serialized["report_grouping_draft"] = json.loads(dump_grouping_preset(report_grouping_draft))
-    payload = json.dumps({"version": _WORKSPACE_VERSION, "state": serialized}, ensure_ascii=False).encode("utf-8")
+        serialized["report_grouping_draft"] = json.loads(dump_grouping_preset(state.report_grouping_draft))
+    version = _WORKSPACE_VERSION
+    if state.report_filter is not None:
+        serialized["report_analysis"] = {"filter": {"status_code_values": state.report_filter.status_code_values}}
+        version = _REPORT_ANALYSIS_VERSION
+    payload = json.dumps({"version": version, "state": serialized}, ensure_ascii=False).encode("utf-8")
     if len(payload) > _MAX_WORKSPACE_BYTES:
         raise ValueError("The workspace exceeds the 64 KiB file limit. Simplify the grouping draft and try again.")
     return payload
 
 
+def _validate_report_filter_for_save(report_filter, database_path, database_binding):
+    if type(report_filter) is not FilterState or report_filter != REPORT_NOK_FILTER:
+        raise ValueError("Workspaces support the Only NOK measurements filter by itself.")
+    if not database_path or database_binding is None or database_binding.identity is None:
+        raise ValueError("Select the Reports database again before saving its filter.")
+
+
 def write_workspace(path, snapshot, page, consents=(), report_grouping_draft=None,
-                    database_binding: SQLiteFileBinding | None = None):
+                    database_binding: SQLiteFileBinding | None = None, report_filter: FilterState | None = None):
     database_path = snapshot.database_file
+    if report_filter is not None:
+        from metroliza.reports.db import SQLiteSnapshotBinding
+
+        _validate_report_filter_for_save(report_filter, database_path, database_binding)
+        database_binding = SQLiteSnapshotBinding.from_binding(database_binding)
     if report_grouping_draft is not None and (
         database_binding is None or database_binding.identity is None or not database_path
     ):
@@ -205,8 +225,8 @@ def write_workspace(path, snapshot, page, consents=(), report_grouping_draft=Non
         from metroliza.reports.db import DatabaseSourceChanged
 
         raise DatabaseSourceChanged("The selected database was replaced or removed.")
-    state = SavedWorkspace(page, source, database)
-    payload = _workspace_payload(state, report_grouping_draft, relative_source, relative_database)
+    state = SavedWorkspace(page, source, database, report_grouping_draft, report_filter)
+    payload = _workspace_payload(state, relative_source, relative_database)
     with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
         staged = Path(stream.name)
     try:
@@ -271,6 +291,15 @@ def _read_grouping_draft(raw, database):
     return load_grouping_preset(json.dumps(raw, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
+def _read_report_filter(state, version):
+    if version != _REPORT_ANALYSIS_VERSION:
+        return None
+    analysis = state.get("report_analysis")
+    if state.get("database") is None or analysis != {"filter": {"status_code_values": ["nok"]}}:
+        raise ValueError("Invalid Reports workspace analysis settings.")
+    return REPORT_NOK_FILTER
+
+
 def _read_workspace_payload(filename):
     """Read the bounded, duplicate-free JSON document without interpreting any of it."""
     filename = Path(filename).resolve(strict=True)
@@ -290,7 +319,8 @@ def read_workspace(filename):
         state = payload["state"]
         if not isinstance(state["page"], str):
             raise ValueError
-        root = filename.parent if version == _WORKSPACE_VERSION else None
+        report_filter = _read_report_filter(state, version)
+        root = filename.parent if version >= _WORKSPACE_VERSION else None
         source = _read_location(state["source"], root)
         database = _read_location(state["database"], root)
         if database is not None and database.directory:
@@ -298,14 +328,17 @@ def read_workspace(filename):
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise ValueError("This file is not a supported Metroliza workspace.") from exc
     draft = None
-    if version in {2, _WORKSPACE_VERSION}:
+    if version >= 2:
         try:
-            if set(payload) != {"version", "state"} or set(state) - {"page", "source", "database", "report_grouping_draft"}:
+            allowed = {"page", "source", "database", "report_grouping_draft"}
+            if version == _REPORT_ANALYSIS_VERSION:
+                allowed.add("report_analysis")
+            if set(payload) != {"version", "state"} or state.keys() - allowed:
                 raise ValueError("Unsupported workspace fields.")
             draft = _read_grouping_draft(state.get("report_grouping_draft"), database)
         except (ValueError, TypeError, RecursionError) as exc:
             raise ValueError(f"The saved Reports grouping draft is invalid. {exc}") from exc
-    return SavedWorkspace(state["page"], source, database, draft)
+    return SavedWorkspace(state["page"], source, database, draft, report_filter)
 
 
 def inspect_workspace(filename) -> WorkspaceFormatInspection:
@@ -328,12 +361,14 @@ def _match_location(state, field, path):
     location = getattr(state, field)
     if path is None or (location.portable and not Path(path).is_absolute()):
         return False, None
-    if field != "database" or state.report_grouping_draft is None:
+    if field != "database" or (state.report_grouping_draft is None and state.report_filter is None):
         return location.matches(path), None
-    from metroliza.reports.db import DatabaseSourceChanged, SQLiteFileBinding
+    from metroliza.reports.db import DatabaseSourceChanged, SQLiteFileBinding, SQLiteSnapshotBinding
 
     try:
         binding = SQLiteFileBinding.capture(path)
+        if binding.identity is not None and state.report_filter is not None:
+            binding = SQLiteSnapshotBinding.from_binding(binding)
         if binding.identity is not None and location.matches(path):
             binding.require(path)
             return True, binding
@@ -401,8 +436,8 @@ def verify_workspace_relinks(
     omitted key or ``None``. Invalid selection shape raises ``ValueError`` before fingerprinting.
 
     Returns a new mapping that always has both keys, with the verified path or ``None``, then
-    ``state`` and the database binding. The binding is not ``None`` only when a grouping draft
-    depends on the database. Files can change after this single check. Recheck a returned
+    ``state`` and the database binding. A saved grouping draft or filter requires the database
+    binding. Files can change after this single check. Recheck a returned
     binding with ``binding.require(database_path)`` immediately before using the database.
     """
     choices = _relink_choices(state, selected)

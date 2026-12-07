@@ -1,11 +1,13 @@
 """Saved workspace relinking and bundled outputs from private run history."""
 
+from contextlib import closing
 from dataclasses import asdict
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 import json
 import os
 import shutil
+import sqlite3
 from pathlib import Path
 import subprocess
 import sys
@@ -131,7 +133,7 @@ def test_workspace_rejects_incompatible_or_ambiguous_drafts(tmp_path, version, c
     payload = json.loads(output.read_bytes())
     payload["version"] = version
     if change == "future":
-        payload["version"] = 4
+        payload["version"] = 5
     elif change == "nested_future":
         payload["state"]["report_grouping_draft"]["version"] = 99
     elif change == "tampered_rule":
@@ -145,6 +147,85 @@ def test_workspace_rejects_incompatible_or_ambiguous_drafts(tmp_path, version, c
 
     with pytest.raises(ValueError, match="supported Metroliza workspace|grouping draft is invalid"):
         read_workspace(output)
+
+
+@pytest.mark.parametrize("analysis", [
+    None,
+    {"filter": {}},
+    {"filter": {"status_code_values": ["ok"]}},
+    {"filter": {"status_code_values": ["nok"], "expression_text": "private"}},
+    {"filter": {"status_code_values": ["nok"]}, "credentials": "private"},
+])
+def test_v4_rejects_unsupported_filter_settings_before_fingerprinting(tmp_path, monkeypatch, analysis):
+    from metroliza.app import workspace_file
+
+    database = tmp_path / "source.sqlite"
+    database.write_bytes(b"SYNTHETIC DATABASE")
+    output = tmp_path / "session.metroliza-workspace"
+    write_workspace(output, WorkspaceSnapshot(1, None, str(database)), "reports")
+    payload = json.loads(output.read_bytes())
+    payload["version"] = 4
+    payload["state"]["report_analysis"] = analysis
+    output.write_text(json.dumps(payload), encoding="utf-8")
+
+    def forbid_fingerprint(*_args, **_kwargs):
+        pytest.fail("Unsupported analysis settings reached source fingerprinting")
+
+    monkeypatch.setattr(workspace_file, "_fingerprint", forbid_fingerprint)
+    with pytest.raises(ValueError, match="not a supported Metroliza workspace") as error:
+        workspace_file.prepare_workspace(output)
+    assert "private" not in str(error.value.__cause__)
+
+
+def test_workspace_filter_cannot_be_saved_without_its_approved_database(tmp_path):
+    from metroliza.shared.filter_state import FilterState
+
+    database = tmp_path / "source.sqlite"
+    database.write_bytes(b"SYNTHETIC DATABASE")
+    output = tmp_path / "session.metroliza-workspace"
+    snapshot = WorkspaceSnapshot(1, None, str(database))
+    write_workspace(output, snapshot, "reports")
+    previous = output.read_bytes()
+    with pytest.raises(ValueError, match="Select the Reports database again before saving its filter"):
+        write_workspace(output, snapshot, "reports", report_filter=FilterState(status_code_values=("nok",)))
+    with pytest.raises(ValueError, match="Only NOK measurements filter"):
+        write_workspace(output, snapshot, "reports", report_filter=FilterState(status_code_values=("ok",)),
+                        database_binding=SQLiteFileBinding.capture(database))
+    assert output.read_bytes() == previous
+
+
+@pytest.mark.parametrize("journal_mode", ("delete", "wal"))
+def test_workspace_v4_keeps_previous_file_after_in_place_sqlite_commit(tmp_path, monkeypatch, journal_mode):
+    from metroliza.app import workspace_file
+    from metroliza.exporting.output_publication import OutputConsent
+    from metroliza.reports.db import DatabaseSourceChanged
+    from metroliza.shared.filter_state import FilterState
+
+    database = tmp_path / "source.sqlite"
+    output = tmp_path / "session.metroliza-workspace"
+    with closing(sqlite3.connect(database)) as connection:
+        pragma = "PRAGMA journal_mode=WAL" if journal_mode == "wal" else "PRAGMA journal_mode=DELETE"
+        assert connection.execute(pragma).fetchone() == (journal_mode,)
+        with connection:
+            connection.execute("CREATE TABLE changes(text TEXT)")
+        snapshot = WorkspaceSnapshot(1, None, str(database))
+        binding = SQLiteFileBinding.capture(database)
+        filter_state = FilterState(status_code_values=("nok",))
+        write_workspace(output, snapshot, "reports", database_binding=binding, report_filter=filter_state)
+        previous = output.read_bytes()
+        publish = workspace_file.publish_output
+
+        def publish_after_commit(*args, **kwargs):
+            with connection:
+                connection.execute("INSERT INTO changes VALUES ('same inode')")
+            assert SQLiteFileBinding.capture(database) == binding
+            return publish(*args, **kwargs)
+
+        monkeypatch.setattr(workspace_file, "publish_output", publish_after_commit)
+        with pytest.raises(DatabaseSourceChanged, match="database changed"):
+            write_workspace(output, snapshot, "home", consents=(OutputConsent.for_path(output),),
+                            database_binding=binding, report_filter=filter_state)
+        assert output.read_bytes() == previous
 
 
 def test_portable_workspace_reopens_unchanged_copy_with_grouping_draft(tmp_path):
@@ -186,7 +267,10 @@ def test_portable_workspace_reopens_unchanged_copy_with_grouping_draft(tmp_path)
 
 
 
-def test_workspace_relink_service_can_open_and_validate_without_qt(tmp_path):
+@pytest.mark.parametrize(("with_grouping", "with_filter"), [(True, False), (False, True), (True, True)])
+def test_workspace_relink_service_can_open_and_validate_without_qt(tmp_path, with_grouping, with_filter):
+    from metroliza.shared.filter_state import FilterState
+
     source = tmp_path / "input"
     source.mkdir()
     (source / "sample.pdf").write_bytes(b"SYNTHETIC REPORT")
@@ -194,7 +278,9 @@ def test_workspace_relink_service_can_open_and_validate_without_qt(tmp_path):
     database.write_bytes(b"SYNTHETIC DATABASE")
     document = tmp_path / "run.metroliza-workspace"
     write_workspace(document, WorkspaceSnapshot(1, str(source), str(database)), "reports",
-                    report_grouping_draft=_rule_draft(), database_binding=SQLiteFileBinding.capture(database))
+                    report_grouping_draft=_rule_draft() if with_grouping else None,
+                    database_binding=SQLiteFileBinding.capture(database),
+                    report_filter=FilterState(status_code_values=("nok",)) if with_filter else None)
     moved_source = source.rename(tmp_path / "moved-input")
     moved_database = database.rename(tmp_path / "moved.sqlite")
     wrong_database = tmp_path / "unmatched.sqlite"
@@ -211,12 +297,15 @@ class NoQt(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, NoQt())
 from metroliza.app.workspace_file import prepare_workspace, verify_workspace_relinks
+from metroliza.shared.filter_state import FilterState
 
-document, source, database, wrong_database = map(Path, sys.argv[1:])
+document, source, database, wrong_database = map(Path, sys.argv[1:5])
 workspace, missing, binding = prepare_workspace(document)
 assert missing == ['source', 'database']
 assert binding is None
-assert workspace.report_grouping_draft is not None
+assert (workspace.report_grouping_draft is not None) == (sys.argv[5] == 'True')
+expected_filter = FilterState(status_code_values=('nok',)) if sys.argv[6] == 'True' else None
+assert workspace.report_filter == expected_filter
 try:
     verify_workspace_relinks(workspace, {'source': source, 'database': wrong_database})
 except ValueError as exc:
@@ -234,7 +323,7 @@ binding.require(database)
     env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
     result = subprocess.run(
         [sys.executable, "-B", "-c", program, str(document), str(moved_source),
-         str(moved_database), str(wrong_database)],
+         str(moved_database), str(wrong_database), str(with_grouping), str(with_filter)],
         cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15, check=False,
     )
     assert result.returncode == 0, result.stderr or result.stdout

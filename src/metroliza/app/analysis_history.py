@@ -45,19 +45,16 @@ def _history_directory():
 
 
 def _file_stamp(path):
-    entry = Path(path).stat()
-    return [entry.st_dev, entry.st_ino, entry.st_size, entry.st_mtime_ns]
+    from metroliza.reports.db import file_stat_stamp
+
+    return file_stat_stamp(path)
 
 
 def capture_source_stamp(source):
     """Capture the input identity before reading it, including a live SQLite WAL."""
-    try:
-        path = Path(source)
-        wal = path.with_name(path.name + "-wal")
-        live = _file_stamp(wal) if wal.is_file() and wal.stat().st_size else None
-        return [_file_stamp(path), live]
-    except (TypeError, OSError):
-        return None
+    from metroliza.reports.db import capture_sqlite_source_stamp
+
+    return capture_sqlite_source_stamp(source)
 
 
 def _asset_files(directory, outputs):

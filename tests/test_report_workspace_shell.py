@@ -1201,6 +1201,408 @@ def _keep_workspace_draft(editor):
     _click_rule_button(editor, "Keep draft")
 
 
+@pytest.mark.parametrize("close_export", (False, True), ids=("existing_export", "fresh_export"))
+def test_workspace_menu_reopens_the_only_nok_measurement_filter(window, app, tmp_path, monkeypatch, close_export):
+    from metroliza.exporting.export_query_service import execute_export_query
+    from metroliza.reports.report_repository import ReportRepository
+    from metroliza.shared.filter_state import FilterState
+
+    database = _create_workspace_reports(tmp_path, "status.sqlite", ("OK", "NOK"))
+    ReportRepository(str(database)).update_measurement_fields(2, {"outtol": 0.2})
+    assert window.set_db_file(str(database))
+    window.launch_export_dialog(whole_database=True)
+    export = window.export_dialog
+    export.open_filter_window()
+    filters = export.filter_window
+    wait_until(app, lambda: not filters._values_loading)
+    filters.measurement_nok_button.click()
+    filters.apply_button.click()
+    assert export.filter_state == FilterState(status_code_values=("nok",))
+
+    def selected_references():
+        rows, columns = execute_export_query(str(database), export.get_filter_query())
+        return [row[columns.index("REFERENCE")] for row in rows]
+
+    assert selected_references() == ["NOK"]
+    saved = tmp_path / "status.metroliza-workspace"
+    _save_workspace_menu(window, app, monkeypatch, saved)
+    export.clear_filters()
+    assert set(selected_references()) == {"OK", "NOK"}
+    if close_export:
+        assert export.close()
+        wait_until(app, lambda: window.export_dialog is None)
+
+    _open_workspace_menu(window, app, monkeypatch, saved)
+    export = window.export_dialog
+    assert selected_references() == ["NOK"]
+    wire = json.loads(saved.read_bytes())
+    assert wire["version"] == 4
+    assert wire["state"]["report_analysis"] == {"filter": {"status_code_values": ["nok"]}}
+
+
+def test_workspace_filter_requires_reopening_after_closing_a_different_export(window, app, tmp_path, monkeypatch):
+    from metroliza.shared.filter_state import FilterState
+
+    database = _create_workspace_reports(tmp_path, "status.sqlite", ("NOK",))
+    other = _create_workspace_reports(tmp_path, "other.sqlite", ("Other",))
+    saved = _saved_nok_workspace(tmp_path, database)
+    assert window.set_db_file(str(other))
+    window.export_button.click()
+    export = window.export_dialog
+    original_query = export.get_filter_query()
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    snapshot = window.workspace_context.snapshot
+
+    _open_workspace_menu(window, app, monkeypatch, saved)
+    assert window.workspace_context.snapshot is snapshot
+    assert window.export_dialog is export
+    assert export.db_file == str(other)
+    assert export.get_filter_query() == original_query
+    assert export.filter_state is None
+    assert any("Close Export for the other database" in warning for warning in warnings)
+
+    assert export.close()
+    wait_until(app, lambda: window.export_dialog is None)
+    _open_workspace_menu(window, app, monkeypatch, saved)
+    assert window.export_dialog.db_file == str(database)
+    assert window.export_dialog.filter_state == FilterState(status_code_values=("nok",))
+
+
+def _saved_nok_workspace(tmp_path, database):
+    from metroliza.app.workspace_file import write_workspace
+    from metroliza.reports.db import SQLiteFileBinding
+    from metroliza.shared.filter_state import FilterState
+    from metroliza.ui.workspace_context import WorkspaceSnapshot
+
+    saved = tmp_path / "status.metroliza-workspace"
+    write_workspace(saved, WorkspaceSnapshot(1, None, str(database)), "reports",
+                    database_binding=SQLiteFileBinding.capture(database),
+                    report_filter=FilterState(status_code_values=("nok",)))
+    return saved
+
+
+def test_workspace_filter_cannot_override_a_filter_edited_after_export_browse(window, app, tmp_path, monkeypatch):
+    from metroliza.shared.filter_state import FilterState
+    from metroliza.ui import export_dialog
+
+    original = _create_workspace_reports(tmp_path, "pinned.sqlite", ("Other",))
+    saved_database = _create_workspace_reports(tmp_path, "saved.sqlite", ("NOK",))
+    saved = _saved_nok_workspace(tmp_path, saved_database)
+    assert window.set_db_file(str(original))
+    window.export_button.click()
+    export = window.export_dialog
+    _open_workspace_menu(window, app, monkeypatch, saved)
+
+    monkeypatch.setattr(export_dialog.QFileDialog, "getOpenFileName", lambda *_: (str(saved_database), ""))
+    export.select_db_file()
+    assert export.db_file == window.db_file == str(saved_database)
+    export.open_filter_window()
+    filters = export.filter_window
+    wait_until(app, lambda: not filters._values_loading)
+    filters.ax_list.findItems("X", Qt.MatchFlag.MatchExactly)[0].setSelected(True)
+    filters.apply_button.click()
+    assert export.filter_state == FilterState(ax_values=("X",))
+
+    window.export_button.click()
+    assert export.filter_state == FilterState(ax_values=("X",))
+
+
+def test_open_workspace_accepts_the_verified_same_path_database_replacement(window, app, tmp_path, monkeypatch):
+    from metroliza.reports.db import SQLiteFileBinding
+    from metroliza.shared.filter_state import FilterState
+
+    database = _create_workspace_reports(tmp_path, "saved.sqlite", ("NOK",))
+    saved = _saved_nok_workspace(tmp_path, database)
+    assert window.set_db_file(str(database))
+    replacement = tmp_path / "replacement.sqlite"
+    shutil.copyfile(database, replacement)
+    replacement.replace(database)
+    current = SQLiteFileBinding.capture(database)
+    assert window._database_source_binding(str(database)) != current
+
+    _open_workspace_menu(window, app, monkeypatch, saved)
+    assert window._database_source_binding(str(database)) == current
+    window.export_button.click()
+    assert window.export_dialog.filter_state == FilterState(status_code_values=("nok",))
+    assert window.export_dialog._allow_export_start()
+
+
+def test_open_workspace_rechecks_filter_content_after_preparation(window, app, tmp_path, monkeypatch):
+    from metroliza.reports.report_repository import ReportRepository
+    from metroliza.ui import workspace_files
+
+    database = _create_workspace_reports(tmp_path, "saved.sqlite", ("NOK",))
+    other = _create_workspace_reports(tmp_path, "different.sqlite", ("Other",))
+    saved = _saved_nok_workspace(tmp_path, database)
+    assert window.set_db_file(str(other))
+    snapshot = window.workspace_context.snapshot
+    prepare = workspace_files._prepare_workspace
+    warnings = []
+
+    def prepare_then_edit(path):
+        prepared = prepare(path)
+        ReportRepository(str(database)).update_measurement_fields(1, {"meas": 9.0})
+        return prepared
+
+    monkeypatch.setattr(workspace_files, "_prepare_workspace", prepare_then_edit)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    _open_workspace_menu(window, app, monkeypatch, saved)
+    assert window.workspace_context.snapshot is snapshot
+    assert window.export_dialog is None
+    assert any("database changed" in warning for warning in warnings)
+
+
+def test_restored_filter_refuses_export_after_pinned_database_is_replaced(window, app, tmp_path, monkeypatch):
+    from metroliza.shared.filter_state import FilterState
+    from metroliza.ui import export_dialog
+
+    database = _create_workspace_reports(tmp_path, "saved.sqlite", ("NOK",))
+    other = _create_workspace_reports(tmp_path, "different.sqlite", ("Other",))
+    saved = _saved_nok_workspace(tmp_path, database)
+    _open_workspace_menu(window, app, monkeypatch, saved)
+    window.export_button.click()
+    export = window.export_dialog
+    assert export.filter_state == FilterState(status_code_values=("nok",))
+    assert window.set_db_file(str(other))
+    assert export.db_file == str(database)
+    replacement = tmp_path / "replacement.sqlite"
+    shutil.copyfile(database, replacement)
+    replacement.replace(database)
+    monkeypatch.setattr(export_dialog.QFileDialog, "getSaveFileName", lambda *_: (str(tmp_path / "unpublished.xlsx"), ""))
+    export.select_excel_file()
+    monkeypatch.setattr(export_dialog, "save_export_dialog_config", lambda *_: None)
+    submissions = []
+    monkeypatch.setattr(export, "_start_export_worker", lambda *args: submissions.append(args))
+    assert export.export_button.isEnabled()
+    export.export_button.click()
+    assert submissions == []
+    assert not (tmp_path / "unpublished.xlsx").exists()
+
+
+@pytest.mark.parametrize("change_before_snapshot", (False, True), ids=("verified_read", "content_race"))
+def test_workspace_filter_guards_the_actual_export_worker_read(
+    window, app, tmp_path, monkeypatch, change_before_snapshot,
+):
+    from openpyxl import load_workbook
+    from metroliza.reports.report_repository import ReportRepository
+    from metroliza.ui import export_dialog
+
+    database = _create_workspace_reports(tmp_path, "saved.sqlite", ("OK", "NOK"))
+    repository = ReportRepository(str(database))
+    repository.update_measurement_fields(2, {"outtol": 0.2})
+    saved = _saved_nok_workspace(tmp_path, database)
+    _open_workspace_menu(window, app, monkeypatch, saved)
+    export = window.export_dialog
+    output = tmp_path / "guarded.xlsx"
+    monkeypatch.setattr(export_dialog.QFileDialog, "getSaveFileName", lambda *_: (str(output), ""))
+    export.select_excel_file()
+    monkeypatch.setattr(export_dialog, "save_export_dialog_config", lambda *_: None)
+    submissions = []
+    monkeypatch.setattr(export, "_start_export_worker", lambda request, _started: submissions.append(request))
+    assert export.export_button.isEnabled()
+    export.export_button.click()
+    request, = submissions
+    assert request.workspace_filter_source is export.workspace_filter_source
+    worker = export_dialog.create_export_data_thread(request)
+    errors = []
+    worker.error_occurred.connect(errors.append)
+    if change_before_snapshot:
+        prepare = worker._prepare_export_snapshot
+
+        def edit_then_read():
+            repository.update_measurement_fields(2, {"meas": 9.0})
+            prepare()
+
+        monkeypatch.setattr(worker, "_prepare_export_snapshot", edit_then_read)
+    worker.run()
+
+    if change_before_snapshot:
+        assert any("saved filter's database changed" in message for message in errors)
+        assert not output.exists()
+        return
+    assert errors == []
+    with closing(load_workbook(output, read_only=True)) as workbook:
+        headers, *rows = tuple(workbook["MEASUREMENTS"].values)
+    assert [row[headers.index("REFERENCE")] for row in rows] == ["NOK"]
+    export.open_filter_window()
+    filters = export.filter_window
+    wait_until(app, lambda: not filters._values_loading)
+    filters.apply_button.click()
+    assert export.workspace_filter_source is None
+
+
+def _submit_workspace_export(export, output, monkeypatch):
+    from metroliza.ui import export_dialog
+
+    monkeypatch.setattr(export_dialog.QFileDialog, "getSaveFileName", lambda *_: (str(output), ""))
+    export.select_excel_file()
+    monkeypatch.setattr(export_dialog, "save_export_dialog_config", lambda *_: None)
+    monkeypatch.setattr(export, "_choose_output_collision", lambda *_: "replace")
+    submissions = []
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    monkeypatch.setattr(export, "_start_export_worker", lambda request, _started: submissions.append(request))
+    assert export.export_button.isEnabled()
+    export.export_button.click()
+    assert len(submissions) == 1, (warnings, export.path_readiness_label.text(), export.parent().statusBar().currentMessage())
+    request, = submissions
+    assert request.workspace_filter_source is export.workspace_filter_source
+    return export_dialog.create_export_data_thread(request)
+
+
+def _link_test_database(alias, database):
+    import errno
+
+    try:
+        alias.symlink_to(database)
+    except OSError as error:
+        if error.errno in {errno.EACCES, errno.EPERM, errno.ENOSYS, errno.ENOTSUP} or getattr(error, "winerror", None) == 1314:
+            pytest.skip("This host does not allow creation of database symlinks")
+        raise
+
+
+@pytest.mark.parametrize("alias_mode", ("saved_absolute", "picked_alias", "retarget_pinned"))
+def test_workspace_bound_worker_resolves_verified_database_alias(window, app, tmp_path, monkeypatch, alias_mode):
+    from openpyxl import load_workbook
+    from metroliza.reports.report_repository import ReportRepository
+
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    original = _create_workspace_reports(tmp_path, "saved.sqlite", ("OK", "NOK"))
+    other = _create_workspace_reports(tmp_path, "other.sqlite", ("Other",))
+    ReportRepository(str(original)).update_measurement_fields(2, {"outtol": 0.2})
+    saved = _saved_nok_workspace(documents, original)
+    relocated = original.rename(tmp_path / "relocated.sqlite")
+    alias = tmp_path / "picked.sqlite" if alias_mode == "picked_alias" else original
+    _link_test_database(alias, relocated)
+    choices = (saved, alias) if alias_mode == "picked_alias" else (saved,)
+    _open_workspace_menu(window, app, monkeypatch, *choices)
+    export = window.export_dialog
+    assert export.db_file == str(alias)
+    assert export.workspace_filter_source.path == relocated.resolve()
+
+    output = tmp_path / "alias.xlsx"
+    if alias_mode == "retarget_pinned":
+        assert window.set_db_file(str(other))
+        assert export.db_file == str(alias)
+    worker = _submit_workspace_export(export, output, monkeypatch)
+    errors = []
+    worker.error_occurred.connect(errors.append)
+    if alias_mode == "retarget_pinned":
+        alias.unlink()
+        _link_test_database(alias, other)
+    worker.run()
+
+    if alias_mode == "retarget_pinned":
+        assert any("saved filter's database changed" in message for message in errors)
+        assert not output.exists()
+        return
+    assert errors == []
+    with closing(load_workbook(output, read_only=True)) as workbook:
+        headers, *rows = tuple(workbook["MEASUREMENTS"].values)
+    assert [row[headers.index("REFERENCE")] for row in rows] == ["NOK"]
+
+
+@pytest.mark.parametrize("change", ("wal_commit", "replacement", "html_wal_commit"))
+def test_workspace_group_analysis_rejects_alias_revision_after_snapshot(window, app, tmp_path, monkeypatch, change):
+    from openpyxl import load_workbook
+    from metroliza.analytics import group_analysis_service
+    from metroliza.reports.characteristic_alias_service import upsert_characteristic_alias
+    from metroliza.reports.report_repository import ReportRepository
+    from metroliza.ui.export_dialog import ExportDialog
+
+    load_dialog_config = ExportDialog._load_dialog_config
+
+    def load_private_dialog_config(dialog):
+        dialog.config_path = tmp_path / "export-dialog.json"
+        return load_dialog_config(dialog)
+
+    monkeypatch.setattr(ExportDialog, "_load_dialog_config", load_private_dialog_config)
+
+    database = _create_workspace_reports(tmp_path, "saved.sqlite", ("REF", "REF"))
+    repository = ReportRepository(str(database))
+    for measurement_id in (1, 2):
+        repository.update_measurement_fields(measurement_id, {"outtol": 0.2})
+    upsert_characteristic_alias(str(database), "Width - X", "Original gauge", "global")
+    saved = _saved_nok_workspace(tmp_path, database)
+    _open_workspace_menu(window, app, monkeypatch, saved)
+    export = window.export_dialog
+
+    def apply_grouping(editor):
+        editor.name_input.setText("Synthetic grouped scope")
+        editor.rules_table.item(0, 0).setText("First part")
+        editor.rules_table.item(0, 1).setText("#AABBCC")
+        editor.rules_table.item(0, 2).setText('Part = "Part 1"')
+        editor.default_checkbox.setChecked(True)
+        _click_rule_button(editor, "Preview")
+        assert editor.apply_button.isEnabled()
+        _click_rule_button(editor, "Use rule grouping")
+
+    _edit_workspace_grouping(app, export, apply_grouping)
+    dashboard = tmp_path / "grouped_dashboard.html"
+    html_only = change == "html_wal_commit"
+    if html_only:
+        export.preset_combobox.setCurrentIndex(export.preset_combobox.findData("html_dashboard_only"))
+        export.apply_preset_button.click()
+    assert export._selected_group_analysis_level() == "standard"
+    assert export.workspace_filter_source is not None
+    output = dashboard if html_only else tmp_path / "grouped.xlsx"
+    worker = _submit_workspace_export(export, output, monkeypatch)
+    assert worker.export_target == ("html_dashboard" if html_only else "excel_xlsx")
+    worker.run()
+    assets = tuple(sorted(tmp_path.glob("grouped_dashboard_assets.generation-*/*")))
+    previous_outputs = {path: path.read_bytes() for path in (output, dashboard, *assets) if path.is_file()}
+    assert b"Original gauge" in previous_outputs[dashboard]
+    if not html_only:
+        with closing(load_workbook(output, read_only=True)) as workbook:
+            assert any("Original gauge" == value for row in workbook["Group Analysis"].values for value in row)
+
+    worker = _submit_workspace_export(export, output, monkeypatch)
+    errors = []
+    worker.error_occurred.connect(errors.append)
+    if change != "replacement":
+        resolve = group_analysis_service.resolve_characteristic_aliases_bulk
+        changed = []
+
+        with closing(sqlite3.connect(database)) as writer:
+            assert writer.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+
+            def resolve_then_commit(*args, **kwargs):
+                result = resolve(*args, **kwargs)
+                if not changed:
+                    upsert_characteristic_alias(str(database), "Width - X", "Changed gauge", "global", connection=writer)
+                    assert database.with_name(f"{database.name}-wal").stat().st_size > 0
+                    changed.append(True)
+                return result
+
+            monkeypatch.setattr(group_analysis_service, "resolve_characteristic_aliases_bulk", resolve_then_commit)
+            worker.run()
+        assert changed
+    else:
+        replacement = tmp_path / "replacement.sqlite"
+        shutil.copyfile(database, replacement)
+        upsert_characteristic_alias(str(replacement), "Width - X", "Changed gauge", "global")
+        write_groups = worker._write_group_analysis_outputs
+
+        def replace_then_write(*args):
+            try:
+                replacement.replace(database)
+            except PermissionError:
+                if os.name != "nt":
+                    raise
+                upsert_characteristic_alias(str(database), "Width - X", "Changed gauge", "global")
+            return write_groups(*args)
+
+        monkeypatch.setattr(worker, "_write_group_analysis_outputs", replace_then_write)
+        worker.run()
+
+    current_outputs = {path: path.read_bytes() for path in previous_outputs}
+    assert current_outputs == previous_outputs, {"changed_alias_published": b"Changed gauge" in current_outputs[dashboard]}
+    assert tuple(sorted(tmp_path.glob("grouped_dashboard_assets.generation-*/*"))) == assets
+    assert any("saved filter's database changed" in message for message in errors)
+
+
 def test_workspace_menu_opens_copied_folder_without_relink(window, app, tmp_path, monkeypatch):
     from metroliza.reports.report_grouping_rules import ReportGroupRule, ReportGroupingPreset
     from metroliza.ui import workspace_files
@@ -1596,16 +1998,28 @@ def test_workspace_open_preserves_grouping_edited_while_reading_the_file(window,
     assert any("workspace changed while this file was opening" in message for message in warnings)
 
 
-@pytest.mark.parametrize("when", ["before_worker", "after_capture", "before_publication"])
-def test_workspace_save_keeps_previous_file_if_approved_database_is_replaced(window, app, tmp_path, monkeypatch, when):
+@pytest.mark.parametrize(("when", "settings"), [
+    ("before_worker", "grouping"), ("after_capture", "grouping"),
+    ("before_publication", "grouping"), ("before_publication", "filter"),
+])
+def test_workspace_save_keeps_previous_file_if_approved_database_is_replaced(
+    window, app, tmp_path, monkeypatch, when, settings,
+):
     from metroliza.app import workspace_file
+    from metroliza.reports.report_query_service import build_measurement_filter_query
+    from metroliza.shared.filter_state import FilterState
     from metroliza.ui import workspace_files
 
     database = _create_workspace_reports(tmp_path, "grouping.sqlite", ("001",))
     replacement = _create_workspace_reports(tmp_path, "replacement.sqlite", ("changed",))
     assert window.set_db_file(str(database))
     window.launch_export_dialog(whole_database=True)
-    _edit_workspace_grouping(app, window.export_dialog, _keep_workspace_draft)
+    export = window.export_dialog
+    if settings == "grouping":
+        _edit_workspace_grouping(app, export, _keep_workspace_draft)
+    else:
+        export.set_filter_query(build_measurement_filter_query(status_code_values=("nok",)))
+        export.set_filter_state(FilterState(status_code_values=("nok",)))
     target = tmp_path / "draft.metroliza-workspace"
     _save_workspace_menu(window, app, monkeypatch, target)
     previous = target.read_bytes()

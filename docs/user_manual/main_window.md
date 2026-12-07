@@ -118,7 +118,16 @@ for the current database. **Help** provides manuals, release notes and support a
 ## Move or copy a saved Reports workspace
 
 Use **File → Save workspace…** to save the Reports source and database locations,
-the current page, and any Reports grouping rule draft. For a portable workspace,
+the current page, and any Reports grouping rule draft. A workspace also saves
+**Only NOK measurements** when that is the sole applied filter for the whole
+Reports database. Opening that workspace shows the saved filter in Export for
+the verified database. If Export is open on another database, close Export and
+open the workspace again. In an Export window already using the saved database,
+close the filter and grouping editors and clear applied grouping before reopening.
+If the database changes while the restored filter is active, reopen the workspace
+with an unchanged input or apply the filter again to the current database.
+Save other filters as presets. Preview and apply reopened grouping drafts again.
+For a portable workspace,
 save the file beside your report folder or archive and SQLite database. You can
 also keep those items in subfolders. Finish any work using the database before
 saving and copying the workspace. Copy the whole folder without rearranging its
@@ -133,8 +142,8 @@ paths. When opening a workspace, Metroliza asks you to locate an input if its
 path belongs to the other operating system, if it is missing, or if its contents
 have changed since saving. Choose the original or an unchanged copy.
 Metroliza can still open older workspace files. Save a workspace again to use
-the current content check. Opening a newly saved workspace requires support
-for workspace version 3.
+the current content check. A workspace with a saved NOK filter requires support
+for workspace version 4. Location and grouping-only files use version 3.
 
 Opening may take longer for a large report folder or database. The content check
 reads the database file and any non-empty SQLite write-ahead log. A checkpoint

@@ -11,7 +11,7 @@ import sqlite3
 
 import metroliza.shared.custom_logger as custom_logger
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
-from metroliza.reports.db import read_sql_dataframe
+from metroliza.reports.db import read_sql_dataframe, sqlite_readonly_connection_scope
 from metroliza.tabular.data_grouping_service import (
     build_grouping_row_index,
     native_group_color_assignment,
@@ -211,6 +211,21 @@ _GROUPING_LOAD_STOP_WAIT_MS = 2000
 _GROUPING_LOAD_THREAD_CLASS = None
 
 
+def _read_grouping_dataframe(db_file, filter_query, source=None, should_cancel=None):
+    if source is None:
+        ensure_report_schema(db_file)
+    if should_cancel is not None and should_cancel():
+        return None
+    if source is None:
+        return load_grouping_dataframe(read_sql_dataframe, db_file, filter_query)
+    source.require(db_file)
+    with sqlite_readonly_connection_scope(str(source.path), existing_identity=source.identity) as connection:
+        reader = functools.partial(read_sql_dataframe, connection=connection)
+        frame = load_grouping_dataframe(reader, db_file, filter_query)
+    source.require(db_file)
+    return frame
+
+
 def _grouping_load_thread_class():
     """Return the loader thread class (built on first use so that stubbed Qt modules still import)."""
     global _GROUPING_LOAD_THREAD_CLASS
@@ -225,11 +240,12 @@ def _grouping_load_thread_class():
         loaded = pyqtSignal(int, object)
         failed = pyqtSignal(int, object)
 
-        def __init__(self, *, request_id, db_file, filter_query):
+        def __init__(self, *, request_id, db_file, filter_query, workspace_source=None):
             super().__init__()
             self.request_id = request_id
             self.db_file = db_file
             self.filter_query = filter_query
+            self.workspace_source = workspace_source
 
         def release(self):
             """Drop the registry reference once the thread has finished."""
@@ -237,10 +253,9 @@ def _grouping_load_thread_class():
 
         def run(self):
             try:
-                ensure_report_schema(self.db_file)
-                if self.isInterruptionRequested():
-                    return
-                frame = load_grouping_dataframe(read_sql_dataframe, self.db_file, self.filter_query)
+                frame = _read_grouping_dataframe(
+                    self.db_file, self.filter_query, self.workspace_source, self.isInterruptionRequested,
+                )
             except Exception as exc:  # reported to the GUI thread, which owns logging and widgets
                 if not self.isInterruptionRequested():
                     self.failed.emit(self.request_id, exc)
@@ -363,6 +378,7 @@ class DataGrouping(QDialog):
             request_id=self._load_request_id,
             db_file=self.db_file,
             filter_query=filter_query,
+            workspace_source=getattr(self.parent(), "workspace_filter_source", None),
         )
         self._load_thread = thread
         # SQL reads finish natively even after dialog cancellation.
@@ -1014,8 +1030,8 @@ class DataGrouping(QDialog):
         try:
             initial_filter_query = getattr(self, "_initial_grouping_filter_query", None)
             filter_query = initial_filter_query() if callable(initial_filter_query) else None
-            ensure_report_schema(self.db_file)
-            self.df = load_grouping_dataframe(read_sql_dataframe, self.db_file, filter_query)
+            source = getattr(self.parent(), "workspace_filter_source", None)
+            self.df = _read_grouping_dataframe(self.db_file, filter_query, source)
             self._invalidate_grouping_cache()
         except (sqlite3.Error, ValueError, TypeError) as e:
             self.log_and_exit(e)

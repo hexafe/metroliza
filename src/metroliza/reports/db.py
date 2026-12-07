@@ -249,6 +249,52 @@ class SQLiteFileBinding:
         _require_database_identity(self.path, self.identity, include_empty=True)
 
 
+def file_stat_stamp(path):
+    stat_result = Path(path).stat()
+    return [stat_result.st_dev, stat_result.st_ino, stat_result.st_size, stat_result.st_mtime_ns]
+
+
+def capture_sqlite_source_stamp(source):
+    """Record file identity and revision, including the non-empty SQLite WAL."""
+    try:
+        path = Path(source)
+        wal = path.with_name(path.name + "-wal")
+        live = file_stat_stamp(wal) if wal.is_file() and wal.stat().st_size else None
+        return [file_stat_stamp(path), live]
+    except (TypeError, OSError):
+        return None
+
+
+def _require_sqlite_source_stamp(path):
+    stamp = capture_sqlite_source_stamp(path)
+    if stamp is None:
+        raise DatabaseSourceChanged("The selected database changed or is no longer available.")
+    return tuple(tuple(entry) if entry is not None else None for entry in stamp)
+
+
+@dataclass(frozen=True)
+class SQLiteSnapshotBinding(SQLiteFileBinding):
+    """Bind a database selection to matching main and WAL file revisions."""
+
+    stamp: tuple[tuple[int, ...] | None, ...]
+
+    @classmethod
+    def from_binding(cls, binding: SQLiteFileBinding):
+        binding.require(binding.path)
+        if type(binding) is cls:
+            return binding
+        return cls(binding.path, binding.identity, _require_sqlite_source_stamp(binding.path))
+
+    @property
+    def file_binding(self) -> SQLiteFileBinding:
+        return SQLiteFileBinding(self.path, self.identity)
+
+    def require(self, db_path: str | Path) -> None:
+        super().require(db_path)
+        if _require_sqlite_source_stamp(self.path) != self.stamp:
+            raise DatabaseSourceChanged("The selected database changed. Select it again.")
+
+
 @dataclass(frozen=True)
 class _CreatedReportDatabase:
     """Keep the exclusive creation inode alive until its owner accepts the file."""

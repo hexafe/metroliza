@@ -48,7 +48,9 @@ from metroliza.exporting.export_summary_render_pool import (
     iter_summary_render_results,
 )
 import metroliza.shared.custom_logger as custom_logger
-from metroliza.reports.db import execute_select_with_columns, read_sql_query_result, sqlite_report_schema_connection_scope
+from metroliza.reports.db import (
+    DatabaseSourceChanged, execute_select_with_columns, read_sql_query_result, sqlite_report_schema_connection_scope,
+)
 from metroliza.shared.diagnostic_events import (
     ExportFailureBackend, ExportFailureCode, ExportFailureStage,
     build_export_failure_diagnostic,
@@ -3674,6 +3676,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         validated_request = validate_export_request(export_request)
         self._export_scope_request = validated_request
         self._typed_report_scope = validated_request.typed_report_scope
+        self._workspace_filter_source = validated_request.workspace_filter_source
         self._grouping_rule_source = validated_request.grouping_rule_source
         self.replace_outputs = validated_request.replace_outputs
         self.copy_output_from = getattr(validated_request, "copy_output_from", None)
@@ -4197,8 +4200,9 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         self._report_selection = ()
         typed = getattr(self, "_typed_report_scope", None)
         rule_source = getattr(self, "_grouping_rule_source", None)
+        workspace_source = getattr(self, "_workspace_filter_source", None)
         if self._db_connection is None:
-            if typed is not None or rule_source is not None:
+            if typed is not None or rule_source is not None or workspace_source is not None:
                 raise ValueError("This report scope requires its report database connection.")
             self._active_export_query = self.filter_query
             self._cached_export_filtered_df = None
@@ -4224,7 +4228,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 self._index_export_snapshot(snapshot_table_name)
                 snapshot_source = prepare_snapshot_partition_source(self._db_connection, snapshot_table_name)
         except Exception:
-            if typed is not None or rule_source is not None:
+            if typed is not None or rule_source is not None or workspace_source is not None:
                 self._discard_failed_export_snapshot(snapshot_table_name)
                 raise
             if getattr(self, "_approved_report_ids", ()):
@@ -5209,14 +5213,22 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             identity = getattr(self, "_existing_database_identity", None)
             typed = getattr(self, "_typed_report_scope", None)
             rule_source = getattr(self, "_grouping_rule_source", None)
-            if typed is not None or rule_source is not None:
+            workspace_source = getattr(self, "_workspace_filter_source", None)
+            scoped_read = typed is not None or rule_source is not None or workspace_source is not None
+            if scoped_read:
                 from metroliza.reports.db import sqlite_readonly_connection_scope
 
                 if typed is not None:
                     typed.require_current_database(self.db_file)
                 if rule_source is not None:
                     rule_source.require_current(self.db_file, self._export_scope_request.filter_query)
-                database_scope = sqlite_readonly_connection_scope(self.db_file, timeout_s=1.0)
+                source_options = {}
+                read_path = self.db_file
+                if workspace_source is not None:
+                    workspace_source.require(self.db_file)
+                    source_options["existing_identity"] = workspace_source.identity
+                    read_path = str(workspace_source.path)
+                database_scope = sqlite_readonly_connection_scope(read_path, timeout_s=1.0, **source_options)
             elif identity is None:
                 database_scope = sqlite_report_schema_connection_scope(self.db_file)
             else:
@@ -5227,10 +5239,14 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 )
             with database_scope as connection:
                 self._db_connection = connection
-                if identity is None and typed is None and rule_source is None:
+                if identity is None and not scoped_read:
                     ensure_report_schema(self.db_file, connection=connection, retries=5, retry_delay_s=1)
+                if workspace_source is not None:
+                    workspace_source.require(self.db_file)
                 self._prepare_export_snapshot()
-                if (typed is not None or rule_source is not None) and self._check_canceled():
+                if workspace_source is not None:
+                    workspace_source.require(self.db_file)
+                if scoped_read and self._check_canceled():
                     return
 
                 self._emit_stage_progress('preparing_query', 0.0)
@@ -6225,7 +6241,14 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
 
         group_analysis_cancelled = _export_module.GroupAnalysisCancelled
         payload_start = time.perf_counter()
+        workspace_source = getattr(self, "_workspace_filter_source", None)
+        alias_options = {}
         try:
+            if workspace_source is not None:
+                if self._db_connection is None:
+                    raise DatabaseSourceChanged("The checked database connection is unavailable.")
+                workspace_source.require(self.db_file)
+                alias_options["alias_connection"] = self._db_connection
             payload = _export_module.build_group_analysis_payload(
                 grouped_export_df,
                 requested_scope=requested_scope,
@@ -6236,8 +6259,11 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 progress_callback=emit_group_analysis_progress,
                 should_cancel=self._check_canceled,
                 include_chart_payloads=(mode == 'standard'),
+                **alias_options,
                 **({'group_descriptors': group_descriptors} if group_descriptors else {}),
             )
+            if workspace_source is not None:
+                workspace_source.require(self.db_file)
         except group_analysis_cancelled:
             self._check_canceled()
             return
@@ -7724,6 +7750,8 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
 
             if isinstance(exception, ReportGroupingSourceChanged):
                 message = str(exception)
+        if getattr(self, "_workspace_filter_source", None) is not None and isinstance(exception, DatabaseSourceChanged):
+            message = "The saved filter's database changed. Reopen the workspace or apply a new filter."
         try:
             custom_logger.handle_exception(
                 exception, behavior=custom_logger.LOG_ONLY,
