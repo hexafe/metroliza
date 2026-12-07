@@ -86,18 +86,23 @@ def test_reports_combined_descriptive_summary_uses_only_eligible_measurements():
 
 
 @pytest.mark.parametrize(('left', 'right', 'mean', 'sample_sd'), [
-    pytest.param(-1e-200, 1e-200, 0.0, sqrt(2) * 1e-200, id='tiny-spread'),
-    pytest.param(-ulp(0.0), 2 * ulp(0.0), 0.0, 2 * ulp(0.0), id='subnormal-spread'),
-    pytest.param(-1e155, 1e155, 0.0, sqrt(2) * 1e155, id='large-spread'),
-    pytest.param(1e16, 1e16 + 2, 1e16, sqrt(2), id='close-large-means'),
-    pytest.param(1e308, 1e308, 1e308, 0.0, id='equal-large-means'),
-    pytest.param(-1e308, 1e308, 0.0, sqrt(2) * 1e308, id='overflowing-offset'),
-    pytest.param(-1.5e308, 1.5e308, 0.0, None, id='unrepresentable-spread'),
+    pytest.param((-1e-200,), (1e-200,), 0.0, sqrt(2) * 1e-200, id='tiny-spread'),
+    pytest.param((-ulp(0.0),), (2 * ulp(0.0),), 0.0, 2 * ulp(0.0), id='subnormal-spread'),
+    pytest.param((-1e155,), (1e155,), 0.0, sqrt(2) * 1e155, id='large-spread'),
+    pytest.param((1e16,), (1e16 + 2,), 1e16, sqrt(2), id='close-large-means'),
+    pytest.param((1e308,), (1e308,), 1e308, 0.0, id='equal-large-means'),
+    pytest.param((-1e308,), (1e308,), 0.0, sqrt(2) * 1e308, id='overflowing-offset'),
+    pytest.param((-1.5e308,), (1.5e308,), 0.0, None, id='unrepresentable-spread'),
+    pytest.param((1e16, 1e16 + 2), (1e16,), 1e16, sqrt(4 / 3), id='close-within-group'),
+    pytest.param((-1e-200, 1e-200), (0.0,), 0.0, 1e-200, id='tiny-within-group'),
 ])
 @pytest.mark.filterwarnings('ignore::RuntimeWarning')
 def test_reports_combined_descriptive_summary_preserves_finite_range(left, right, mean, sample_sd):
     measurements = RowTable(
-        rows=(('R1', 'Width', 'A', left, -1e156, 0, 1e156), ('R1', 'Width', 'B', right, -1e156, 0, 1e156)),
+        rows=tuple(
+            ('R1', 'Width', group, value, -1e156, 0, 1e156)
+            for group, values in (('A', left), ('B', right)) for value in values
+        ),
         columns=('REFERENCE', 'HEADER', 'GROUP', 'MEAS', 'LSL', 'NOMINAL', 'USL'),
     )
     prepared = prepare_report_group_analysis(
@@ -106,8 +111,11 @@ def test_reports_combined_descriptive_summary_preserves_finite_range(left, right
     payload, _ = analyze_report_groups(prepared)
     metric, = payload['metric_rows']
     assert metric['pooled_descriptive_stats'] == {
-        'n': 2, 'mean': mean, 'std': None if sample_sd is None else pytest.approx(sample_sd, rel=1e-14, abs=0.0),
-        'min': left, 'max': right,
+        'n': len(left) + len(right),
+        'mean': mean,
+        'std': None if sample_sd is None else pytest.approx(sample_sd, rel=1e-14, abs=0.0),
+        'min': min(left + right),
+        'max': max(left + right),
     }
 
 

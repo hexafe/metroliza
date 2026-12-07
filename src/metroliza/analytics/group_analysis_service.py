@@ -22,7 +22,8 @@ These fields are additive and optional so existing consumers can ignore them.
 from __future__ import annotations
 
 import math
-from fractions import Fraction
+import statistics
+from itertools import chain
 
 import numpy as np
 
@@ -31,7 +32,6 @@ from metroliza.analytics.grouping_labels import GroupDescriptor, normalize_defau
 from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric
 from metroliza.analytics.row_table import RowTable, coerce_to_row_table
 from metroliza.reports.characteristic_alias_service import resolve_characteristic_aliases_bulk
-from metroliza.shared.numeric_coercion import coerce_finite_float
 
 _SKIP_REASON_MESSAGES = {
     'forced_single_reference_scope_mismatch': (
@@ -1739,61 +1739,28 @@ def _build_metric_descriptive_stage(*, metric_partition):
     }
 
 
-def _scaled_group_mean_offsets(means):
-    anchor = means[0]
-    offsets = [mean - anchor for mean in means]
-    scale = max(
-        abs(offset) if math.isfinite(offset) else max(abs(mean), abs(anchor))
-        for mean, offset in zip(means, offsets)
-    )
-    if not scale:
-        return offsets, 0.0
-    # Subtract first to preserve close differences, and scale first if subtraction overflowed.
-    scaled = [
-        offset / scale if math.isfinite(offset) else mean / scale - anchor / scale
-        for mean, offset in zip(means, offsets)
-    ]
-    return scaled, scale
+def _pooled_descriptive_stats(grouped_values):
+    """Stream the metric's already-normalized finite measurements across groups."""
+    groups = tuple(values for values in grouped_values.values() if values.size)
+    if not groups:
+        return {'n': 0, 'mean': None, 'std': None, 'min': None, 'max': None}
 
-
-def _pooled_sample_std(rows, offsets, mean_offset, offset_scale, total_n):
-    spreads = [coerce_finite_float(row.std) if row.n > 1 else 0.0 for row in rows]
-    if total_n == 1 or any(spread is None for spread in spreads):
-        return None
-    scale = max(offset_scale, max(spreads))
-    if not scale:
-        return 0.0
-
-    offset_ratio = offset_scale / scale
-    sum_squares = math.fsum(
-        (row.n - 1) * (spread / scale) ** 2
-        + row.n * ((offset - mean_offset) * offset_ratio) ** 2
-        for row, spread, offset in zip(rows, spreads, offsets)
-    )
-    return coerce_finite_float(math.sqrt(sum_squares / (total_n - 1)) * scale)
-
-
-def _pooled_descriptive_stats(rows):
-    """Use unrounded group summaries for the combined sample without copying observations."""
-    total_n = sum(row.n for row in rows)
-    summary = {
+    total_n = sum(values.size for values in groups)
+    sample_mean = statistics.mean(map(float, chain.from_iterable(groups)))
+    sample_sd = None
+    if total_n > 1:
+        try:
+            sample_sd = statistics.stdev(map(float, chain.from_iterable(groups)))
+        except OverflowError:
+            # The sample SD can exceed the float range even for finite inputs.
+            pass
+    return {
         'n': total_n,
-        'mean': None,
-        'std': None,
-        'min': coerce_finite_float(min((row.minimum for row in rows), default=None)),
-        'max': coerce_finite_float(max((row.maximum for row in rows), default=None)),
+        'mean': sample_mean,
+        'std': sample_sd,
+        'min': float(min(values.min() for values in groups)),
+        'max': float(max(values.max() for values in groups)),
     }
-    means = [coerce_finite_float(row.mean) for row in rows]
-    if not total_n or any(mean is None for mean in means):
-        return summary
-
-    offsets, scale = _scaled_group_mean_offsets(means)
-    mean_offset = math.fsum(row.n * offset for row, offset in zip(rows, offsets)) / total_n
-    # Round the weighted group means once, after division. The sum can exceed
-    # float range or cancel across widely different magnitudes.
-    summary['mean'] = float(sum(Fraction(mean) * row.n for row, mean in zip(rows, means)) / total_n)
-    summary['std'] = _pooled_sample_std(rows, offsets, mean_offset, scale, total_n)
-    return summary
 
 
 def _build_metric_pairwise_stage(*, metric_partition, alpha, correction_method):
@@ -1969,7 +1936,7 @@ def _assemble_metric_payload(
         _identify_pairwise_groups(pairwise_rows, group_index)
     if include_pooled_descriptive_stats:
         metric_payload['pooled_descriptive_stats'] = _pooled_descriptive_stats(
-            package_analysis['result'].descriptive_stats,
+            metric_partition['grouped_values'],
         )
     return metric_payload
 
