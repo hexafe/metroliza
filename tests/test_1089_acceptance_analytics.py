@@ -617,6 +617,30 @@ def test_group_preview_hides_ambiguous_shortened_manual_labels():
     assert project_report_group_analysis_preview(payload, workbook_sheet_name=None) is None
 
 
+@pytest.mark.parametrize("west_suffix", ["Z", "Y"])
+def test_group_preview_checks_shortened_labels_against_the_third_group(west_suffix):
+    from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
+
+    prefix = "A" * 39
+    east = prefix + "East" + "Z" * 40
+    north = prefix + "North"
+    west = prefix + "West" + west_suffix * 40
+    rows = _equal_measurement_group_rows((east, north, west))
+    for row in rows:
+        row["MEAS"] = 9.9 if row["GROUP"] == east else 10.1
+    payload = build_group_analysis_payload(rows, analysis_level="light")
+    metric, = payload["metric_rows"]
+    first, _, third = metric["pairwise_rows"]
+    assert (first["group_a"], first["group_b"], first["difference_label"]) == (east, north, "DIFFERENCE")
+    assert (third["group_a"], third["group_b"], third["difference_label"]) == (north, west, "NO DIFFERENCE")
+    preview = project_report_group_analysis_preview(payload, workbook_sheet_name=None)
+    if west_suffix == "Z":
+        assert preview is None
+    else:
+        assert f"{prefix}…{'Z' * 40} (N=5) vs {north} (N=5)" in preview.text
+        assert preview.text.splitlines()[-1] == "DIFFERENCE"
+
+
 def test_group_preview_does_not_conclude_no_difference_when_dunn_is_unavailable():
     from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
 
