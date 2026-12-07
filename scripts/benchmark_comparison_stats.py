@@ -13,6 +13,7 @@ from contextlib import ExitStack, contextmanager
 from importlib.machinery import ExtensionFileLoader
 from itertools import combinations
 from pathlib import Path
+from types import BuiltinFunctionType
 
 import numpy as np
 
@@ -21,6 +22,7 @@ from metroliza.native_bridges import comparison_stats_native as native_bridge
 
 _BACKEND_ENV = ('METROLIZA_COMPARISON_STATS_BACKEND', 'METROLIZA_COMPARISON_STATS_CI_BACKEND')
 _NATIVE_MODULE = '_metroliza_comparison_stats_native'
+_NATIVE_ENTRY_POINTS = ('pairwise_stats', 'bootstrap_percentile_ci', 'bootstrap_percentile_ci_batch')
 _NUMERIC_FIELDS = ('p_value', 'adjusted_p_value', 'effect_size', 'omnibus_effect_size')
 _INTERVAL_FIELDS = ('effect_size_ci', 'omnibus_effect_size_ci')
 
@@ -53,10 +55,25 @@ def _comparison_backend(backend: str):
                 os.environ[name] = value
 
 
+def _bridge_uses_native_entry_point(module, symbol: str) -> bool:
+    function = getattr(module, symbol, None)
+    return (
+        isinstance(function, BuiltinFunctionType)
+        and function.__self__ is module
+        and function is getattr(native_bridge, f'_native_{symbol}', None)
+    )
+
+
 def _compiled_native_available() -> bool:
-    module = sys.modules.get(_NATIVE_MODULE)
-    loader = getattr(getattr(module, '__spec__', None), 'loader', None)
-    return isinstance(loader, ExtensionFileLoader) and native_bridge.native_backend_available()
+    # Maturin wheels may re-export compiled functions from a same-named child module.
+    for name in (_NATIVE_MODULE, f'{_NATIVE_MODULE}.{_NATIVE_MODULE}'):
+        module = sys.modules.get(name)
+        loader = getattr(getattr(module, '__spec__', None), 'loader', None)
+        if isinstance(loader, ExtensionFileLoader) and all(
+            _bridge_uses_native_entry_point(module, symbol) for symbol in _NATIVE_ENTRY_POINTS
+        ):
+            return True
+    return False
 
 
 def _checked_native_call(function, expected_sizes, calls: set[str], name: str):

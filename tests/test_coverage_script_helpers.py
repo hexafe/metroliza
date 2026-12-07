@@ -3,8 +3,10 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
 import sys
+from importlib.machinery import ExtensionFileLoader, ModuleSpec
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import URLError
@@ -455,17 +457,44 @@ def test_benchmark_comparison_stats_main_writes_payload(tmp_path, monkeypatch, c
     assert backend_env[1] not in os.environ
 
 
+@pytest.mark.parametrize('wrapped', [False, True])
+def test_benchmark_comparison_stats_accepts_compiled_bridge_layouts(monkeypatch, wrapped):
+    benchmark = benchmark_comparison_stats
+    package = benchmark._NATIVE_MODULE
+    nested = f'{package}.{package}'
+    monkeypatch.setitem(sys.modules, package, SimpleNamespace() if wrapped else math)
+    if wrapped:
+        monkeypatch.setitem(sys.modules, nested, math)
+    else:
+        monkeypatch.delitem(sys.modules, nested, raising=False)
+    # Model extension loader metadata and use real C builtins for endpoint identity.
+    # The interpreter itself may compile math into the executable.
+    monkeypatch.setattr(math, '__spec__', ModuleSpec('math', ExtensionFileLoader('math', 'math.so')))
+    for symbol, function in zip(benchmark._NATIVE_ENTRY_POINTS, (math.sin, math.cos, math.tan), strict=True):
+        monkeypatch.setattr(math, symbol, function, raising=False)
+        monkeypatch.setattr(benchmark.native_bridge, f'_native_{symbol}', function)
+    assert benchmark._compiled_native_available()
+
+    monkeypatch.setattr(benchmark.native_bridge, '_native_pairwise_stats', lambda *_: [])
+    assert not benchmark._compiled_native_available()
+
+
 def test_benchmark_comparison_stats_rejects_noncompiled_backend(tmp_path, monkeypatch, capsys):
     benchmark = benchmark_comparison_stats
-    # An importable wrapper with callable symbols cannot qualify as a compiled backend.
-    monkeypatch.setitem(sys.modules, benchmark._NATIVE_MODULE, SimpleNamespace())
-    monkeypatch.setattr(benchmark.native_bridge, 'native_backend_available', lambda: True)
+    package = benchmark._NATIVE_MODULE
+    # The wrapper and bridge both expose callable symbols, all backed by Python.
+    python_functions = dict.fromkeys(benchmark._NATIVE_ENTRY_POINTS, lambda *_: [])
+    monkeypatch.setitem(sys.modules, package, SimpleNamespace(**python_functions))
+    monkeypatch.delitem(sys.modules, f'{package}.{package}', raising=False)
+    for symbol, function in python_functions.items():
+        monkeypatch.setattr(benchmark.native_bridge, f'_native_{symbol}', function)
     output_path = tmp_path / 'comparison.json'
+    output_path.write_bytes(b'prior receipt')
     with pytest.raises(SystemExit) as error:
         benchmark.main(['--require-native', '--output-json', str(output_path)])
     assert error.value.code == 2
     assert 'compiled comparison-stats extension' in capsys.readouterr().err
-    assert not output_path.exists()
+    assert output_path.read_bytes() == b'prior receipt'
 
 
 @pytest.mark.parametrize('defect', [None, 'changed_p_value', 'changed_timed_p_value', 'missing_ci_result'])
