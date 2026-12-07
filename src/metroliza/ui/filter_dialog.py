@@ -1574,7 +1574,11 @@ class FilterDialog(QDialog):
         self.filter_tabs.setEnabled(False)
         self.reset_button.setEnabled(False)
         self._refresh_filter_summary()
-        loader = FilterValuesLoader(self._value_request, self.db_file, filter_query, specs)
+        active_source = getattr(self.parent(), "_active_workspace_filter_source", None)
+        loader = FilterValuesLoader(
+            self._value_request, self.db_file, filter_query, specs,
+            source=active_source() if active_source is not None else None,
+        )
         self._value_loader = loader
         loader.values_ready.connect(self._receive_filter_values)
         loader.load_failed.connect(self._filter_values_failed)

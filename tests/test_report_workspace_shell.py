@@ -1462,6 +1462,43 @@ def _link_test_database(alias, database):
         raise
 
 
+def test_workspace_filter_cancel_preserves_only_nok_export(window, app, tmp_path, monkeypatch):
+    from openpyxl import load_workbook
+    from metroliza.reports.report_repository import ReportRepository
+    from metroliza.shared.filter_state import FilterState
+    from metroliza.ui.filter_values_loader import _RUNNING_LOADERS
+
+    database = _create_workspace_reports(tmp_path, "saved.sqlite", ("OK", "NOK"))
+    ReportRepository(str(database)).update_measurement_fields(2, {"outtol": 0.2})
+    _open_workspace_menu(window, app, monkeypatch, _saved_nok_workspace(tmp_path, database))
+    export = window.export_dialog
+    source = export.workspace_filter_source
+    source.require(database)
+
+    export.open_filter_window()
+    filters = export.filter_window
+    wait_until(app, lambda: not filters._values_loading)
+    assert not filters._values_error
+    assert [filters.reference_list.item(index).text() for index in range(filters.reference_list.count())] == [
+        "SELECT ALL", "NOK",
+    ]
+    filters.cancel_button.click()
+    wait_until(app, lambda: not filters.isVisible() and not _RUNNING_LOADERS)
+    assert export.filter_state == FilterState(status_code_values=("nok",))
+    assert export.workspace_filter_source is source
+    source.require(database)
+
+    output = tmp_path / "after-cancel.xlsx"
+    worker = _submit_workspace_export(export, output, monkeypatch)
+    errors = []
+    worker.error_occurred.connect(errors.append)
+    worker.run()
+    assert errors == []
+    with closing(load_workbook(output, read_only=True)) as workbook:
+        headers, *rows = tuple(workbook["MEASUREMENTS"].values)
+    assert [row[headers.index("REFERENCE")] for row in rows] == ["NOK"]
+
+
 @pytest.mark.parametrize("alias_mode", ("saved_absolute", "picked_alias", "retarget_pinned"))
 def test_workspace_bound_worker_resolves_verified_database_alias(window, app, tmp_path, monkeypatch, alias_mode):
     from openpyxl import load_workbook
