@@ -411,11 +411,16 @@ def validate_handoff_workspace(root: str | Path) -> HandoffIntegrityReport:
         except json.JSONDecodeError as exc:
             checks.append(_check("manifest_json_readable", False, str(exc)))
 
+    schema_version = manifest.get("schema_version")
     package_type = str(manifest.get("package_type") or "")
     plugin_id = str(manifest.get("plugin_id") or "")
     checks.extend(
         [
-            _check("manifest_schema_version", manifest.get("schema_version") == 1, "expected schema_version=1"),
+            _check(
+                "manifest_schema_version",
+                type(schema_version) is int and schema_version == 1,
+                "expected schema_version=1 (integer)",
+            ),
             _check(
                 "manifest_package_type",
                 package_type in {"declarative_profile", "python_plugin"},

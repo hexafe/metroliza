@@ -264,8 +264,8 @@ def _profile_policy_checks(payload: dict[str, Any]) -> list[ProfileCheck]:
     checks.append(
         _check(
             "schema_version_supported",
-            schema_version == PROFILE_SCHEMA_VERSION or _uses_declared_source_units(schema_version),
-            f"expected {PROFILE_SCHEMA_VERSION} or {_SOURCE_UNIT_PROFILE_SCHEMA_VERSION}, got {schema_version!r}",
+            type(schema_version) is int and schema_version in (PROFILE_SCHEMA_VERSION, _SOURCE_UNIT_PROFILE_SCHEMA_VERSION),
+            f"expected {PROFILE_SCHEMA_VERSION} or {_SOURCE_UNIT_PROFILE_SCHEMA_VERSION} (integers), got {schema_version!r}",
         )
     )
     checks.append(_check("plugin_section_present", bool(plugin), "plugin section is required"))

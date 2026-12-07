@@ -120,6 +120,26 @@ def test_declarative_profile_validates_and_parses_expected_results(tmp_path):
     assert report.contract_reports[0].passed is True
 
 
+@pytest.mark.parametrize("schema_version", ["true", "1.0", "2.0", '"1"', "99"])
+def test_declarative_profile_rejects_unsupported_schema_version(tmp_path, schema_version):
+    profile_path, sample_path, expected_path = _write_fixture(tmp_path)
+    profile_path.write_text(
+        _profile_text().replace("schema_version: 1", f"schema_version: {schema_version}"),
+        encoding="utf-8",
+    )
+
+    report = validate_profile_file(profile_path)
+
+    assert not report.passed
+    assert not report.contract_reports
+    failed_check, = (check for check in report.checks if not check.passed)
+    assert failed_check.name == "schema_version_supported"
+    assert "expected 1 or 2" in failed_check.detail
+    with pytest.raises(ValueError, match="profile validation failed for supplier_alpha"):
+        install_profile(profile_path, sample_paths=(sample_path,), expected_results_ref=expected_path, home=tmp_path)
+    assert not approved_profiles_dir(home=tmp_path).exists()
+
+
 def test_declarative_profile_preserves_multiline_report_field_patterns(tmp_path):
     profile_path, sample_path, expected_path = _write_fixture(tmp_path)
     profile_path.write_text(
@@ -297,6 +317,29 @@ def test_declarative_profile_install_writes_approval_and_loads_parser(tmp_path):
     parsed = parser.parse_to_v2()
     assert parsed.report.reference == "REF123"
     assert parsed.blocks[0].dimensions[0].measured == 10.02
+
+
+def test_approved_profile_loader_rejects_a_previously_accepted_boolean_schema_version(tmp_path):
+    profile_path, sample_path, expected_path = _write_fixture(tmp_path)
+    installed = install_profile(
+        profile_path,
+        sample_paths=(sample_path,),
+        expected_results_ref=expected_path,
+        home=tmp_path,
+    )
+    installed.profile_path.write_text(
+        _profile_text().replace("schema_version: 1", "schema_version: true"),
+        encoding="utf-8",
+    )
+    approval = json.loads(installed.approval_path.read_text(encoding="utf-8"))
+    approval["sha256"] = hashlib.sha256(installed.profile_path.read_bytes()).hexdigest()
+    installed.approval_path.write_text(json.dumps(approval), encoding="utf-8")
+
+    parsers, errors = load_approved_profile_parsers(home=tmp_path)
+
+    assert not parsers
+    error, = errors
+    assert "schema_version_supported" in error
 
 
 @pytest.mark.parametrize(

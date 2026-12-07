@@ -1,6 +1,8 @@
 import importlib
 import json
 
+import pytest
+
 from metroliza.shared.docs_links import GITHUB_REPOSITORY_BASE_URL, current_release_docs_ref
 
 CMMReportParser = importlib.import_module("modules.cmm_report_parser").CMMReportParser
@@ -249,6 +251,7 @@ def test_declarative_handoff_manifest_is_self_contained(tmp_path):
     report = parser_profile_handoff.validate_handoff_workspace(workspace.root)
 
     assert report.passed
+    assert type(manifest["schema_version"]) is int and manifest["schema_version"] == 1
     assert manifest["package_type"] == "declarative_profile"
     assert manifest["allowed_outputs"] == ["profile.yaml"]
     assert manifest["installation_path"].endswith("/profiles/approved/supplier_alpha/profile.yaml")
@@ -256,6 +259,28 @@ def test_declarative_handoff_manifest_is_self_contained(tmp_path):
     assert manifest["prompt_files"] == DECLARATIVE_MICROTASK_PROMPT_ORDER
     assert manifest["microtask_prompt_order"] == DECLARATIVE_MICROTASK_PROMPT_ORDER
     assert (workspace.root / "contracts" / "07_privacy_redaction_checklist.md").exists()
+
+
+@pytest.mark.parametrize(
+    "schema_version", [True, 1.0, "1", 2], ids=("boolean", "float", "string", "unsupported_integer"),
+)
+def test_handoff_integrity_rejects_unsupported_manifest_schema_version(tmp_path, schema_version):
+    workspace = parser_profile_handoff.create_profile_handoff_workspace(
+        plugin_id="supplier_alpha",
+        display_name="Supplier Alpha",
+        source_format="csv",
+        output_dir=tmp_path / "handoff",
+    )
+    manifest = _load_handoff_manifest(workspace)
+    manifest["schema_version"] = schema_version
+    _write_handoff_manifest(workspace, manifest)
+
+    report = parser_profile_handoff.validate_handoff_workspace(workspace.root)
+
+    assert not report.passed
+    failed_check, = (check for check in report.checks if not check.passed)
+    assert failed_check.name == "manifest_schema_version"
+    assert "expected schema_version=1" in failed_check.detail
 
 
 def test_handoff_integrity_rejects_stale_or_missing_microtask_prompt_entries(tmp_path):
