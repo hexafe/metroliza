@@ -344,6 +344,38 @@ def test_ui_preferences_reset_clears_only_the_current_schema(tmp_path):
     assert reopened.value("domain/value") == "preserve-me"
 
 
+@pytest.mark.parametrize("marker", [b"_schema_version=1\n", b""], ids=["valid-marker", "missing-marker"])
+def test_main_window_keeps_malformed_preferences_on_disk(tmp_path, qapplication_session, marker):
+    from metroliza.ui.main_window import MainWindow
+
+    settings_path = tmp_path / "malformed.ini"
+    original = b"[metroliza_ui]\n" + marker + b"v1\\theme\\mode=dark\ninvalid entry\n"
+    settings_path.write_bytes(original)
+    preferences = UiPreferences(_settings(settings_path))
+
+    assert settings_path.read_bytes() == original
+    assert not preferences.schema_healthy
+    assert "FormatError" in preferences.last_error
+    assert preferences.get("theme/mode", "system") == "system"
+    assert not preferences.set("theme/mode", "light")
+    assert not preferences.remove("theme/mode")
+    assert not preferences.reset()
+
+    window = MainWindow("synthetic", None, ui_preferences=preferences)
+    try:
+        window.show()
+        qapplication_session.processEvents()
+        assert window.workspace_notice_label.isVisible()
+        assert "could not be restored" in window.workspace_notice_label.text()
+        assert window.theme_actions["system"].isChecked()
+        assert window.close()
+        assert settings_path.read_bytes() == original
+    finally:
+        window.close()
+        window.deleteLater()
+        _flush_deferred_deletes(qapplication_session)
+
+
 @pytest.mark.parametrize(("schema_marker", "notice"), [
     ("²", "could not be restored"), ("8" * 4500, "could not be restored"), (9, "newer version"),
 ], ids=["superscript", "oversized", "newer"])

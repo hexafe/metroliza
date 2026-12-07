@@ -102,9 +102,10 @@ class UiPreferences:
             return default
         with self._in_group():
             payload_key = self._payload_key(normalized_key)
-            if not self._settings.contains(payload_key):
-                return default
-            value = self._settings.value(payload_key)
+            present = self._settings.contains(payload_key)
+            value = self._settings.value(payload_key) if present else None
+        if not self._settings_ok() or not present:
+            return default
         effective_type = expected_type
         if effective_type is None and default is not None:
             effective_type = type(default)
@@ -152,6 +153,9 @@ class UiPreferences:
 
     def sync(self) -> bool:
         self._settings.sync()
+        return self._settings_ok()
+
+    def _settings_ok(self) -> bool:
         status = self._settings.status()
         if status is QSettings.Status.NoError:
             return True
@@ -165,11 +169,19 @@ class UiPreferences:
         if not self.sync():
             return False
         with self._in_group():
-            if initialize and not self._settings.contains(self.VERSION_KEY):
+            initialize_marker = initialize and not self._settings.contains(self.VERSION_KEY)
+            if not self._settings_ok():
+                return False
+            if initialize_marker:
                 self._settings.setValue(self.VERSION_KEY, self._schema_version)
                 if not self.sync():
                     return False
-            self._stored_schema_version = _strict_positive_int(self._settings.value(self.VERSION_KEY))
+                raw_version = self._schema_version
+            else:
+                raw_version = self._settings.value(self.VERSION_KEY)
+                if not self._settings_ok():
+                    return False
+        self._stored_schema_version = _strict_positive_int(raw_version)
         was_healthy = self._schema_healthy
         self._schema_healthy = self._stored_schema_version == self._schema_version
         if self.schema_is_newer:
