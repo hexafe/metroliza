@@ -39,6 +39,8 @@ DEFAULT_MIN_REPORTS = IMPORT_PREPARE_DEFAULT_MIN_REPORTS
 MAX_AUTO_WORKERS = IMPORT_PREPARE_MAX_AUTO
 INFLIGHT_PER_WORKER = 3
 _RESULT_POLL_SECONDS = 0.2
+# Allow for spawn, queueing and slow inputs before giving up on prefetch.
+_RESULT_WAIT_SECONDS = 120.0
 _SHUTDOWN_GRACE_SECONDS = 1.0
 
 
@@ -253,13 +255,24 @@ class ImportPreparePool:
             self._futures.pop(index).cancel()
 
     def _result(self, future):
+        deadline = monotonic() + _RESULT_WAIT_SECONDS
         while True:
             if self._should_cancel():
                 raise ImportPreparationCancelled()
+            remaining = max(0.0, deadline - monotonic())
+            if remaining == 0.0 and not future.done():
+                # Retire the pool before the owner can prepare or persist this report.
+                self.close()
+                logger.warning("Import prepare worker timed out; preparing reports in-process")
+                return None
             try:
-                return future.result(timeout=_RESULT_POLL_SECONDS)
-            except FutureTimeoutError:
-                continue
+                if future.done():
+                    # A completed worker can itself have raised TimeoutError.
+                    return future.result()
+                try:
+                    return future.result(timeout=min(_RESULT_POLL_SECONDS, remaining))
+                except FutureTimeoutError:
+                    continue
             except Exception as exc:
                 self._broken = self._broken or isinstance(exc, BrokenProcessPool)
                 logger.debug("Import prepare worker failed: %s", type(exc).__name__)
@@ -280,6 +293,8 @@ class ImportPreparePool:
     def apply_to(self, work_item, prepared) -> bool:
         """Hydrate ``prepared.parser`` from its worker result; False means prepare in-process."""
 
+        if self._executor is None:
+            return False
         position = self._index.get(str(work_item.report_path))
         if position is None:
             return False
@@ -307,10 +322,14 @@ class ImportPreparePool:
         return True
 
     def close(self, *, cancel: bool = False) -> None:
+        """Discard unused prefetch on completion or cancellation, then reap owned workers."""
+
+        if self._executor is None:
+            return
+        self._broken = True
         for future in self._futures.values():
             future.cancel()
         self._futures.clear()
-        if cancel:
-            _cancel_prepare_executor(self._executor)
-        else:
-            self._executor.shutdown(wait=True, cancel_futures=True)
+        # A Future dropped from the window can still own a running worker.
+        _cancel_prepare_executor(self._executor)
+        self._executor = None

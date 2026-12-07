@@ -696,6 +696,60 @@ def test_cancel_during_unresolved_future_never_prepares_serially(tmp_path, monke
     assert shutdown and shutdown[0]["cancel_futures"] is True
 
 
+def test_needed_prepare_timeout_retires_pool_and_imports_serially(tmp_path, monkeypatch):
+    from concurrent.futures import Future
+
+    source = tmp_path / "reports"
+    _write_synthetic_reports(source, 8)
+    serial_db = tmp_path / "serial.sqlite3"
+    _pool_env(monkeypatch, "0")
+    serial = _run_import(source, serial_db)
+
+    _pool_env(monkeypatch, "2")
+    now = 0.0
+    polls = []
+    submitted = []
+    shutdown = []
+
+    class UnresolvedFuture(Future):
+        def result(self, timeout=None):
+            nonlocal now
+            polls.append(timeout)
+            now += timeout
+            if len(polls) > 3:
+                # The old unbounded loop can fail this test without hanging it.
+                raise RuntimeError("too many polls")
+            raise TimeoutError()
+
+    class UnresolvedExecutor:
+        def __init__(self, **kwargs):
+            pass
+
+        def submit(self, *args):
+            future = UnresolvedFuture()
+            submitted.append(future)
+            return future
+
+        def shutdown(self, **kwargs):
+            shutdown.append(kwargs)
+
+    monkeypatch.setattr(import_prepare_pool, "ProcessPoolExecutor", UnresolvedExecutor)
+    monkeypatch.setattr(import_prepare_pool, "monotonic", lambda: now)
+    monkeypatch.setattr(import_prepare_pool, "_RESULT_WAIT_SECONDS", 0.45, raising=False)
+    counts = _count_in_process_work(monkeypatch)
+    pooled_db = tmp_path / "pooled.sqlite3"
+    pooled = _run_import(source, pooled_db)
+
+    assert polls == pytest.approx([0.2, 0.2, 0.05])
+    assert len(submitted) == 2 * import_prepare_pool.INFLIGHT_PER_WORKER
+    assert all(future.cancelled() for future in submitted[1:])
+    assert shutdown == [{"wait": True, "cancel_futures": True}]
+    assert not pooled.parsing_canceled
+    assert counts == {"hydrated": 0, "prepared_in_process": 8}
+    assert pooled.last_parse_result == serial.last_parse_result
+    assert _dump_database(pooled_db) == _dump_database(serial_db)
+
+
 def _blocked_prepare_worker(task):
     """A deliberately stuck, core-dump-free worker for the shutdown regression."""
     import signal
@@ -710,7 +764,8 @@ def _blocked_prepare_worker(task):
 
 
 @pytest.mark.parametrize("mode", ["light", "ignore_terminate"])
-def test_cancel_reaps_blocked_workers_and_manager_with_bounded_shutdown(tmp_path, monkeypatch, mode):
+@pytest.mark.parametrize("cancel", [False, True])
+def test_close_reaps_blocked_workers_and_manager_with_bounded_shutdown(tmp_path, monkeypatch, mode, cancel):
     import time
 
     monkeypatch.setattr(import_prepare_pool, "prepare_cmm_report_in_worker", _blocked_prepare_worker)
@@ -729,8 +784,13 @@ def test_cancel_reaps_blocked_workers_and_manager_with_bounded_shutdown(tmp_path
             while not all(marker.exists() for marker in markers) and time.monotonic() < deadline:
                 time.sleep(0.01)
             assert all(marker.exists() for marker in markers), "both blocked workers must be running"
+            if not cancel:
+                # Skipped prefetch can still run after its Future leaves the window.
+                pool._drop_before(len(markers))
+                assert not pool._futures
             started = time.monotonic()
-            pool.close(cancel=True)
+            pool.close(cancel=cancel)
+            pool.close(cancel=cancel)
             assert time.monotonic() - started < 5
             assert all(not child.is_alive() and child.exitcode is not None for child in children)
             assert not manager.is_alive()
@@ -760,6 +820,28 @@ def test_owner_retains_pool_if_bounded_shutdown_fails(tmp_path, monkeypatch):
         thread._close_prepare_pool()
     assert thread._prepare_pool is pool
     thread._prepare_pool = None
+
+
+def test_prepare_pool_retries_cleanup_with_the_same_owned_executor(monkeypatch):
+    executor, attempts = object(), []
+    monkeypatch.setattr(import_prepare_pool, "ProcessPoolExecutor", lambda **kwargs: executor)
+    pool = ImportPreparePool(
+        [], database_path="unused", metadata_parsing_mode="light", workers=2,
+        parser_plugin_id="builtin",
+    )
+
+    def stop(owned):
+        attempts.append(owned)
+        if len(attempts) == 1:
+            raise RuntimeError("shutdown deadline")
+
+    monkeypatch.setattr(import_prepare_pool, "_cancel_prepare_executor", stop)
+    with pytest.raises(RuntimeError, match="shutdown deadline"):
+        pool.close()
+    assert pool._executor is executor
+    pool.close()
+    pool.close()
+    assert attempts == [executor, executor]
 
 
 def test_packaged_windows_build_uses_separate_defaults_and_explicit_override(monkeypatch):
