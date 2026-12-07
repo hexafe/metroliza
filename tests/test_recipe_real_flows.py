@@ -2,6 +2,7 @@
 import pymupdf
 import shutil
 import sqlite3
+import xml.etree.ElementTree as ET
 import zipfile
 from contextlib import closing
 from pathlib import Path
@@ -67,10 +68,12 @@ def test_real_microflow_numeric_and_output_contract(tmp_path, definition, suffix
                 assert archive.testzip() is None
                 assert "xl/workbook.xml" in archive.namelist()
                 assert any(name.startswith("xl/charts/chart") for name in archive.namelist())
+            _assert_recipe_report_scope(_xlsx_report_scope(output), plan)
         else:
             document = output.read_text(encoding="utf-8")
             assert "<html" in document.lower()
             assert "plotly" in document.lower()
+            _assert_recipe_report_scope(_html_report_scope(document), plan)
             html = next(step.result for step in record.steps if step.kind is StepKind.EXPORT_HTML)
             assets = Path(html.dashboard_assets_path)
             assert assets.is_dir() and assets.parent == output.parent
@@ -309,7 +312,6 @@ def _seed_export_scope(database):
 
 def _xlsx_cells(path, sheet_name):
     """Read the emitted OOXML, using no application export/analysis helpers."""
-    import xml.etree.ElementTree as ET
     ns = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     with zipfile.ZipFile(path) as archive:
         workbook = ET.fromstring(archive.read("xl/workbook.xml"))
@@ -337,7 +339,32 @@ def _xlsx_cells(path, sheet_name):
         return result
 
 
-def test_larger_saved_flow_uses_same_snapshot_and_real_outputs(tmp_path):
+def _xlsx_report_scope(path):
+    cells = _xlsx_cells(path, "REPORT SCOPE")
+    return {label: cells.get(f"B{cell[1:]}") for cell, label in cells.items() if cell.startswith("A")}
+
+
+def _html_report_scope(document):
+    _, marker, remainder = document.partition('aria-labelledby="report-scope-title">')
+    assert marker
+    scope = ET.fromstring(f"<section>{remainder.partition('</section>')[0]}</section>")
+    return {label.text: value.text for group in scope.findall(".//dl")
+            for label, value in zip(group.findall("dt"), group.findall("dd"), strict=True)}
+
+
+def _assert_recipe_report_scope(scope, plan):
+    recipe_scope = {key: value for key, value in scope.items() if key.startswith("Recipe ")}
+    assert recipe_scope == {
+        "Recipe ID": plan.definition.recipe_id,
+        "Recipe format version": "1",
+        "Recipe method version": "1",
+    }
+    for private in (plan.binding.name, str(plan.database_file.parent), plan.flow_id, plan.run_id):
+        assert private not in str(scope)
+    return recipe_scope
+
+
+def test_larger_saved_flow_uses_same_snapshot_and_real_outputs(tmp_path, qapplication_session):
     from statistics import mean
     from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest, validate_export_request
     from metroliza.recipes.contracts import ParameterKey
@@ -352,6 +379,7 @@ def test_larger_saved_flow_uses_same_snapshot_and_real_outputs(tmp_path):
         AppPaths(str(database), excel_file=str(tmp_path / "Larger.xlsx")),
         ExportOptions(preset="full_report", generate_summary_sheet=True, chart_worker_count=1))))
     editor = RecipeEditorService(captured)
+    editor.rename("Synthetic private recipe title")
     editor.configure_reports(dates=True, grouping_columns=("REVISION",), additional_html=False)
     editor.set_value(ParameterKey.DATE_FROM, "2024-01-01")
     editor.set_value(ParameterKey.DATE_TO, "2024-01-01")
@@ -392,6 +420,17 @@ def test_larger_saved_flow_uses_same_snapshot_and_real_outputs(tmp_path):
         html = plan.output_file.with_suffix(".html").read_text(encoding="utf-8")
         assert "<html" in html.lower()
         assert "9876.5" not in html and "1234.5" not in html
+        xlsx_recipe = _assert_recipe_report_scope(_xlsx_report_scope(plan.output_file), plan)
+        assert _assert_recipe_report_scope(_html_report_scope(html), plan) == xlsx_recipe
+
+        editor.rename("Synthetic renamed private title")
+        repeated_plan = editor.preview()
+        assert repeated_plan.run_id != plan.run_id
+        repeat = runner.start(repeated_plan)
+        assert repeat.state in (RunState.COMPLETED, RunState.COMPLETED_WITH_WARNINGS), repeat
+        repeated_html = repeated_plan.output_file.with_suffix(".html").read_text(encoding="utf-8")
+        assert _assert_recipe_report_scope(_xlsx_report_scope(repeated_plan.output_file), repeated_plan) == xlsx_recipe
+        assert _assert_recipe_report_scope(_html_report_scope(repeated_html), repeated_plan) == xlsx_recipe
         assert app is QApplication.instance()
     finally:
         runner.cancel()

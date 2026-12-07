@@ -151,4 +151,10 @@ def freeze_report_export_scope(
     if selection and measurement_rows is not None:
         entries["Report scope schema"] = 3
         entries.update(selection)
+    if recipe := request.recipe_identity:
+        entries.update({
+            "Recipe ID": recipe.recipe_id,
+            "Recipe format version": recipe.format_version,
+            "Recipe method version": recipe.method_version,
+        })
     return ReportExportScope(tuple(entries.items()), report_scope_warnings(metadata))

@@ -350,6 +350,25 @@ class TestValidateExportRequest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_export_request(request)
 
+    def test_recipe_identity_accepts_only_an_opaque_id_and_supported_versions(self):
+        from metroliza.exporting.contracts import RecipeExportIdentity
+
+        canonical_id = "df765d8a-fb35-49d5-b026-91c3cd199778"
+        identity = RecipeExportIdentity(canonical_id.upper(), 1, 1)
+        paths = AppPaths(db_file="test.db", excel_file="out.xlsx")
+        options = ExportOptions()
+        request = ExportRequest(paths, options, recipe_identity=identity)
+        self.assertIs(validate_export_request(request).recipe_identity, identity)
+        self.assertEqual(identity.recipe_id, canonical_id)
+        self.assertIsNone(validate_export_request(ExportRequest(paths, options)).recipe_identity)
+
+        for values in (("/synthetic/private.xlsx", 1, 1), ("local binding name", 1, 1),
+                       (canonical_id, True, 1), (canonical_id, 1, 2)):
+            with self.subTest(values=values), self.assertRaisesRegex(ValueError, "Invalid Reports recipe"):
+                RecipeExportIdentity(*values)
+        with self.assertRaisesRegex(ValueError, "Invalid Reports recipe identity"):
+            validate_export_request(ExportRequest(paths, options, recipe_identity={"recipe_id": canonical_id}))
+
     def test_html_dashboard_export_requires_html_path_and_no_workbook_path(self):
         request = ExportRequest(
             paths=AppPaths(db_file='test.db', html_dashboard_file='dashboard.html'),

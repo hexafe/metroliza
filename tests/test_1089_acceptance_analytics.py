@@ -284,6 +284,7 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
             assert "Group Analysis" not in result.sheetnames  # Manual companion analysis is in HTML.
             scope_rows = tuple(result["REPORT SCOPE"].values)
             scope = dict(scope_rows)
+            assert not any(key.startswith("Recipe ") for key in scope)
             warnings = tuple(value for label, value in scope_rows if label == "Warning")
             assert scope["Source database"] == database.name
             assert scope["Filters"] == "AX: X"
@@ -304,6 +305,7 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
             result.close()
         content = dashboard.read_text(encoding="utf-8")
         assert "report-scope-title" in content and "Group comparison" in content
+        assert "<dt>Recipe " not in content
         assert content.count('<span class="pill">Sample size: 2</span>') == 1
         assert content.count('<span class="pill">Sample size: 1</span>') == 1
         pairwise_html = content.split('<div class="subsection-title">Pairwise comparisons</div>', 1)[1]

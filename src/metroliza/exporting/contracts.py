@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
+from uuid import UUID
 
 from metroliza.charts.dashboard_visual_options import normalize_dashboard_visual_settings
 from metroliza.exporting.output_publication import OutputConsent, output_paths, validate_sources_outside_outputs
@@ -52,6 +53,34 @@ class ExportOptions:
 
 
 @dataclass(frozen=True)
+class RecipeExportIdentity:
+    """Publishable identity of a recipe definition used by a Reports export."""
+
+    recipe_id: str
+    format_version: int
+    method_version: int
+
+    def __post_init__(self) -> None:
+        from metroliza.recipes.contracts import FORMAT_VERSION, METHOD_VERSION
+        from metroliza.recipes.validation import BUILTIN_IDS
+
+        if (
+            type(self.format_version) is not int
+            or type(self.method_version) is not int
+            or (self.format_version, self.method_version) != (FORMAT_VERSION, METHOD_VERSION)
+        ):
+            raise ValueError("Invalid Reports recipe versions.")
+        if type(self.recipe_id) is not str:
+            raise ValueError("Invalid Reports recipe ID.")
+        if self.recipe_id not in BUILTIN_IDS:
+            try:
+                canonical_id = str(UUID(self.recipe_id))
+            except ValueError:
+                raise ValueError("Invalid Reports recipe ID.") from None
+            object.__setattr__(self, "recipe_id", canonical_id)
+
+
+@dataclass(frozen=True)
 class ExportRequest:
     """Top-level immutable export request contract."""
 
@@ -69,6 +98,7 @@ class ExportRequest:
     typed_report_scope: ReportTypedFilterScope | None = field(default=None, repr=False)
     grouping_rule_source: ReportGroupingSource | None = field(default=None, repr=False)
     workspace_filter_source: SQLiteSnapshotBinding | None = field(default=None, repr=False)
+    recipe_identity: RecipeExportIdentity | None = field(default=None, repr=False, kw_only=True)
 
 
 _ALLOWED_EXPORT_TYPES = {"line", "scatter"}
@@ -119,6 +149,8 @@ def validate_export_request(request: ExportRequest) -> ExportRequest:
         raise ValueError("Filter description must be text.")
     if not isinstance(request.application_version, str):
         raise ValueError("Application version must be text.")
+    if request.recipe_identity is not None and type(request.recipe_identity) is not RecipeExportIdentity:
+        raise ValueError("Invalid Reports recipe identity.")
     _validate_approved_source_scope(request)
     if request.workspace_filter_source is not None:
         _validate_workspace_filter_source(request, validated_paths)
@@ -145,6 +177,7 @@ def validate_export_request(request: ExportRequest) -> ExportRequest:
         typed_report_scope=request.typed_report_scope,
         grouping_rule_source=request.grouping_rule_source,
         workspace_filter_source=request.workspace_filter_source,
+        recipe_identity=request.recipe_identity,
     )
 
 
