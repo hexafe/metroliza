@@ -855,23 +855,25 @@ class CMMReportParser(BaseReportParser, BaseReportParserPlugin):
             )
         self._first_page_header_items, self._header_extraction_diagnostics = header
 
-    def _open_report(self, *, metadata_only=False):
+    def _open_report(self, *, metadata_only=False, content_path: Path | None = None):
         try:
             """
             Method to open the CMM PDF file and store the text inside the pdf_raw_text attribute.
             It uses the PyMuPDF library (fitz) to open the PDF file and extract the text from each page.
             """
             pdf_backend = self._require_pdf_backend()
-            pdf_path = Path(self.file_path) / self.file_name
-            cached_metadata_text = CMMReportParser._cached_metadata_text(
-                self, pdf_backend, metadata_only=metadata_only,
-            )
-            cached_embedded_lines = (
-                self._cached_embedded_lines_for_open_report()
-                if cached_metadata_text is _METADATA_CACHE_UNSUPPORTED else cached_metadata_text
-            )
+            cached_embedded_lines = None
+            if content_path is None:
+                content_path = Path(self.file_path) / self.file_name
+                cached_metadata_text = CMMReportParser._cached_metadata_text(
+                    self, pdf_backend, metadata_only=metadata_only,
+                )
+                cached_embedded_lines = (
+                    self._cached_embedded_lines_for_open_report()
+                    if cached_metadata_text is _METADATA_CACHE_UNSUPPORTED else cached_metadata_text
+                )
 
-            with pdf_backend.open(str(pdf_path)) as pdf_report:
+            with pdf_backend.open(str(content_path)) as pdf_report:
                 self._page_count = self._resolve_page_count(pdf_report)
                 if cached_embedded_lines is not None:
                     if self._page_count:
