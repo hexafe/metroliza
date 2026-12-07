@@ -41,13 +41,15 @@ status.
 ## Units at the parser and SQLite boundary
 
 `MeasurementV2.source_unit` carries the unit text declared for the measured value.
-A declarative row pattern can capture that source text in a named `source_unit`
-group. For example, a row ending in `10.02 UNIT=µm` can capture `10.02` as `measured`
+A declarative profile with `schema_version: 2` can capture that source text in a
+named `source_unit` group. Version 1 profiles keep their original interpretation
+of extra groups as raw tokens. A row ending in `10.02 UNIT=µm` can capture `10.02` as `measured`
 and `µm` as `source_unit`. The generic V2 writer stores the label in
 `raw_measurement_json.source_unit` alongside the existing block, raw tokens and
 line references. It accepts nonblank printable text up to 128 characters and
 preserves the captured text as supplied, including case, spacing and symbols.
-A failed unit check rejects the V2 payload before the repository writes it.
+The same check applies to sample validation before profile approval and to the
+V2 payload before the repository writes it.
 
 A missing, unmatched or blank capture yields `None`, which represents an unknown
 unit. The writer omits the JSON key for unknown units, including older parser

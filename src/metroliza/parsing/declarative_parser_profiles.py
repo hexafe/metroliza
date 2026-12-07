@@ -48,6 +48,7 @@ from metroliza.parsing.parser_plugin_validation import (
 
 
 PROFILE_SCHEMA_VERSION = 1
+_SOURCE_UNIT_PROFILE_SCHEMA_VERSION = 2
 PROFILE_APPROVAL_SCHEMA_VERSION = 1
 PROFILE_STORE_SUBDIR = "profiles"
 PROFILE_APPROVED_SUBDIR = "approved"
@@ -240,6 +241,10 @@ def profile_manifest(payload: dict[str, Any]) -> PluginManifest:
     )
 
 
+def _uses_declared_source_units(schema_version: object) -> bool:
+    return type(schema_version) is int and schema_version == _SOURCE_UNIT_PROFILE_SCHEMA_VERSION
+
+
 def _profile_policy_checks(payload: dict[str, Any]) -> list[ProfileCheck]:
     checks: list[ProfileCheck] = []
     schema_version = payload.get("schema_version")
@@ -259,8 +264,8 @@ def _profile_policy_checks(payload: dict[str, Any]) -> list[ProfileCheck]:
     checks.append(
         _check(
             "schema_version_supported",
-            schema_version == PROFILE_SCHEMA_VERSION,
-            f"expected {PROFILE_SCHEMA_VERSION}, got {schema_version!r}",
+            schema_version == PROFILE_SCHEMA_VERSION or _uses_declared_source_units(schema_version),
+            f"expected {PROFILE_SCHEMA_VERSION} or {_SOURCE_UNIT_PROFILE_SCHEMA_VERSION}, got {schema_version!r}",
         )
     )
     checks.append(_check("plugin_section_present", bool(plugin), "plugin section is required"))
@@ -831,6 +836,7 @@ def parse_profile_result(
 
     row_specs = _row_specs(payload)
     row_matches = _collect_profile_row_matches(payload, lines)
+    uses_source_units = _uses_declared_source_units(payload.get("schema_version"))
 
     blocks: list[MeasurementBlockV2] = []
     for block_index, (spec, block_matches) in enumerate(zip(row_specs, row_matches)):
@@ -838,7 +844,7 @@ def parse_profile_result(
         dimensions: list[MeasurementV2] = []
         for line_number, match in block_matches:
             group = match.groupdict()
-            source_unit = group.get("source_unit") or ""
+            source_unit = (group.get("source_unit") or "") if uses_source_units else ""
 
             def numeric(name: str) -> float | None:
                 return _parse_float_with_missing_tokens(

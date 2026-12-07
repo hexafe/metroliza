@@ -300,22 +300,25 @@ def test_declarative_profile_install_writes_approval_and_loads_parser(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("unit_pattern", "source_suffix", "expected_unit"),
+    ("schema_version", "unit_pattern", "source_suffix", "expected_unit"),
     [
-        ("", "", None),
-        (r"(?: UNIT=(?P<source_unit>[^;]+))?", "", None),
-        (r" UNIT=(?P<source_unit>[^;]*)", " UNIT=", None),
-        (r" UNIT=(?P<unit_label>[^;]+)", " UNIT=mm", None),
-        (r" UNIT=(?P<source_unit>[^;]+)", " UNIT=µm", "µm"),
+        (1, "", "", None),
+        (2, r"(?: UNIT=(?P<source_unit>[^;]+))?", "", None),
+        (2, r" UNIT=(?P<source_unit>[^;]*)", " UNIT=", None),
+        (2, r" UNIT=(?P<unit_label>[^;]+)", " UNIT=mm", None),
+        (1, r" UNIT=(?P<source_unit>[^;]+)", " UNIT=aux", None),
+        (1, r" UNIT=(?P<source_unit>[^;]+)", f" UNIT={'i' * 129}", None),
+        (2, r" UNIT=(?P<source_unit>[^;]+)", " UNIT=µm", "µm"),
     ],
-    ids=("legacy", "unmatched", "blank", "unrelated_capture", "declared"),
+    ids=("legacy", "unmatched", "blank", "unrelated_capture", "legacy_named_capture", "legacy_oversized_capture", "declared"),
 )
 def test_approved_profile_import_preserves_only_declared_source_unit(
-    tmp_path, unit_pattern, source_suffix, expected_unit,
+    tmp_path, schema_version, unit_pattern, source_suffix, expected_unit,
 ):
     profile_path, sample_path, expected_path = _write_fixture(tmp_path)
     if unit_pattern:
-        profile_path.write_text(_profile_text().replace("$'", f"{unit_pattern}$'"), encoding="utf-8")
+        profile = _profile_text().replace("schema_version: 1", f"schema_version: {schema_version}")
+        profile_path.write_text(profile.replace("$'", f"{unit_pattern}$'"), encoding="utf-8")
     if source_suffix:
         _write_pdf_text(sample_path, _sample_text().replace("0.02 0\n", f"0.02 0{source_suffix}\n"))
     install_profile(profile_path, sample_paths=(sample_path,), expected_results_ref=expected_path, home=tmp_path)
@@ -354,10 +357,30 @@ def test_approved_profile_import_preserves_only_declared_source_unit(
     assert getattr(parsed.blocks[0].dimensions[0], "source_unit", None) == expected_unit
 
 
+@pytest.mark.parametrize("dry_run", [True, False], ids=("dry_run", "install"))
+def test_profile_approval_rejects_an_oversized_source_unit(tmp_path, dry_run):
+    profile_path, sample_path, expected_path = _write_fixture(tmp_path)
+    profile = _profile_text().replace("schema_version: 1", "schema_version: 2")
+    profile_path.write_text(profile.replace("$'", r" UNIT=(?P<source_unit>[^;]+)$'"), encoding="utf-8")
+    _write_pdf_text(sample_path, _sample_text().replace("0.02 0\n", f"0.02 0 UNIT={'i' * 129}\n"))
+    evidence = {"sample_paths": (sample_path,), "expected_results_ref": expected_path}
+
+    with pytest.raises(ValueError, match="profile validation failed for supplier_alpha"):
+        install_profile(profile_path, **evidence, home=tmp_path, dry_run=dry_run)
+    report = validate_profile_file(profile_path, **evidence)
+    assert any(check.name == "schema_version_supported" and check.passed for check in report.checks)
+    assert any(
+        not check.passed and "Declared measurement source unit" in check.detail
+        for check in report.contract_reports[0].checks
+    )
+    assert not approved_profiles_dir(home=tmp_path).exists()
+
+
 def test_approved_profile_import_rejects_an_oversized_source_unit(tmp_path):
     profile_path, sample_path, expected_path = _write_fixture(tmp_path)
+    profile = _profile_text().replace("schema_version: 1", "schema_version: 2")
     profile_path.write_text(
-        _profile_text().replace("$'", r"(?: UNIT=(?P<source_unit>[^;]+))?$'"), encoding="utf-8",
+        profile.replace("$'", r"(?: UNIT=(?P<source_unit>[^;]+))?$'"), encoding="utf-8",
     )
     install_profile(profile_path, sample_paths=(sample_path,), expected_results_ref=expected_path, home=tmp_path)
     parsers, errors = load_approved_profile_parsers(home=tmp_path)

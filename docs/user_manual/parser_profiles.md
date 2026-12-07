@@ -170,11 +170,11 @@ Use **Validate** and **Install** to check and approve the profile.
 
 ## Profile compatibility
 
-The current profile format is `schema_version: 1`. This is separate from the
-supplier profile's own `plugin.version`. Validation rejects other schema
-versions and keeps the currently approved profile intact. To try a different
-format, keep the original and validate an updated copy with this version's
-handoff template before installing it.
+Templates use `schema_version: 1`. Set `schema_version: 2` to enable declared
+measurement units. A version 1 profile's extra capture groups remain raw
+tokens. The schema version is separate from the supplier profile's own
+`plugin.version`. Validation rejects unsupported schema versions and keeps the
+currently approved profile intact. Validate an updated copy before installing it.
 
 ## Remove a managed profile
 
@@ -288,11 +288,11 @@ normalization:
   missing_value_tokens: ["", "-", "NA", "N/A"]
 ```
 
-When a measurement row explicitly declares a unit, its pattern can capture the
-unit text in an optional `source_unit` group such as `(?P<source_unit>[^;]+)` in a
-semicolon-delimited field. The import stores the captured unit as provenance,
-accepts up to 128 printable characters, and treats an absent or blank capture as
-unknown. Numeric processing uses the captured `measured` value as before.
+In schema version 2, capture a declared unit in an optional `source_unit` group,
+such as `(?P<source_unit>[^;]+)` in a semicolon-delimited field. Sample validation
+and import both require a nonblank unit to be printable text up to 128 characters.
+The import stores the capture as provenance and treats an absent or blank capture
+as unknown. Numeric processing uses the captured `measured` value as before.
 
 ## Visible keyboard commands
 

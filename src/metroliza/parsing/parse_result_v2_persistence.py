@@ -370,7 +370,9 @@ def _checked_source_value(measurement: MeasurementV2) -> tuple[float | None, Mea
     return numeric, state
 
 
-def _checked_source_unit(measurement: MeasurementV2) -> str | None:
+def checked_measurement_source_unit(measurement: MeasurementV2) -> str | None:
+    """Return the declared unit verbatim or reject unsupported provenance."""
+
     unit = getattr(measurement, "source_unit", None)
     if unit is not None and (
         not isinstance(unit, str)
@@ -395,7 +397,7 @@ def measurements_from_parse_result_v2(parse_result: ParseResultV2) -> tuple[dict
         header = header or f"Block {block.block_index}"
         for measurement in block.dimensions:
             measured, state = _checked_source_value(measurement)
-            source_unit = _checked_source_unit(measurement)
+            source_unit = checked_measurement_source_unit(measurement)
             extensions = dict(measurement.extensions or {})
             raw_measurement = {
                 "source": "ParseResultV2",
