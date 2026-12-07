@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
@@ -56,23 +57,43 @@ def _write_bom_json(source: Path, stream: IO[str]) -> None:
         raise LegacyBomExportError("The legacy BOM table contains data that cannot be exported as JSON.") from exc
 
 
+def _cleanup_scratch(scratch: tempfile.TemporaryDirectory[str]) -> None:
+    # Cleanup must not change the result of publication or hide an earlier error.
+    for _ in range(2):
+        try:
+            scratch.cleanup()
+        except OSError:
+            continue
+        return
+    with suppress(OSError):
+        sys.stderr.write("Warning: Could not remove temporary BOM export files.\n")
+
+
 def _export(source: Path, output: Path) -> None:
     if output.suffix.lower() != ".json":
         raise LegacyBomExportError("Choose a new output filename ending in .json.")
     if os.path.lexists(output):
         raise FileExistsError
-    if not source.is_file():
-        raise LegacyBomExportError("Choose an existing legacy BOM database file.")
+    try:
+        if not source.is_file():
+            raise LegacyBomExportError("Choose an existing legacy BOM database file.")
+    except OSError as exc:
+        raise LegacyBomExportError(
+            "Could not access the database. Check the source path and permissions."
+        ) from exc
 
-    with tempfile.TemporaryDirectory(prefix=".metroliza-bom-", dir=output.parent) as scratch:
+    scratch = tempfile.TemporaryDirectory(prefix=".metroliza-bom-", dir=output.parent)
+    try:
         # Keep the stage on the destination filesystem, with private file permissions.
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="\n", dir=scratch, delete=False
+            mode="w", encoding="utf-8", newline="\n", dir=scratch.name, delete=False
         ) as staged:
             _write_bom_json(source, staged.file)
             staged.flush()
             os.fsync(staged.fileno())
         atomic_publish_no_replace(Path(staged.name), output, platform=os.name)
+    finally:
+        _cleanup_scratch(scratch)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

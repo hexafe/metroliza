@@ -151,3 +151,82 @@ def test_export_reads_committed_rows_from_wal(source):
         assert last_row["description"] == "Committed in WAL"
         assert source.read_bytes() == original_database
         assert wal.read_bytes() == original_wal
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_export_succeeds_after_publication_if_cleanup_fails(source, persistent, monkeypatch, capsys):
+    output = source.with_name("published.json")
+    cleanup = legacy_bom_export.tempfile.TemporaryDirectory.cleanup
+    scratch_found = []
+
+    def interrupted_cleanup(scratch):
+        scratch_found.append(scratch)
+        assert [row["id"] for row in json.loads(output.read_text(encoding="utf-8"))["rows"]] == [20, 50]
+        if persistent or len(scratch_found) == 1:
+            raise PermissionError(scratch.name)
+        cleanup(scratch)
+
+    monkeypatch.setattr(legacy_bom_export.tempfile.TemporaryDirectory, "cleanup", interrupted_cleanup)
+    try:
+        assert legacy_bom_export.main([str(source), str(output)]) == 0
+
+        captured = capsys.readouterr()
+        assert captured.out == "Legacy BOM export complete.\n"
+        assert len(scratch_found) == 2
+        if persistent:
+            assert captured.err == "Warning: Could not remove temporary BOM export files.\n"
+            assert Path(scratch_found[0].name).is_dir()
+        else:
+            assert captured.err == ""
+            assert set(output.parent.iterdir()) == {source, output}
+    finally:
+        if scratch_found:
+            cleanup(scratch_found[0])
+    assert set(output.parent.iterdir()) == {source, output}
+
+
+@pytest.mark.parametrize(
+    ("error", "exit_code", "message"),
+    [(OSError, 2, "Could not save the export"), (KeyboardInterrupt, 130, "Legacy BOM export interrupted")],
+)
+def test_cleanup_error_preserves_failure_before_publication(source, monkeypatch, capsys, error, exit_code, message):
+    output = source.with_name("unpublished.json")
+    cleanup = legacy_bom_export.tempfile.TemporaryDirectory.cleanup
+
+    def cleanup_then_report_error(scratch):
+        cleanup(scratch)
+        raise PermissionError(scratch.name)
+
+    def fail_before_publication(_fd):
+        raise error
+
+    monkeypatch.setattr(legacy_bom_export.tempfile.TemporaryDirectory, "cleanup", cleanup_then_report_error)
+    monkeypatch.setattr(legacy_bom_export.os, "fsync", fail_before_publication)
+
+    assert legacy_bom_export.main([str(source), str(output)]) == exit_code
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert message in captured.err
+    assert str(output.parent) not in captured.err
+    assert set(output.parent.iterdir()) == {source}
+
+
+def test_inaccessible_source_reports_the_source_problem(source, monkeypatch, capsys):
+    output = source.with_name("unpublished.json")
+    is_file = Path.is_file
+
+    def inaccessible(path):
+        if path == source:
+            raise PermissionError(str(path))
+        return is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", inaccessible)
+
+    assert legacy_bom_export.main([str(source), str(output)]) == 2
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Check the source path and permissions." in captured.err
+    assert str(source) not in captured.err
+    assert set(output.parent.iterdir()) == {source}

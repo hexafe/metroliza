@@ -537,6 +537,11 @@ the original row IDs, and missing values are represented by JSON `null`.
 The command reads the source database without modifying its tables and requires
 an unused destination filename. Keep the SQLite database as your original.
 
+If the command warns about cleanup, temporary files may remain in a
+`.metroliza-bom-*` directory in the output folder. After an interruption,
+check the selected filename before retrying. Publication may have finished
+before the command reported the interruption.
+
 ### Find the replacement for Group Comparison
 
 Use the **Group comparison** section of the exported HTML dashboard or the
