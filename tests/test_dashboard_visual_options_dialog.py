@@ -844,9 +844,11 @@ def theme_transfer_dialog(monkeypatch, tmp_path, qapplication_session):
         visual_options, "default_dashboard_visual_config_path", lambda: tmp_path / "workspace.json"
     )
     monkeypatch.setattr(dialog_module, "QWebEngineView", None)
-    monkeypatch.setattr(dialog_module.QMessageBox, "warning", lambda *args: pytest.fail(args[2]))
+    warnings = []
+    monkeypatch.setattr(dialog_module.QMessageBox, "warning", lambda *args: warnings.append(args[2]))
     _stub_preview_builders(monkeypatch, dialog_module)
-    return dialog_module
+    yield dialog_module
+    assert not warnings
 
 
 def test_visual_theme_transfer_round_trip(theme_transfer_dialog, monkeypatch, tmp_path):
@@ -958,6 +960,102 @@ def test_visual_theme_transfer_keeps_visible_recipes(theme_transfer_dialog, monk
         destination.deleteLater()
 
 
+def test_visual_theme_transfer_keeps_reference_width_precision(theme_transfer_dialog, monkeypatch, tmp_path):
+    from metroliza.charts.dashboard_visual_options import load_dashboard_visual_settings
+
+    dialog_module = theme_transfer_dialog
+    path = tmp_path / "precise.json"
+    expected = {"lsl": 1.234, "usl": 2.345, "nominal": 3.456}
+    settings = {
+        "preset": "custom",
+        "reference_lines": {key: {"width": width} for key, width in expected.items()},
+    }
+    workspace_path = tmp_path / "workspace.json"
+    workspace_path.write_text(json.dumps(settings), encoding="utf-8")
+    workspace_before = workspace_path.read_bytes()
+
+    def widths(visual_settings):
+        return {key: value["width"] for key, value in visual_settings["reference_lines"].items()}
+
+    monkeypatch.setattr(
+        dialog_module.QFileDialog, "getSaveFileName", lambda *_args, **_kwargs: (str(path), "")
+    )
+    monkeypatch.setattr(dialog_module.QFileDialog, "getOpenFileName", lambda *_args: (str(path), ""))
+    legacy = dialog_module.DashboardVisualOptionsDialog(
+        settings=load_dashboard_visual_settings(), persist_on_accept=False
+    )
+    receiver = dialog_module.DashboardVisualOptionsDialog(settings={"recipe": "print"})
+    try:
+        legacy.export_theme_button.click()
+        document = json.loads(path.read_bytes())
+        assert widths(document["settings"]) == expected
+
+        receiver.import_theme_button.click()
+        assert receiver.reference_width_spin.value() == 1.23
+        assert widths(receiver.visual_settings()) == expected
+        assert workspace_path.read_bytes() == workspace_before
+        receiver.accept()
+        assert widths(load_dashboard_visual_settings()) == expected
+
+        receiver.reference_width_spin.setValue(2.5)
+        assert widths(receiver.visual_settings()) == dict.fromkeys(expected, 2.5)
+    finally:
+        legacy.close()
+        receiver.close()
+        legacy.deleteLater()
+        receiver.deleteLater()
+
+
+@pytest.mark.parametrize("palette_change", ("explicit-swatch", "print-catalog", "named-gradient-catalog"))
+def test_visual_theme_transfer_applies_v1_swatches_when_a_named_palette_differs(
+    theme_transfer_dialog, monkeypatch, tmp_path, palette_change
+):
+    import metroliza.charts.dashboard_visual_options as visual_options
+
+    dialog_module = theme_transfer_dialog
+    path = tmp_path / "snapshot.json"
+    source_settings = {
+        "explicit-swatch": {"preset": "custom", "palette_preset": "metroliza"},
+        "print-catalog": {"recipe": "print"},
+        "named-gradient-catalog": {
+            "preset": "custom", "palette_preset": "cividis", "palette_mode": "auto_gradient",
+        },
+    }[palette_change]
+    monkeypatch.setattr(
+        dialog_module.QFileDialog, "getSaveFileName", lambda *_args, **_kwargs: (str(path), "")
+    )
+    monkeypatch.setattr(dialog_module.QFileDialog, "getOpenFileName", lambda *_args: (str(path), ""))
+    source = dialog_module.DashboardVisualOptionsDialog(settings=source_settings, persist_on_accept=False)
+    receiver = dialog_module.DashboardVisualOptionsDialog()
+    try:
+        source.export_theme_button.click()
+        document = json.loads(path.read_bytes())
+        expected = document["settings"]["palette"]
+        if palette_change == "explicit-swatch":
+            expected[0] = "#112233"
+            path.write_text(json.dumps(document), encoding="utf-8")
+        elif palette_change == "print-catalog":
+            monkeypatch.setattr(visual_options, "PRINT_DASHBOARD_PALETTE", ("#222222", *expected[1:]))
+        else:
+            monkeypatch.setitem(visual_options._PALETTE_PRESETS["cividis"], "colors", ("#222222", *expected[1:]))
+
+        receiver.import_theme_button.click()
+        assert receiver.preset_combo.currentData() == "custom"
+        assert receiver.palette_preset_combo.currentData() == "custom"
+        assert receiver.palette_mode_combo.currentData() == "fixed"
+        assert visual_options.dashboard_visual_swatch_palette(receiver.visual_settings()) == expected
+        receiver.accept()
+        saved = visual_options.load_dashboard_visual_settings()
+        assert visual_options.dashboard_visual_settings_to_plotly_settings(saved)["resolved_palette"] == expected
+        assert saved["reference_lines"] == document["settings"]["reference_lines"]
+        assert saved["stat_lines"] == document["settings"]["stat_lines"]
+    finally:
+        source.close()
+        receiver.close()
+        source.deleteLater()
+        receiver.deleteLater()
+
+
 @pytest.mark.parametrize(
     ("failure", "message"),
     (
@@ -972,6 +1070,8 @@ def test_visual_theme_transfer_keeps_visible_recipes(theme_transfer_dialog, monk
         ("invalid-color", "invalid or unsupported"),
         ("inactive-dash", "invalid or unsupported"),
         ("recipe-conflict", "invalid or unsupported"),
+        ("generated-gradient-conflict", "gradient"),
+        ("automatic-palette-conflict", "automatic palette"),
         ("actual-statistics", "invalid or unsupported"),
         ("unreadable", "could not read"),
         ("oversize", "16 KiB"),
@@ -991,7 +1091,11 @@ def test_visual_theme_transfer_rejects_bad_import_before_applying(
     monkeypatch.setattr(
         dialog_module.QFileDialog, "getOpenFileName", lambda *_args: ("" if failure == "cancel" else str(path), "")
     )
-    dialog = dialog_module.DashboardVisualOptionsDialog(settings={"recipe": "print"})
+    recipe = {
+        "generated-gradient-conflict": "highlight_gradient",
+        "automatic-palette-conflict": "auto",
+    }.get(failure, "print")
+    dialog = dialog_module.DashboardVisualOptionsDialog(settings={"recipe": recipe})
     try:
         dialog.export_theme_button.click()
         document = json.loads(path.read_bytes())
@@ -1013,6 +1117,8 @@ def test_visual_theme_transfer_rejects_bad_import_before_applying(
             document["settings"]["reference_lines"]["nominal"]["dash"] = "longdash"
         elif failure == "recipe-conflict":
             document["settings"]["stat_lines"]["width"] = 5.0
+        elif failure in {"generated-gradient-conflict", "automatic-palette-conflict"}:
+            document["settings"]["palette"][0] = "#112233"
         elif failure == "actual-statistics":
             document["settings"]["filters"] = {"include": ["A"]}
         path.write_text(json.dumps(document), encoding="utf-8")

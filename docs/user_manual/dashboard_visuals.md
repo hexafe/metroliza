@@ -118,6 +118,10 @@ for groups and lines. Per-series and selected-line overrides, group names, point
 marks, and analysis presets stay with their original context. If the file format
 or version is unsupported, the preview keeps its current settings and shows an error.
 
+When a named color set has changed since export, Metroliza can load the file's
+saved swatches under **Custom**. Reference lines keep their individual widths
+and saved precision until you adjust the shared **Reference width** control.
+
 ## Color controls
 
 The dialog can control the chart palette in three common ways:

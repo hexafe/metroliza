@@ -8,7 +8,11 @@ import re
 import tempfile
 from typing import Any
 
-from metroliza.charts.dashboard_visual_options import normalize_dashboard_visual_settings
+from metroliza.charts.dashboard_visual_options import (
+    dashboard_visual_palette_presets,
+    dashboard_visual_swatch_palette,
+    normalize_dashboard_visual_settings,
+)
 from metroliza.shared.sqlite_snapshot import SQLiteSnapshotPublicationError, atomic_publish_no_replace
 
 _FORMAT = "metroliza-dashboard-visual-theme"
@@ -110,22 +114,46 @@ def _validate_dialog_styles(settings: Mapping[str, Any]) -> None:
             raise ValueError(_INVALID_SETTINGS)
 
 
+def _apply_portable_palette(settings: dict[str, Any]) -> dict[str, Any]:
+    palette = settings["palette"]
+    if palette == dashboard_visual_swatch_palette(settings, count=len(palette)):
+        return settings
+    if settings["preset"] == "auto":
+        raise ValueError("The dashboard visual theme swatches do not match Metroliza's automatic palette.")
+    preset = dashboard_visual_palette_presets().get(settings["palette_preset"], {})
+    if settings["palette_mode"] != "fixed" and preset.get("kind") not in {"sequential", "diverging"}:
+        raise ValueError("The dashboard visual theme swatches do not match its generated gradient.")
+    # Named sequential/diverging palettes also render from a fixed color
+    # sequence, including when a gradient mode is selected in the dialog.
+    return normalize_dashboard_visual_settings({
+        **settings,
+        "preset": "custom",
+        "recipe": "custom",
+        "palette_preset": "custom",
+        "palette_mode": "fixed",
+    })
+
+
 def _validated_visuals(settings: Any) -> dict[str, Any]:
     if not isinstance(settings, dict) or settings.keys() != set(_V1_VISUAL_FIELDS):
         raise ValueError(_INVALID_SETTINGS)
+    # Validate explicit swatches independently of the current recipe's defaults.
     try:
         normalized = normalize_dashboard_visual_settings(settings)
+        palette = normalize_dashboard_visual_settings({"palette": settings["palette"]})["palette"]
     except (OverflowError, RecursionError) as exc:
         raise ValueError(_INVALID_SETTINGS) from exc
-    # Require the expanded visual fields to agree with the recipe.
-    if not _same_visual_values(settings, _portable_visuals(normalized)):
+    canonical = _portable_visuals(normalized)
+    canonical["palette"] = palette
+    if not _same_visual_values(settings, canonical):
         raise ValueError(_INVALID_SETTINGS)
     if normalized["recipe"] == "distinct" or (
         normalized["recipe"] == "custom" and normalized["preset"] != "custom"
     ):
         raise ValueError(_INVALID_SETTINGS)
+    normalized["palette"] = palette
     _validate_dialog_styles(normalized)
-    return normalized
+    return _apply_portable_palette(normalized)
 
 
 def read_dashboard_visual_theme(path: str | Path) -> dict[str, Any]:
@@ -160,7 +188,9 @@ def write_dashboard_visual_theme(path: str | Path, settings: Mapping[str, Any]) 
     portable = _portable_visuals(normalize_dashboard_visual_settings(settings))
     # Removing a role's dataset-specific keys can leave it empty. Apply the
     # same role defaults the receiver would use before serializing.
-    portable = _portable_visuals(normalize_dashboard_visual_settings(portable))
+    normalized = normalize_dashboard_visual_settings(portable)
+    portable = _portable_visuals(normalized)
+    portable["palette"] = dashboard_visual_swatch_palette(normalized, count=len(portable["palette"]))
     _validated_visuals(portable)
     payload = {"format": _FORMAT, "version": _VERSION, "settings": portable}
     raw = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False).encode("utf-8") + b"\n"

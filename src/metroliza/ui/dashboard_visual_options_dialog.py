@@ -723,8 +723,8 @@ class DashboardVisualOptionsDialog(QDialog):
             key: float(reference[key].get("opacity", 1.0))
             for key in ("lsl", "usl", "nominal")
         }
-        self._reference_width_control_value = float(reference["lsl"]["width"])
-        self.reference_width_spin.setValue(self._reference_width_control_value)
+        self.reference_width_spin.setValue(self._reference_width_source["lsl"])
+        self._reference_width_control_value = self.reference_width_spin.value()
         self._set_button_color(self.lsl_color_button, reference["lsl"]["color"])
         self._set_button_color(self.usl_color_button, reference["usl"]["color"])
         self._set_button_color(self.nominal_color_button, reference["nominal"]["color"])
