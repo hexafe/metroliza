@@ -1,4 +1,4 @@
-"""Read-only command-line checks for workspaces, report sources, results and runtime setup."""
+"""Read-only command-line tools for workspaces, report sources, results, Reports analysis and runtime setup."""
 
 from __future__ import annotations
 
@@ -206,8 +206,52 @@ def _run_bundle_verification(bundle: Path, *, as_json: bool) -> int:
     return _write_result("verify-results-bundle", status, message, exit_code, as_json=as_json)
 
 
+def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool) -> int:
+    details = {"summary": None}
+    if include_statistics:
+        details["statistics"] = None
+    previous_log_level = logging.root.manager.disable
+    previous_bytecode = sys.dont_write_bytecode
+    try:
+        logging.disable(logging.CRITICAL)
+        sys.dont_write_bytecode = True
+        sink = _DiscardDiagnostics()
+        with redirect_stdout(sink), redirect_stderr(sink):
+            from metroliza.analytics.group_analysis_service import GroupAnalysisCancelled
+            from metroliza.app.report_analysis_cli import InvalidReportAnalysisJob, analyze_reports_job
+
+            try:
+                result = analyze_reports_job(job, include_statistics=include_statistics)
+            except InvalidReportAnalysisJob:
+                status, message, exit_code = "invalid", "Could not read a valid Reports analysis job.", 2
+            except GroupAnalysisCancelled:
+                status, message, exit_code = "cancelled", "Reports analysis cancelled.", 130
+            else:
+                status = result.pop("status")
+                details = result
+                if status == "ready":
+                    message, exit_code = "Reports Group Analysis complete.", 0
+                else:
+                    message, exit_code = "Reports Group Analysis found no comparable metrics.", 2
+    except KeyboardInterrupt:
+        status, message, exit_code = "cancelled", "Reports analysis cancelled.", 130
+    except Exception:
+        status, message, exit_code = "error", "Unexpected error during Reports analysis.", 1
+    finally:
+        logging.disable(previous_log_level)
+        sys.dont_write_bytecode = previous_bytecode
+
+    if not as_json and details["summary"] is not None:
+        summary = details["summary"]
+        message += (
+            f" Metrics: {summary['metric_count']}, groups: {summary['group_count']},"
+            f" references: {summary['reference_count']}, warnings: {summary['warning_count']}."
+        )
+    return _write_result("analyze-reports", status, message, exit_code, as_json=as_json, **details)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run one read-only workspace, source, results, or runtime check."""
+    """Run one read-only Metroliza command."""
     parser = _RedactedArgumentParser(prog="python -m metroliza.app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate-workspace", help="Check saved workspace format.")
@@ -224,6 +268,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     verify = commands.add_parser("verify-results-bundle", help="Check the files in a Metroliza results ZIP.")
     verify.add_argument("bundle", type=Path, help="A results ZIP created by Metroliza.")
     verify.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
+    analysis = commands.add_parser("analyze-reports", help="Analyze an explicit Reports measurement selection.")
+    analysis.add_argument("job", type=Path, help="A versioned Reports analysis job JSON file.")
+    analysis.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
+    analysis.add_argument("--include-statistics", action="store_true", help="Include group counts and means in JSON.")
     args = parser.parse_args(argv)
     if args.command == "preflight":
         return _run_preflight(args.source, as_json=args.json)
@@ -233,6 +281,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_inspection(args.workspace, as_json=args.json)
     if args.command == "verify-results-bundle":
         return _run_bundle_verification(args.bundle, as_json=args.json)
+    if args.command == "analyze-reports":
+        if args.include_statistics and not args.json:
+            analysis.error("Statistics require JSON output.")
+        return _run_reports_analysis(args.job, as_json=args.json, include_statistics=args.include_statistics)
 
     try:
         read_workspace(args.workspace)

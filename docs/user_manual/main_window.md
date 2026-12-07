@@ -62,6 +62,63 @@ Exit code 2 means no supported reports (`empty`) or there are files that need re
 including a missing source or unreadable files or folders. Exit code 1 means an unexpected error,
 and 130 means cancellation. Counts are `null` when the command could not return a scan result.
 
+### Analyze selected Reports measurements from the command line
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.cli analyze-reports "job.json" --json
+```
+
+Supply a UTF-8 JSON file with measurements you have already selected and the group
+for each report. The command uses the same Group Analysis calculation as Reports.
+It reads the job file and returns a result on stdout, without opening a database,
+applying saved workspace filters or grouping rules, looking up characteristic
+aliases, or generating an export. Omit `--json` for a summary in the terminal.
+
+```json
+{
+  "version": 1,
+  "analysis_level": "light",
+  "reference_scope": "single_reference",
+  "measurements": [
+    {"REPORT_ID": 1, "REFERENCE": "REF-1", "HEADER": "Diameter", "AX": "X", "MEAS": 9.9, "NOM": 10, "+TOL": 0.5, "-TOL": -0.5},
+    {"REPORT_ID": 2, "REFERENCE": "REF-1", "HEADER": "Diameter", "AX": "X", "MEAS": 10.1, "NOM": 10, "+TOL": 0.5, "-TOL": -0.5}
+  ],
+  "assignments": [
+    {"REPORT_ID": 1, "GROUP": "Batch A"},
+    {"REPORT_ID": 2, "GROUP": "Batch B"}
+  ]
+}
+```
+
+Choose `light` or `standard` for `analysis_level` and `single_reference`,
+`multi_reference` or `auto` for `reference_scope`. `auto` uses the number of
+known references to choose the scope. List exactly one assignment per selected
+report and use two to twelve distinct group names. `POPULATION` is reserved.
+Report IDs are positive integers up to 2⁶³ − 1. Multiple measurements for one
+report must use the same reference. Use `null` for a missing reference, axis,
+reading or specification value. Numeric values must be finite JSON numbers.
+Names are printable, trimmed strings of up to 160 characters. The job limit is
+1 MiB and 2,000 measurements. All shown fields are required.
+
+JSON uses schema version 1 and reports `command`, `status` and `summary`.
+The summary contains the effective scope and counts of metrics, groups,
+references and warnings. Default output omits paths, names and measurements.
+With `--json --include-statistics`, `statistics` lists each comparable metric in
+analysis order with the canonical `n` and `mean` for each group. `group_number`
+starts at 1 and follows the first occurrence of each group in `assignments`.
+A mean for `n` of 1 represents the single available reading.
+
+- Exit 0 (`ready`) means there is at least one comparable metric. The summary
+  includes the warning count even on success.
+- Exit 2 (`invalid`) means the file is unreadable or the job violates the input
+  format. Exit 2 (`skipped`) means the selection yielded no comparable metrics.
+- Exit 1 (`error`) indicates an unexpected failure. Exit 130 (`cancelled`)
+  indicates interruption. The job file is opened for reading only.
+
+`summary` and requested `statistics` are `null` when the command cannot
+return an analysis result. A skipped result has an empty `statistics` list
+when requested.
+
 ### Check CLI runtime information
 
 ```sh
