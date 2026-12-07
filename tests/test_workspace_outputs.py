@@ -693,6 +693,7 @@ def test_history_rejects_a_dashboard_missing_its_generated_script(tmp_path):
     dashboard = tmp_path / "report.html"
     dashboard.write_text('<script src="assets/plotly.js"></script>', encoding="utf-8")
     saved = record_analysis({"kind": "csv", "artifacts": [dashboard]}, directory=tmp_path / "history")
+    assert analysis_is_stale(saved) is False
     package = tmp_path / "package.zip"
     with pytest.raises(ValueError, match="resource is missing"):
         bundle_analysis(saved, package)
@@ -762,7 +763,86 @@ def test_history_marks_a_source_that_changed_during_the_run(tmp_path):
     saved = record_analysis({"kind": "csv", "artifacts": [output], "source": source,
                              "source_stamp": source_stamp}, directory=tmp_path / "history")
     assert saved["source_changed_during_run"] is True
-    assert analysis_is_stale(saved)
+    source.unlink()
+    assert analysis_is_stale(saved) is True
+
+
+def test_history_distinguishes_unavailable_and_replaced_database(tmp_path):
+    database = tmp_path / "input.sqlite"
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute("CREATE TABLE observations (value INTEGER)")
+    output = tmp_path / "analysis.xlsx"
+    output.touch()
+    history = tmp_path / "history"
+    record_analysis({"kind": "reports", "source": database, "artifacts": [output]}, directory=history)
+    saved, = recent_analyses(directory=history)
+    assert analysis_is_stale(saved) is False
+
+    moved = database.rename(tmp_path / "moved.sqlite")
+    assert analysis_is_stale(saved) is None
+    moved.rename(database)
+    assert analysis_is_stale(saved) is False
+
+    replacement = tmp_path / "replacement.sqlite"
+    shutil.copyfile(database, replacement)
+    replacement.replace(database)
+    assert analysis_is_stale(saved) is True
+
+
+def test_history_keeps_a_submitted_stamp_when_the_source_disappears_before_recording(tmp_path):
+    source = tmp_path / "input.csv"
+    source.write_text("value\n1\n", encoding="utf-8")
+    submitted = capture_source_stamp(source)
+    assert submitted is not None
+    source.unlink()
+    output = tmp_path / "analysis.xlsx"
+    output.touch()
+    saved = record_analysis({"kind": "csv", "source": source, "source_stamp": submitted,
+                             "artifacts": [output]}, directory=tmp_path / "history")
+    assert saved["source_stamp"] == submitted
+    assert saved["source_changed_during_run"] is False
+    assert analysis_is_stale(saved) is None
+
+
+def test_history_dialog_keeps_outputs_accessible_when_named_source_is_unverified(
+    tmp_path, monkeypatch, qapplication_session,
+):
+    from openpyxl import Workbook
+    from PyQt6.QtGui import QDesktopServices
+    from PyQt6.QtWidgets import QPushButton
+
+    from metroliza.app import analysis_history
+    from metroliza.ui import analysis_history_dialog as ui
+
+    source = tmp_path / "input.csv"
+    output = tmp_path / "analysis.xlsx"
+    Workbook().save(output)
+    history = tmp_path / "history"
+    saved = record_analysis({"kind": "csv", "source": source, "artifacts": [output]}, directory=history)
+    assert saved["source_stamp"] is None
+    monkeypatch.setattr(analysis_history, "_history_directory", lambda: history)
+    opened = []
+
+    def open_output(url):
+        opened.append(Path(url.toLocalFile()))
+        return True
+
+    monkeypatch.setattr(QDesktopServices, "openUrl", open_output)
+    dialog = ui.AnalysisHistoryDialog(None)
+    try:
+        _finish_history_task(dialog._listing_task)
+        assert "Published · source freshness unavailable" in dialog.result.summary.text()
+        assert dialog.pack.isEnabled()
+        button, = (button for button in dialog.result.findChildren(QPushButton)
+                   if button.accessibleName() == "Open workbook")
+        assert button.isEnabled()
+        button.click()
+        assert opened == [output.resolve()]
+
+        source.write_text("value\n1\n", encoding="utf-8")
+        assert analysis_is_stale(saved) is None
+    finally:
+        dialog.close()
 
 
 def test_report_folder_history_detects_an_in_place_same_stat_change(tmp_path, monkeypatch):
