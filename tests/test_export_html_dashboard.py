@@ -662,7 +662,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
             old_image = next(old_generation.glob('*.png'))
 
             with patch(
-                'modules.export_html_dashboard._coerce_image_bytes',
+                'metroliza.charts.export_html_dashboard._coerce_image_bytes',
                 side_effect=[b'new-image', RuntimeError('render failed')],
             ):
                 with self.assertRaisesRegex(RuntimeError, 'render failed'):
@@ -772,7 +772,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
                 return publish('Second')
 
             with patch(
-                'modules.export_html_dashboard._write_export_html_dashboard_generation',
+                'metroliza.charts.export_html_dashboard._write_export_html_dashboard_generation',
                 side_effect=write_generation,
             ):
                 with ThreadPoolExecutor(max_workers=2) as executor:
@@ -875,7 +875,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
                 )
 
             with patch(
-                'modules.export_html_dashboard._write_export_html_dashboard_generation',
+                'metroliza.charts.export_html_dashboard._write_export_html_dashboard_generation',
                 side_effect=write_generation,
             ):
                 with ThreadPoolExecutor(max_workers=2) as executor:
@@ -945,7 +945,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
             assets_dir = resolve_html_dashboard_assets_dir(html_path)
 
             with patch(
-                'modules.export_html_dashboard._resolve_bundled_plotly_js_path',
+                'metroliza.charts.export_html_dashboard._resolve_bundled_plotly_js_path',
                 return_value=Path(tmpdir) / 'missing-plotly.min.js',
             ):
                 write_export_html_dashboard(
@@ -1141,7 +1141,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
             )
 
     def test_plotly_chart_spec_bundle_exposes_light_and_dark_variants(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             bundle = _build_plotly_chart_spec_bundle(
                 {
                     'type': 'histogram',
@@ -1176,8 +1176,8 @@ class TestExportHtmlDashboard(unittest.TestCase):
             'config': {'responsive': True},
         }
         with (
-            patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=True),
-            patch('modules.export_html_dashboard.build_plotstats_dashboard_spec', return_value=package_spec) as artifact,
+            patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=True),
+            patch('metroliza.charts.export_html_dashboard.build_plotstats_dashboard_spec', return_value=package_spec) as artifact,
         ):
             bundle = _build_plotly_chart_spec_bundle(
                 {'type': 'histogram', 'values': [1.0, 2.0, 3.0]},
@@ -1202,7 +1202,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
                 'outline_width': 2,
             }
         }
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             bundle = _build_plotly_chart_spec_bundle(
                 {
                     'type': 'histogram',
@@ -1234,7 +1234,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
             },
             'stat_lines': {'accent_by_stat': True},
         }
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             bundle = _build_group_analysis_plotly_spec_bundle(
                 'FEATURE_1',
                 'histogram',
@@ -1272,7 +1272,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
                 'marker_size': 11,
             }
         }
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             bundle = _build_plotly_chart_spec_bundle(
                 {
                     'type': 'trend',
@@ -1297,7 +1297,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
 
     def test_group_analysis_histogram_plotly_spec_uses_shared_bins_for_overlay(self):
         all_values = [9.99, 10.01, 10.02, 10.03, 10.08, 10.11, 10.14, 10.16]
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_group_analysis_plotly_spec(
                 'FEATURE_1',
                 'histogram',
@@ -1333,7 +1333,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertAlmostEqual(spec['data'][0]['xbins']['size'], expected_bin_width)
 
     def test_group_analysis_histogram_plotly_spec_keeps_close_mean_lines_trace_controlled(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_group_analysis_plotly_spec(
                 'FEATURE_1',
                 'histogram',
@@ -1359,7 +1359,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertNotIn('annotations', spec['layout'])
 
     def test_group_analysis_violin_plotly_spec_uses_numeric_axis_with_label_ticks(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_group_analysis_plotly_spec(
                 'FEATURE_1',
                 'violin',
@@ -1402,7 +1402,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         )
 
     def test_group_analysis_violin_single_group_fallback_uses_trace_controlled_lines(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_group_analysis_plotly_spec(
                 'FEATURE_1',
                 'violin',
@@ -1450,8 +1450,8 @@ class TestExportHtmlDashboard(unittest.TestCase):
             'layout': {},
         }
         with (
-            patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=True),
-            patch('modules.export_html_dashboard.build_plotstats_dashboard_spec', return_value=raw_plotly_spec),
+            patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=True),
+            patch('metroliza.charts.export_html_dashboard.build_plotstats_dashboard_spec', return_value=raw_plotly_spec),
         ):
             spec = _build_group_analysis_plotly_spec(
                 'FEATURE_1',
@@ -1471,7 +1471,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertNotIn('USL=0.200', visible_trace_names)
 
     def test_group_analysis_iqr_plotly_spec_includes_group_statistics_in_legend_names(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'iqr',
@@ -1497,7 +1497,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertEqual(stat_trace['line']['color'], spec['data'][0]['marker']['color'])
 
     def test_group_analysis_iqr_single_group_legend_stats_do_not_repeat_group_name(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'iqr',
@@ -1530,7 +1530,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertNotEqual(nominal_trace.get('visible'), 'legendonly')
 
     def test_summary_iqr_nested_limits_create_full_width_shapes_and_safe_legend_traces(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'iqr',
@@ -1561,7 +1561,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
 
     def test_summary_histogram_plotly_spec_uses_data_bins_and_x_view_axis_range(self):
         values = [0.0, 2.0, 4.0, 6.0, 8.0, 10.0]
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'histogram',
@@ -1629,7 +1629,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertEqual(tail_shading['fill'], 'tozeroy')
 
     def test_summary_histogram_mean_legend_precision_is_capped_at_four_decimals(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'histogram',
@@ -1682,7 +1682,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertEqual(trend['label_preview'], ['Zero'])
 
     def test_distribution_scatter_plotly_spec_preserves_precision_in_hover_and_ticks(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'distribution',
@@ -1707,7 +1707,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertIn('%{y:.4f}', spec['data'][0]['hovertemplate'])
 
     def test_distribution_violin_plotly_spec_accepts_values_payload_for_stat_legend(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'distribution',
@@ -1728,7 +1728,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertIn('Nominal=6.5', trace_names)
 
     def test_distribution_violin_plotly_spec_rounds_stat_legend_values_half_up(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'distribution',
@@ -1755,9 +1755,9 @@ class TestExportHtmlDashboard(unittest.TestCase):
             'config': {'responsive': True},
         }
         with (
-            patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=True),
+            patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=True),
             patch(
-                'modules.export_html_dashboard.build_plotstats_dashboard_spec',
+                'metroliza.charts.export_html_dashboard.build_plotstats_dashboard_spec',
                 return_value=raw_package_spec,
             ),
         ):
@@ -1783,7 +1783,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertTrue({'Minimum', 'Mean', 'Maximum'}.isdisjoint(visible_legend_names))
 
     def test_iqr_plotly_spec_accepts_scalar_series_values(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'iqr',
@@ -1799,7 +1799,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertIn('C (n=1)', trace_names)
 
     def test_trend_plotly_spec_preserves_zero_scalar_points(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'trend',
@@ -1816,7 +1816,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertEqual(point_trace['ids'], ['Zero'])
 
     def test_distribution_scatter_plotly_spec_uses_trace_controlled_reference_lines(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'distribution',
@@ -1868,7 +1868,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
     def test_distribution_scatter_plotly_spec_thins_dense_sample_labels(self):
         x_values = [float(index) for index in range(80)]
         labels = [f'S{index:03d}' for index in range(80)]
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'distribution',
@@ -1891,7 +1891,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertEqual(ticktext[-1], 'S079')
 
     def test_summary_histogram_plotly_spec_adds_trace_controlled_reference_lines(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'histogram',
@@ -1939,8 +1939,8 @@ class TestExportHtmlDashboard(unittest.TestCase):
             'metadata': {'backend': 'plotstats'},
         }
         with (
-            patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=True),
-            patch('modules.export_html_dashboard.build_plotstats_dashboard_spec', return_value=package_spec) as artifact,
+            patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=True),
+            patch('metroliza.charts.export_html_dashboard.build_plotstats_dashboard_spec', return_value=package_spec) as artifact,
         ):
             spec = _build_plotly_chart_spec(
                 {'type': 'histogram', 'values': [1.0, 2.0]},
@@ -1958,8 +1958,8 @@ class TestExportHtmlDashboard(unittest.TestCase):
             'metadata': {'backend': 'plotstats'},
         }
         with (
-            patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=True),
-            patch('modules.export_html_dashboard.build_plotstats_dashboard_spec', return_value=package_spec) as artifact,
+            patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=True),
+            patch('metroliza.charts.export_html_dashboard.build_plotstats_dashboard_spec', return_value=package_spec) as artifact,
         ):
             spec = _build_group_analysis_plotly_spec(
                 'FEATURE_1',
@@ -1979,7 +1979,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
         self.assertEqual([group['group'] for group in called_payload['groups']], ['A', 'B'])
 
     def test_trend_plotly_spec_sorts_points_and_renders_subtle_trend(self):
-        with patch('modules.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
+        with patch('metroliza.charts.export_html_dashboard.plotstats_export_charts_enabled', return_value=False):
             spec = _build_plotly_chart_spec(
                 {
                     'type': 'trend',
