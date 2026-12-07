@@ -39,6 +39,7 @@ class SQLitePragmaConfig:
 
 
 DEFAULT_PRAGMA_CONFIG = SQLitePragmaConfig(synchronous='NORMAL')
+SQLITE_CASEFOLD_FUNCTION = "mz_casefold"
 
 
 @dataclass(frozen=True)
@@ -195,6 +196,11 @@ def connect_sqlite(
         try:
             if existing_identity is not None:
                 _require_database_identity(path, existing_identity, include_empty=True)
+            connection.create_function(
+                SQLITE_CASEFOLD_FUNCTION, 1,
+                lambda value: None if value is None else str(value).casefold(),
+                deterministic=True,
+            )
             _apply_sqlite_pragmas(connection, pragma_config, initialize_wal=initialize_wal, database_path=path)
             # WAL setup initializes the header when this handle creates the file.
             opened = sqlite_file_identity(path) if path is not None else None

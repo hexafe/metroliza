@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from metroliza.exporting.export_grouping_utils import get_default_group_label
 from metroliza.analytics.row_table import RowTable, coerce_to_row_table
 from metroliza.reports.db import (
+    SQLITE_CASEFOLD_FUNCTION,
     QueryResult,
     QueryScope,
     RowBatch,
@@ -3778,7 +3779,8 @@ def compile_tabular_sqlite_grouping_filter(
 
     The returned object contains a WHERE-clause fragment without the ``WHERE`` keyword.
     Column names are resolved against ``available_columns`` or explicit aliases, and
-    user values are always emitted as bound parameters.
+    user values are always emitted as bound parameters. Use a managed SQLite
+    connection from ``connect_sqlite`` to execute case-insensitive text predicates.
     """
 
     columns = tuple(str(column) for column in available_columns)
@@ -3990,7 +3992,7 @@ def _compile_sqlite_text_filter_spec(
     identifier = _quote_identifier(column)
     text_expr = f"CAST({identifier} AS TEXT)"
     case_sensitive = bool(getattr(spec, "case_sensitive", False))
-    compare_expr = text_expr if case_sensitive else f"LOWER({text_expr})"
+    compare_expr = text_expr if case_sensitive else f"{SQLITE_CASEFOLD_FUNCTION}({text_expr})"
     value = "" if getattr(spec, "value", None) is None else str(getattr(spec, "value"))
     compare_value = value if case_sensitive else value.casefold()
 
@@ -4104,7 +4106,7 @@ def _compile_sqlite_text_membership_filter_spec(
     identifier = _quote_identifier(column)
     text_expr = f"CAST({identifier} AS TEXT)"
     case_sensitive = bool(getattr(spec, "case_sensitive", False))
-    compare_expr = text_expr if case_sensitive else f"LOWER({text_expr})"
+    compare_expr = text_expr if case_sensitive else f"{SQLITE_CASEFOLD_FUNCTION}({text_expr})"
     normalized_values = tuple(str(value) for value in values)
     if not case_sensitive:
         normalized_values = tuple(value.casefold() for value in normalized_values)
