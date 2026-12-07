@@ -62,7 +62,7 @@ class UiPreferences:
         self._schema_healthy = False
         self._corrupt_keys: set[str] = set()
         self._last_error = ""
-        self._inspect_schema()
+        self._refresh_schema(initialize=True)
 
     @property
     def schema_version(self) -> int:
@@ -136,7 +136,7 @@ class UiPreferences:
 
     def remove(self, key: str) -> bool:
         normalized_key = _validate_ui_key(key)
-        if not self._schema_healthy:
+        if not self._refresh_schema() or not self._schema_healthy:
             return False
         with self._in_group():
             self._settings.remove(self._payload_key(normalized_key))
@@ -144,18 +144,11 @@ class UiPreferences:
         return self.sync()
 
     def reset(self) -> bool:
-        """Remove this UI group only and initialize a clean current schema."""
+        """Clear the current version's UI preferences after checking the stored schema."""
 
-        if self.schema_is_newer:
+        if not self._refresh_schema() or self.schema_is_newer:
             return False
-        with self._in_group():
-            self._settings.remove("")
-            self._settings.setValue(self.VERSION_KEY, self._schema_version)
-        self._stored_schema_version = self._schema_version
-        self._schema_healthy = True
-        self._corrupt_keys.clear()
-        self._last_error = ""
-        return self.sync()
+        return self._clear_current_schema()
 
     def sync(self) -> bool:
         self._settings.sync()
@@ -166,34 +159,37 @@ class UiPreferences:
         self._last_error = f"QSettings status is {status.name}."
         return False
 
-    def _inspect_schema(self) -> None:
-        if self._settings.status() is not QSettings.Status.NoError:
-            self._last_error = f"QSettings status is {self._settings.status().name}."
-            return
-        with self._in_group():
-            if not self._settings.contains(self.VERSION_KEY):
-                self._settings.setValue(self.VERSION_KEY, self._schema_version)
-                raw_version: object = self._schema_version
-            else:
-                raw_version = self._settings.value(self.VERSION_KEY)
-        parsed_version = _strict_positive_int(raw_version)
-        self._stored_schema_version = parsed_version
-        if self.schema_is_newer:
-            self._last_error = "UI preference schema is newer than this application version."
-            return
-        if parsed_version != self._schema_version:
-            self._last_error = "UI preference schema is invalid or incompatible."
-            return
-        self._schema_healthy = self.sync()
+    def _refresh_schema(self, *, initialize: bool = False) -> bool:
+        """Import the stored marker before a mutation and update schema diagnostics."""
 
-    def _ensure_current_schema(self) -> bool:
-        if self._schema_healthy:
-            return True
-        if self.schema_is_newer or self._settings.status() is not QSettings.Status.NoError:
+        if not self.sync():
             return False
         with self._in_group():
+            if initialize and not self._settings.contains(self.VERSION_KEY):
+                self._settings.setValue(self.VERSION_KEY, self._schema_version)
+                if not self.sync():
+                    return False
+            self._stored_schema_version = _strict_positive_int(self._settings.value(self.VERSION_KEY))
+        was_healthy = self._schema_healthy
+        self._schema_healthy = self._stored_schema_version == self._schema_version
+        if self.schema_is_newer:
+            self._last_error = "UI preference schema is newer than this application version."
+        elif not self._schema_healthy:
+            self._last_error = "UI preference schema is invalid or incompatible."
+        elif not was_healthy:
+            self._last_error = ""
+        return True
+
+    def _ensure_current_schema(self) -> bool:
+        if not self._refresh_schema() or self.schema_is_newer:
+            return False
+        return self._schema_healthy or self._clear_current_schema()
+
+    def _clear_current_schema(self) -> bool:
+        with self._in_group():
             self._settings.remove(f"v{self._schema_version}")
-            self._settings.setValue(self.VERSION_KEY, self._schema_version)
+            if not self._schema_healthy:
+                self._settings.setValue(self.VERSION_KEY, self._schema_version)
         self._stored_schema_version = self._schema_version
         self._schema_healthy = True
         self._corrupt_keys.clear()

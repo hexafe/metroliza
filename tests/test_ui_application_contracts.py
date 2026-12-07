@@ -303,6 +303,47 @@ def test_ui_preferences_protect_a_newer_schema_from_write_remove_and_reset(tmp_p
     assert settings_path.read_bytes() == before
 
 
+@pytest.mark.parametrize(("operation", "args"), [
+    ("set", ("theme/mode", "system")),
+    ("remove", ("theme/mode",)),
+    ("reset", ()),
+])
+def test_ui_preferences_recheck_schema_after_another_instance_upgrades(tmp_path, operation, args):
+    settings_path = tmp_path / "upgraded.ini"
+    older = UiPreferences(_settings(settings_path), schema_version=1)
+    assert older.set("theme/mode", "light")
+    newer = UiPreferences(_settings(settings_path), schema_version=2)
+    assert newer.set("theme/mode", "dark")
+    before = settings_path.read_bytes()
+
+    assert not getattr(older, operation)(*args)
+    assert older.schema_is_newer and not older.schema_healthy
+    assert older.stored_schema_version == 2
+    assert "newer" in older.last_error
+    assert older.get("theme/mode", "system") == "system"
+    assert settings_path.read_bytes() == before
+    assert UiPreferences(_settings(settings_path), schema_version=2).get("theme/mode", "system") == "dark"
+
+
+def test_ui_preferences_reset_clears_only_the_current_schema(tmp_path):
+    settings_path = tmp_path / "reset-ui.ini"
+    older = UiPreferences(_settings(settings_path), schema_version=1)
+    assert older.set("theme/mode", "light")
+    settings = _settings(settings_path)
+    settings.setValue("domain/value", "preserve-me")
+    settings.sync()
+    preferences = UiPreferences(_settings(settings_path), schema_version=2)
+    assert preferences.set("theme/mode", "dark")
+
+    assert preferences.reset()
+    assert preferences.schema_healthy
+    assert preferences.get("theme/mode", "system") == "system"
+    reopened = _settings(settings_path)
+    assert reopened.value("metroliza_ui/_schema_version", type=int) == 2
+    assert reopened.value("metroliza_ui/v1/theme/mode") == "light"
+    assert reopened.value("domain/value") == "preserve-me"
+
+
 @pytest.mark.parametrize(("schema_marker", "notice"), [
     ("²", "could not be restored"), ("8" * 4500, "could not be restored"), (9, "newer version"),
 ], ids=["superscript", "oversized", "newer"])
