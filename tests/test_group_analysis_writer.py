@@ -1,6 +1,11 @@
 import os
 import unittest
 
+import pytest
+from openpyxl import load_workbook
+from xlsxwriter import Workbook
+
+from metroliza.exporting.export_backends import XlsxWorkbookAdapter
 from metroliza.shared.docs_links import DEFAULT_RELEASE_DOCS_REF
 from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
 
@@ -13,6 +18,51 @@ from modules.group_analysis_writer import (
     write_group_analysis_plots_sheet,
     write_group_analysis_sheet,
 )
+
+
+def test_xlsx_combined_descriptive_summary_is_separate_from_group_rows(tmp_path):
+    metric = {
+        'metric': 'Width',
+        'group_count': 2,
+        'descriptive_stats': [
+            {'group': 'Combined sample', 'group_id': '001', 'n': 2, 'mean': 3.0},
+            {'group': 'Other', 'group_id': '002', 'n': 4, 'mean': 9.0},
+        ],
+        'pairwise_rows': [
+            {'group_a': 'Combined sample', 'group_b': 'Other', 'group_a_id': '001', 'group_b_id': '002',
+             'n_a': 2, 'n_b': 4, 'delta_mean': -6.0, 'adjusted_p_value': 0.1, 'effect_size': 1.0},
+        ],
+    }
+
+    def write_and_read(filename, metric_row):
+        path = tmp_path / filename
+        with Workbook(path) as workbook:
+            worksheet = XlsxWorkbookAdapter(workbook).add_worksheet('Group Analysis')
+            write_group_analysis_sheet(worksheet, {'analysis_level': 'light', 'metric_rows': [metric_row]})
+        saved = load_workbook(path, read_only=True)
+        try:
+            return list(saved['Group Analysis'].values)
+        finally:
+            saved.close()
+
+    legacy = write_and_read('legacy.xlsx', metric)
+    current = write_and_read('current.xlsx', {
+        **metric, 'pooled_descriptive_stats': {'n': 6, 'mean': 7.0, 'std': (56 / 5) ** 0.5, 'min': 1.0, 'max': 9.0},
+    })
+    for rows in (legacy, current):
+        group_table = next(i for i, row in enumerate(rows) if row[0] == 'Descriptive stats')
+        assert rows[group_table + 2][:3] == ('Combined sample', 2, 3.0)
+        assert rows[group_table + 3][:3] == ('Other', 4, 9.0)
+        assert rows[group_table + 4][0] is None
+    legacy_pair_table = next(i for i, row in enumerate(legacy) if row[0] == 'Pairwise comparisons')
+    current_pair_table = next(i for i, row in enumerate(current) if row[0] == 'Pairwise comparisons')
+    assert current[current_pair_table:] == legacy[legacy_pair_table:]
+    assert current[current_pair_table + 2][:5] == ('Combined sample', 'Other', 0.1, 1.0, -6.0)
+    assert not any(row[0] == 'Combined sample' and row[1] is None for row in legacy)
+    summary, = [i for i, row in enumerate(current) if row[0] == 'Combined sample' and row[1] is None]
+    assert group_table < summary < current_pair_table
+    assert current[summary + 1][:5] == ('N', 'Mean', 'Sample SD', 'Min', 'Max')
+    assert current[summary + 2][:5] == pytest.approx((6, 7.0, (56 / 5) ** 0.5, 1.0, 9.0))
 
 
 def test_effect_size_interval_keeps_legacy_bounds_and_rejects_invalid_values():
