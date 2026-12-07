@@ -48,6 +48,9 @@ fn coerce_sequence_to_float64<'py>(
 
 #[pymodule]
 fn _metroliza_group_stats_native(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+    if let Some(version) = option_env!("METROLIZA_NATIVE_PRODUCT_VERSION") {
+        m.add("METROLIZA_PRODUCT_VERSION", version)?;
+    }
     m.add_function(wrap_pyfunction!(coerce_sequence_to_float64, m)?)?;
     Ok(())
 }
