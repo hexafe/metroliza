@@ -223,6 +223,7 @@ class FilterDialog(QDialog):
         self._values_loading = False
         self._values_closed = False
         self._values_error = False
+        self._values_source_changed = False
         self._typed_preview_request = 0
         self._typed_preview_loader = None
         self._typed_preview_scope = None
@@ -1433,10 +1434,13 @@ class FilterDialog(QDialog):
             self._set_filter_apply_enabled(False)
             return
         if getattr(self, "_values_loading", False) or getattr(self, "_values_error", False):
-            summary_label.setText(
-                "Loading filter values…" if self._values_loading
-                else "Unable to load filter values. Reopen the dialog to retry."
-            )
+            if self._values_loading:
+                message = "Loading filter values…"
+            elif self._values_source_changed:
+                message = "The saved filter's database changed. Reopen the workspace to retry."
+            else:
+                message = "Unable to load filter values. Reopen the dialog to retry."
+            summary_label.setText(message)
             self._set_filter_apply_enabled(False)
             return
         if self._typed_mode():
@@ -1571,6 +1575,7 @@ class FilterDialog(QDialog):
         self._values_closed = False
         self._values_loading = True
         self._values_error = False
+        self._values_source_changed = False
         self.filter_tabs.setEnabled(False)
         self.reset_button.setEnabled(False)
         self._refresh_filter_summary()
@@ -1648,6 +1653,10 @@ class FilterDialog(QDialog):
         if request_id != self._value_request or self._values_closed:
             return
         self._values_error = True
+        if getattr(self._value_loader, "source", None) is not None:
+            from metroliza.reports.db import DatabaseSourceChanged
+
+            self._values_source_changed = isinstance(exception, DatabaseSourceChanged)
         self._finish_value_load()
         self.log_and_exit(exception)
 
