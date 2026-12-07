@@ -725,7 +725,10 @@ warnings. It uses the approved export request and the measurement population tha
 The Excel workbook, HTML dashboard and completion message consume it. Scope revision 1 contains
 the request and configuration. Revision 2 adds the analysed row count, method and method version.
 Revision 3 adds the distinct source-report count, bounded parser ID list and latest known report
-date from the connection-owned measurement snapshot. Application version comes from the run.
+date from the connection-owned measurement snapshot. Revision 4 applies to recipe exports and
+requires the recipe definition ID, recipe format version and recipe method version. It includes
+the analysis and source facts from earlier revisions when available. Application version comes
+from the run.
 The version of the analysis method changes when the calculation or population contract changes.
 The scope schema version tracks changes to the report metadata fields. Older outputs remain
 readable with their original fields. A missing method version in an older export is unknown.

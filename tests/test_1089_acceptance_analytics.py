@@ -371,18 +371,40 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
 
 
 def test_report_scope_schema_revisions_require_the_analysed_population(tmp_path):
+    from dataclasses import replace
+    from metroliza.exporting.contracts import RecipeExportIdentity
     from metroliza.exporting.report_export_context import freeze_report_export_scope
 
     request = ExportRequest(AppPaths(str(tmp_path / 'report.sqlite'), str(tmp_path / 'output.xlsx')), ExportOptions())
     selection = (("Selected source reports", 1),)
     before = dict(freeze_report_export_scope(request, {}, measurement_rows=None,
                                              effective_group_scope=None, selection=selection).entries)
+    without_selection = dict(freeze_report_export_scope(request, {}, measurement_rows=0,
+                                                        effective_group_scope=None).entries)
     after = dict(freeze_report_export_scope(request, {}, measurement_rows=0,
                                             effective_group_scope=None, selection=selection).entries)
     assert before["Report scope schema"] == 1
+    assert "Analysis method version" not in before
     assert "Selected source reports" not in before
+    assert without_selection["Report scope schema"] == 2
+    assert without_selection["Analysis method version"] == 1
+    assert "Selected source reports" not in without_selection
     assert after["Report scope schema"] == 3
     assert after["Analysed measurement rows"] == 0 and after["Analysis method version"] == 1
+    assert after["Selected source reports"] == 1
+
+    recipe = replace(request, recipe_identity=RecipeExportIdentity("reports_excel_main", 1, 1))
+    cases = ((None, selection, before), (0, (), without_selection), (0, selection, after))
+    for rows, selected, manual_scope in cases:
+        scope = freeze_report_export_scope(recipe, {}, measurement_rows=rows,
+                                           effective_group_scope=None, selection=selected)
+        assert dict(scope.entries) == {
+            **manual_scope,
+            "Report scope schema": 4,
+            "Recipe ID": "reports_excel_main",
+            "Recipe format version": 1,
+            "Recipe method version": 1,
+        }
 
 
 def test_snapshot_dates_mark_unavailable_dates_before_claiming_data_through():

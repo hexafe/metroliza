@@ -353,6 +353,7 @@ def _html_report_scope(document):
 
 
 def _assert_recipe_report_scope(scope, plan):
+    assert scope["Report scope schema"] == "4"
     recipe_scope = {key: value for key, value in scope.items() if key.startswith("Recipe ")}
     assert recipe_scope == {
         "Recipe ID": plan.definition.recipe_id,

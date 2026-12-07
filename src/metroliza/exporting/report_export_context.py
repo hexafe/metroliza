@@ -153,6 +153,7 @@ def freeze_report_export_scope(
         entries.update(selection)
     if recipe := request.recipe_identity:
         entries.update({
+            "Report scope schema": 4,
             "Recipe ID": recipe.recipe_id,
             "Recipe format version": recipe.format_version,
             "Recipe method version": recipe.method_version,
