@@ -444,6 +444,12 @@ def _log_exception(exception, *, context, reraise=False):
         raise exception
 
 
+class _InvalidChartFieldError(ValueError):
+    def __init__(self, field: QLineEdit):
+        self.field = field
+        super().__init__(field.accessibleDescription())
+
+
 class ExportDialog(QDialog):
     """Dialog that gathers export settings and runs export work in a thread.
 
@@ -2039,7 +2045,7 @@ class ExportDialog(QDialog):
             raise ValueError("Apply the selected preset or return to the active preset before exporting.")
         invalid_field = self._first_chart_error_field()
         if invalid_field is not None:
-            raise ValueError(invalid_field.accessibleDescription())
+            raise _InvalidChartFieldError(invalid_field)
         mode = self._scope_mode()
         batch = self._import_batch if mode == _LAST_IMPORT else None
         if mode == _LAST_IMPORT and (batch is None or not batch.matches_database(self.db_file)):
@@ -2120,13 +2126,11 @@ class ExportDialog(QDialog):
         try:
             request = self._build_recipe_export_request()
             open_capture_editor(self, "reports", request, filter_state=self.filter_state)
+        except _InvalidChartFieldError as exc:
+            self.advanced_toggle_button.setChecked(True)
+            exc.field.setFocus()
+            return
         except ValueError as exc:
-            for invalid_field in (self.violin_plot_min_samplesize, self.summary_plot_scale):
-                error_description = invalid_field.accessibleDescription()
-                if error_description and str(exc) == error_description:
-                    self.advanced_toggle_button.setChecked(True)
-                    invalid_field.setFocus()
-                    return
             message = (str(exc) if (getattr(self, "_grouping_rule_source", None) is not None
                                     or self._active_workspace_filter_source() is not None)
                        else "Review the configuration before saving it as a recipe.")
