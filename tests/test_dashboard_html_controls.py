@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 
-from modules.dashboard_html_controls import (
+from metroliza.charts.dashboard_html_controls import (
     dashboard_visual_runtime_config_json,
     render_dashboard_controls_css,
     render_dashboard_semantic_css,
