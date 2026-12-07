@@ -1104,12 +1104,14 @@ def test_export_lifecycle_success_cancel_and_terminal_paths(monkeypatch, tmp_pat
         )
         monkeypatch.setattr(export_dialog, "create_export_data_thread", lambda request: fake_thread)
 
-        dialog.last_result_row.set_result("completed", counts="Group Analysis preview · one pair")
+        preview = "Group Analysis preview · one pair"
+        dialog.last_result_row.set_result("completed", counts=preview, accessible_description=preview)
         dialog._update_export_button_enabled_state()
         assert not dialog.last_result_row.isHidden()
         dialog.show_loading_screen()
         assert dialog.last_result_row.isHidden()
         assert not dialog.last_result_row.summary.text()
+        assert not dialog.last_result_row.summary.accessibleDescription()
 
         assert validation_calls["db_file"] == str(tmp_path / "source.db")
         assert dialog.excel_file == tmp_path / "validated.xlsx"
@@ -1422,6 +1424,7 @@ def test_w1_export_retains_typed_outcome_after_acknowledge(monkeypatch, tmp_path
         assert (path.name in row.summary.text()) == completed
         assert ("Group Analysis preview" in row.summary.text()) == completed
         assert ("Open workbook and go to Group Analysis for full evidence." in row.summary.text()) == completed
+        assert ("Group Analysis preview" in row.summary.accessibleDescription()) == completed
         for button in row.findChildren(export_dialog.QPushButton):
             button.click()
         assert [url.toLocalFile() for url in opened] == ([str(path)] if completed else [])
@@ -1483,6 +1486,7 @@ def test_export_preview_omits_manual_comparison_when_companion_dashboard_did_not
         row = dialog.last_result_row
         assert "completed with warnings" in row.summary.text()
         assert "Group Analysis preview" not in row.summary.text()
+        assert not row.summary.accessibleDescription()
         assert {button.text() for button in row.findChildren(export_dialog.QPushButton)} == {
             "Open workbook", "Show in folder", "Copy paths",
         }

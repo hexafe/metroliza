@@ -323,6 +323,9 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         assert "Open dashboard and choose Group comparison for full evidence." in preview
         assert export.last_result_row.summary.textFormat() == Qt.TextFormat.PlainText
         assert export.last_result_row.summary.accessibleName() == "Last export summary"
+        accessible_preview = export.last_result_row.summary.accessibleDescription()
+        assert accessible_preview.startswith("Group Analysis preview · one pair")
+        assert preview.endswith(accessible_preview)
         measurement_structure = _assert_published_measurement_parity(workbook, content, unreferenced_report)
         assert len(completion) == 1
         gui_scope = completion[0]["report_scope_text"]

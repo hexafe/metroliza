@@ -2395,7 +2395,7 @@ class ExportDialog(QDialog):
         preview = ""
         if completed and not (outcome_kwargs.get("terminal_failure") or outcome_kwargs.get("cancelled")):
             preview = _group_preview_text(getattr(self.export_thread, "_report_group_analysis_preview", None), paths)
-        self.last_result_row.set_result(outcome, paths, counts=preview)
+        self.last_result_row.set_result(outcome, paths, counts=preview, accessible_description=preview)
         request = getattr(self, "_submitted_export_request", None)
         source_stamp = getattr(self, "_submitted_source_stamp", None)
         self._submitted_export_request = None
