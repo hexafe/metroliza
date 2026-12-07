@@ -566,39 +566,34 @@ def _metric_summary_row(result) -> dict[str, Any]:
     }
 
 
-def _pooled_descriptive_stats(result) -> dict[str, int | float | None]:
-    """Summarize the combined sample from the engine's unrounded group statistics."""
-    rows = result.descriptive_stats
-    total_n = sum(row.n for row in rows)
-    if not total_n:
-        return {'n': 0, 'mean': None, 'std': None, 'min': None, 'max': None}
-    mean_value = sum(float(row.n) * float(row.mean) for row in rows) / total_n
-    sigma = None
-    if total_n > 1:
-        # Include spread within groups and the differences between their means.
-        sum_squares = 0.0
-        for row in rows:
-            row_std = _coerce_float(row.std) or 0.0
-            mean_delta = float(row.mean) - mean_value
-            within = (row.n - 1) * (row_std * row_std)
-            between = row.n * (mean_delta * mean_delta)
-            sum_squares += within + between
-        sigma = float(np.sqrt(sum_squares / (total_n - 1))) if sum_squares >= 0 else None
-    return {
-        'n': total_n,
-        'mean': mean_value,
-        'std': sigma,
-        'min': min(float(row.minimum) for row in rows),
-        'max': max(float(row.maximum) for row in rows),
-    }
+def _pooled_mean_sigma(result) -> tuple[float | None, float | None]:
+    rows = [
+        row
+        for row in getattr(result, 'descriptive_stats', ())
+        if int(getattr(row, 'n', 0) or 0) > 0
+    ]
+    total_n = sum(int(row.n) for row in rows)
+    if total_n <= 0:
+        return None, None
+    mean_value = sum(float(row.n) * float(row.mean) for row in rows) / float(total_n)
+    if total_n == 1:
+        return mean_value, 0.0
+    sum_squares = 0.0
+    for row in rows:
+        n = int(row.n)
+        row_std = _coerce_float(row.std)
+        within = 0.0 if row_std is None or n < 2 else float(n - 1) * (row_std**2)
+        between = float(n) * ((float(row.mean) - mean_value) ** 2)
+        sum_squares += within + between
+    sigma = float(np.sqrt(sum_squares / float(total_n - 1))) if sum_squares >= 0 else None
+    return mean_value, sigma
 
 
-def _metric_capability_payload(
-    result, pooled_stats: Mapping[str, int | float | None], spec_payload: Mapping[str, Any],
-) -> dict[str, Any]:
+def _metric_capability_payload(result, grouped_values: Mapping[str, Sequence[Any]], spec_payload: Mapping[str, Any]) -> dict[str, Any]:
     capability_mode = _capability_mode(spec_payload)
 
     if not result.capability_results:
+        mean_value, sigma = _pooled_mean_sigma(result)
         return {
             'cp': None,
             'capability': None,
@@ -606,8 +601,8 @@ def _metric_capability_payload(
             'cpk': None,
             'capability_ci': {'cp': None, 'cpk': None},
             'status': 'not_applicable',
-            'sigma': 0.0 if pooled_stats['n'] == 1 else pooled_stats['std'],
-            'mean': pooled_stats['mean'],
+            'sigma': sigma,
+            'mean': mean_value,
             'capability_mode': capability_mode,
         }
 
@@ -698,12 +693,8 @@ def analyze_group_metric(
     structured_insights = _structured_insight_payloads(result)
     legacy_insights = [str(item) for item in (getattr(result, 'insights', ()) or ()) if str(item).strip()]
     descriptive_rows = _descriptive_rows(result)
-    pooled_stats = _pooled_descriptive_stats(result)
     capability_rows = _package_rows(_package_adapter('capability_rows'), result)
-    capability_payload = _metric_capability_payload(result, pooled_stats, statistical_spec_payload)
-    # A missing spread for a non-singleton group makes the combined sample SD unavailable.
-    if any(row.n > 1 and _coerce_float(row.std) is None for row in result.descriptive_stats):
-        pooled_stats['std'] = None
+    capability_payload = _metric_capability_payload(result, grouped_values, statistical_spec_payload)
     if one_sided_mode:
         structured_insights = []
         legacy_insights = []
@@ -732,10 +723,6 @@ def analyze_group_metric(
         'statistical_spec_payload': statistical_spec_payload,
         'analysis_policy': _analysis_policy_payload(result),
         'descriptive_stats': descriptive_rows,
-        'pooled_descriptive_stats': {
-            'n': pooled_stats['n'],
-            **{field: _coerce_float(pooled_stats[field]) for field in ('mean', 'std', 'min', 'max')},
-        },
         'distribution_rows': _distribution_rows(result),
         'omnibus': _omnibus_payload(result, alpha=float(alpha)),
         'pairwise_rows': _pairwise_rows(result, grouped_values, ci_level=config.ci_level),

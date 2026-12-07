@@ -1,6 +1,7 @@
 import unittest
-from unittest.mock import patch
+from math import sqrt, ulp
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -81,6 +82,32 @@ def test_reports_combined_descriptive_summary_uses_only_eligible_measurements():
     )
     assert metric['pooled_descriptive_stats'] == {
         'n': 6, 'mean': 7.0, 'std': pytest.approx((56 / 5) ** 0.5), 'min': 1.0, 'max': 9.0,
+    }
+
+
+@pytest.mark.parametrize(('left', 'right', 'mean', 'sample_sd'), [
+    pytest.param(-1e-200, 1e-200, 0.0, sqrt(2) * 1e-200, id='tiny-spread'),
+    pytest.param(-ulp(0.0), 2 * ulp(0.0), 0.0, 2 * ulp(0.0), id='subnormal-spread'),
+    pytest.param(-1e155, 1e155, 0.0, sqrt(2) * 1e155, id='large-spread'),
+    pytest.param(1e16, 1e16 + 2, 1e16, sqrt(2), id='close-large-means'),
+    pytest.param(1e308, 1e308, 1e308, 0.0, id='equal-large-means'),
+    pytest.param(-1e308, 1e308, 0.0, sqrt(2) * 1e308, id='overflowing-offset'),
+    pytest.param(-1.5e308, 1.5e308, 0.0, None, id='unrepresentable-spread'),
+])
+@pytest.mark.filterwarnings('ignore::RuntimeWarning')
+def test_reports_combined_descriptive_summary_preserves_finite_range(left, right, mean, sample_sd):
+    measurements = RowTable(
+        rows=(('R1', 'Width', 'A', left, -1e156, 0, 1e156), ('R1', 'Width', 'B', right, -1e156, 0, 1e156)),
+        columns=('REFERENCE', 'HEADER', 'GROUP', 'MEAS', 'LSL', 'NOMINAL', 'USL'),
+    )
+    prepared = prepare_report_group_analysis(
+        measurements, None, analysis_level='light', requested_scope='single_reference',
+    )
+    payload, _ = analyze_report_groups(prepared)
+    metric, = payload['metric_rows']
+    assert metric['pooled_descriptive_stats'] == {
+        'n': 2, 'mean': mean, 'std': None if sample_sd is None else pytest.approx(sample_sd, rel=1e-14, abs=0.0),
+        'min': left, 'max': right,
     }
 
 
@@ -201,6 +228,7 @@ class TestGroupAnalysisService(unittest.TestCase):
         self.assertEqual(payload['status'], 'ready')
         self.assertEqual(payload['metric_rows'][0]['metric'], 'DIA - X')
         self.assertEqual(payload['metric_rows'][0]['group_count'], 2)
+        self.assertNotIn('pooled_descriptive_stats', payload['metric_rows'][0])
 
     def test_build_payload_prefers_reference_alias_over_global_alias(self):
         grouped_df = pd.DataFrame(

@@ -22,6 +22,7 @@ These fields are additive and optional so existing consumers can ignore them.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import numpy as np
 
@@ -30,6 +31,7 @@ from metroliza.analytics.grouping_labels import GroupDescriptor, normalize_defau
 from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric
 from metroliza.analytics.row_table import RowTable, coerce_to_row_table
 from metroliza.reports.characteristic_alias_service import resolve_characteristic_aliases_bulk
+from metroliza.shared.numeric_coercion import coerce_finite_float
 
 _SKIP_REASON_MESSAGES = {
     'forced_single_reference_scope_mismatch': (
@@ -1737,6 +1739,63 @@ def _build_metric_descriptive_stage(*, metric_partition):
     }
 
 
+def _scaled_group_mean_offsets(means):
+    anchor = means[0]
+    offsets = [mean - anchor for mean in means]
+    scale = max(
+        abs(offset) if math.isfinite(offset) else max(abs(mean), abs(anchor))
+        for mean, offset in zip(means, offsets)
+    )
+    if not scale:
+        return offsets, 0.0
+    # Subtract first to preserve close differences, and scale first if subtraction overflowed.
+    scaled = [
+        offset / scale if math.isfinite(offset) else mean / scale - anchor / scale
+        for mean, offset in zip(means, offsets)
+    ]
+    return scaled, scale
+
+
+def _pooled_sample_std(rows, offsets, mean_offset, offset_scale, total_n):
+    spreads = [coerce_finite_float(row.std) if row.n > 1 else 0.0 for row in rows]
+    if total_n == 1 or any(spread is None for spread in spreads):
+        return None
+    scale = max(offset_scale, max(spreads))
+    if not scale:
+        return 0.0
+
+    offset_ratio = offset_scale / scale
+    sum_squares = math.fsum(
+        (row.n - 1) * (spread / scale) ** 2
+        + row.n * ((offset - mean_offset) * offset_ratio) ** 2
+        for row, spread, offset in zip(rows, spreads, offsets)
+    )
+    return coerce_finite_float(math.sqrt(sum_squares / (total_n - 1)) * scale)
+
+
+def _pooled_descriptive_stats(rows):
+    """Use unrounded group summaries for the combined sample without copying observations."""
+    total_n = sum(row.n for row in rows)
+    summary = {
+        'n': total_n,
+        'mean': None,
+        'std': None,
+        'min': coerce_finite_float(min((row.minimum for row in rows), default=None)),
+        'max': coerce_finite_float(max((row.maximum for row in rows), default=None)),
+    }
+    means = [coerce_finite_float(row.mean) for row in rows]
+    if not total_n or any(mean is None for mean in means):
+        return summary
+
+    offsets, scale = _scaled_group_mean_offsets(means)
+    mean_offset = math.fsum(row.n * offset for row, offset in zip(rows, offsets)) / total_n
+    # Round the weighted group means once, after division. The sum can exceed
+    # float range or cancel across widely different magnitudes.
+    summary['mean'] = float(sum(Fraction(mean) * row.n for row, mean in zip(rows, means)) / total_n)
+    summary['std'] = _pooled_sample_std(rows, offsets, mean_offset, scale, total_n)
+    return summary
+
+
 def _build_metric_pairwise_stage(*, metric_partition, alpha, correction_method):
     policy = metric_partition['analysis_policy']
     pairwise_rows = (
@@ -1790,6 +1849,7 @@ def _assemble_metric_payload(
     distribution_stage,
     normalized_level,
     include_chart_payloads=True,
+    include_pooled_descriptive_stats=False,
     group_index=None,
 ):
     descriptive_stats = descriptive_stage['descriptive_stats']
@@ -1838,7 +1898,6 @@ def _assemble_metric_payload(
         'reference': metric_partition['reference'],
         'group_count': len(metric_partition['populated_groups']),
         'descriptive_stats': descriptive_stats,
-        'pooled_descriptive_stats': package_analysis.get('pooled_descriptive_stats'),
         'pairwise_rows': pairwise_rows,
         'distribution_difference': distribution_omnibus,
         'distribution_pairwise_rows': distribution_stage.get('pairwise_rows', []),
@@ -1908,6 +1967,10 @@ def _assemble_metric_payload(
     if group_index:
         _identify_descriptive_groups(descriptive_stats, group_index)
         _identify_pairwise_groups(pairwise_rows, group_index)
+    if include_pooled_descriptive_stats:
+        metric_payload['pooled_descriptive_stats'] = _pooled_descriptive_stats(
+            package_analysis['result'].descriptive_stats,
+        )
     return metric_payload
 
 
@@ -1937,6 +2000,7 @@ def build_group_analysis_payload(
     should_cancel=None,
     cancel_check=None,
     include_chart_payloads=True,
+    include_pooled_descriptive_stats=False,
     group_descriptors: tuple[GroupDescriptor, ...] = (),
 ):
     """Assemble Group Analysis, reusing the supplied connection for alias reads when provided."""
@@ -2109,6 +2173,7 @@ def build_group_analysis_payload(
                 distribution_stage=distribution_stage,
                 normalized_level=normalized_level,
                 include_chart_payloads=include_chart_payloads,
+                include_pooled_descriptive_stats=include_pooled_descriptive_stats,
                 group_index=group_index,
             )
         )

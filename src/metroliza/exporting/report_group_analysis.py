@@ -96,6 +96,7 @@ def analyze_report_groups(
         progress_callback=progress_callback,
         should_cancel=should_cancel,
         include_chart_payloads=(prepared.analysis_level == 'standard'),
+        include_pooled_descriptive_stats=True,
         group_descriptors=group_descriptors,
     )
     warnings = []
