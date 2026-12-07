@@ -215,7 +215,7 @@ def test_analytics_cancel_precedes_empty_staging_verification(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("target_kind", ["excel_xlsx", "google_sheets_drive_convert"])
-@pytest.mark.parametrize("state", ["missing", "empty", "cancelled", "nonempty"])
+@pytest.mark.parametrize("state", ["missing", "empty", "cancelled", "nonempty", "copy_nonempty", "copy_missing"])
 def test_report_receipt_gates_published_stage_and_cloud_conversion(
     tmp_path, monkeypatch, receipts, target_kind, state,
 ):
@@ -225,8 +225,12 @@ def test_report_receipt_gates_published_stage_and_cloud_conversion(
     from metroliza.shared.diagnostic_events import WorkflowStage
 
     target = tmp_path / "report.xlsx"
+    final_target = tmp_path / "report copy.xlsx" if state.startswith("copy_") else target
+    verified = state in {"nonempty", "copy_nonempty"}
     if state in {"empty", "nonempty"}:
         target.write_bytes(b"workbook" if state == "nonempty" else b"")
+    if final_target != target:
+        target.write_bytes(b"previous workbook")
     stages, terminal, errors, completed, conversions = [], [], [], [], []
     operation_id = uuid4()
     trace = SimpleNamespace(
@@ -238,9 +242,16 @@ def test_report_receipt_gates_published_stage_and_cloud_conversion(
     monkeypatch.setattr(export, "ensure_report_schema", lambda *args, **kwargs: None)
     monkeypatch.setattr(export.QCoreApplication, "processEvents", lambda: None)
 
-    def convert(*args, **kwargs):
-        conversions.append(None)
+    def convert(excel_file, **kwargs):
+        conversions.append(excel_file)
         return SimpleNamespace(warnings=(), fallback_message="", web_url="https://example.invalid/sheet", file_id="")
+
+    def run_backend(thread):
+        if final_target != target:
+            thread.excel_file = thread._primary_output_file = str(final_target)
+            if verified:
+                final_target.write_bytes(b"copied workbook")
+        return state != "cancelled"
 
     monkeypatch.setattr(export, "upload_and_convert_workbook", convert)
     monkeypatch.setattr(export, "build_google_conversion_metadata", lambda result: {"converted_url": result.web_url})
@@ -252,7 +263,7 @@ def test_report_receipt_gates_published_stage_and_cloud_conversion(
         update_label=SimpleNamespace(emit=lambda *args: None),
         _log_export_stage=lambda *args, **kwargs: None,
         _emit_google_stage=lambda *args, **kwargs: None,
-        get_export_backend=lambda: SimpleNamespace(run=lambda thread: state != "cancelled"),
+        get_export_backend=lambda: SimpleNamespace(run=run_backend),
         _observe_export_failure_stage=lambda *args, **kwargs: None,
         _build_expected_sheet_names=lambda: (),
         _update_completion_chart_telemetry=lambda: None,
@@ -269,13 +280,13 @@ def test_report_receipt_gates_published_stage_and_cloud_conversion(
     worker.log_and_exit = log_and_exit
     worker._set_export_run_result = lambda **kwargs: export.ExportDataThread._set_export_run_result(worker, **kwargs)
     export.ExportDataThread.run(worker)
-    if state == "nonempty":
+    if verified:
         assert WorkflowStage.OUTPUT_PUBLISHED in stages
         assert not errors
         assert completed == [None]
         assert terminal[0]["completed"] is True
         assert worker.export_run_result.status is ExportRunStatus.COMPLETE
-        assert conversions == ([None] if target_kind == "google_sheets_drive_convert" else [])
+        assert conversions == ([str(final_target)] if target_kind == "google_sheets_drive_convert" else [])
     else:
         assert WorkflowStage.OUTPUT_PUBLISHED not in stages
         assert not completed
@@ -289,6 +300,8 @@ def test_report_receipt_gates_published_stage_and_cloud_conversion(
             workbook = next(item for item in worker.export_run_result.artifacts if item.artifact_id == "workbook")
             assert workbook.status is ExportArtifactStatus.FAILED
             assert workbook.location == ""
+    if final_target != target:
+        assert target.read_bytes() == b"previous workbook"
     assert receipts == ([] if state == "cancelled" else [
-        ((OutputVerificationKind.REPORT_WORKBOOK, state == "nonempty"), {"operation_id": operation_id}),
+        ((OutputVerificationKind.REPORT_WORKBOOK, verified), {"operation_id": operation_id}),
     ])
