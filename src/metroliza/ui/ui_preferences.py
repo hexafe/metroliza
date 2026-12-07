@@ -152,21 +152,31 @@ class UiPreferences:
         return self._clear_current_schema()
 
     def sync(self) -> bool:
+        if not self._settings_ok():
+            return False
         self._settings.sync()
         return self._settings_ok()
 
-    def _settings_ok(self) -> bool:
-        status = self._settings.status()
+    def _settings_ok(self, settings: QSettings | None = None) -> bool:
+        status = (self._settings if settings is None else settings).status()
         if status is QSettings.Status.NoError:
             return True
         self._schema_healthy = False
         self._last_error = f"QSettings status is {status.name}."
         return False
 
+    def _backing_store_ok(self) -> bool:
+        settings = self._settings
+        if settings.group():
+            settings = QSettings(settings.fileName(), settings.format())
+        # Qt parses INI sections lazily and rewrites the whole file when saving.
+        settings.allKeys()
+        return self._settings_ok(settings)
+
     def _refresh_schema(self, *, initialize: bool = False) -> bool:
         """Import the stored marker before a mutation and update schema diagnostics."""
 
-        if not self.sync():
+        if not self.sync() or not self._backing_store_ok():
             return False
         with self._in_group():
             initialize_marker = initialize and not self._settings.contains(self.VERSION_KEY)

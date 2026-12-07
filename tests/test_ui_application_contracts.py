@@ -344,6 +344,47 @@ def test_ui_preferences_reset_clears_only_the_current_schema(tmp_path):
     assert reopened.value("domain/value") == "preserve-me"
 
 
+_MALFORMED_RECENT_SECTION = b"[metroliza_recent]\n_schema_version=1\ninvalid entry\n"
+
+
+@pytest.mark.parametrize("outer_group", ["", "session"], ids=["root", "grouped"])
+def test_ui_preferences_leaves_marker_absent_in_file_with_malformed_sibling_section(tmp_path, outer_group):
+    settings_path = tmp_path / "malformed-recent.ini"
+    settings_path.write_bytes(_MALFORMED_RECENT_SECTION)
+    settings = _settings(settings_path)
+    if outer_group:
+        settings.beginGroup(outer_group)
+
+    preferences = UiPreferences(settings)
+
+    assert settings.group() == outer_group
+    assert settings_path.read_bytes() == _MALFORMED_RECENT_SECTION
+    assert not preferences.schema_healthy
+    assert preferences.stored_schema_version is None
+    assert "FormatError" in preferences.last_error
+
+
+@pytest.mark.parametrize(("operation", "args"), [
+    ("set", ("theme/mode", "system")),
+    ("remove", ("theme/mode",)),
+    ("reset", ()),
+])
+def test_ui_preferences_preserves_a_malformed_sibling_section_on_mutation(tmp_path, operation, args):
+    settings_path = tmp_path / "malformed-recent.ini"
+    preferences = UiPreferences(_settings(settings_path))
+    assert preferences.set("theme/mode", "dark")
+    original = settings_path.read_bytes() + b"\n" + _MALFORMED_RECENT_SECTION
+    settings_path.write_bytes(original)
+
+    changed = getattr(preferences, operation)(*args)
+
+    assert settings_path.read_bytes() == original
+    assert not changed
+    assert not preferences.schema_healthy
+    assert "FormatError" in preferences.last_error
+    assert preferences.get("theme/mode", "system") == "system"
+
+
 @pytest.mark.parametrize("marker", [b"_schema_version=1\n", b""], ids=["valid-marker", "missing-marker"])
 def test_main_window_keeps_malformed_preferences_on_disk(tmp_path, qapplication_session, marker):
     from metroliza.ui.main_window import MainWindow
