@@ -2,10 +2,11 @@
 
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
+from enum import StrEnum
 import hashlib
 from heapq import heappush, heappushpop
 from html.parser import HTMLParser
-from io import TextIOWrapper
+from io import BufferedReader, TextIOWrapper
 import json
 import os
 import re
@@ -15,7 +16,8 @@ import tempfile
 from time import monotonic
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
+from zlib import error as ZlibError
 
 from metroliza.app.analysis_history_policy import history_recording_enabled
 from metroliza.exporting.output_publication import publish_output
@@ -33,12 +35,28 @@ _MAX_LIST_BYTES = 16 * 1024**2
 _MAX_LIST_SECONDS = 3
 _RECEIPT_TIME_FORMAT = "%Y%m%dT%H%M%S%fZ"
 _RECEIPT_NAME = re.compile(r"[0-9]{8}T[0-9]{12}Z-[0-9a-f]{32}\.json")
+_BUNDLE_MANIFEST_NAME = "metroliza-results.json"
+_BUNDLE_VERSION = 1
+_BUNDLE_CHUNK_BYTES = 1024**2
+# Allow space beyond the bounded history receipt for escaped names, digests and ZIP metadata.
+_MAX_BUNDLE_METADATA_BYTES = 4 * _MAX_RECEIPT_BYTES
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 @dataclass(frozen=True)
 class AnalysisListing:
     receipts: tuple[dict, ...]
     partial: bool = False
+
+
+class BundleVerification(StrEnum):
+    """Result of checking a published results ZIP against its internal manifest."""
+
+    VERIFIED = "verified"
+    INVALID = "invalid"
+    UNSUPPORTED = "unsupported"
+    MEMBER_MISMATCH = "member_mismatch"
+    HASH_MISMATCH = "hash_mismatch"
 
 
 def _history_directory():
@@ -272,10 +290,13 @@ def result_still_matches(receipt, path):
         return False
 
 
+def _is_bundle_member_name(name):
+    return all(part and part not in {".", ".."} and "\\" not in part and ":" not in part for part in name.split("/"))
+
+
 def _archive_member(name, raw_path, stamp):
     path = Path(raw_path)
-    parts = name.split("/")
-    if (not all(part and part not in {".", ".."} and "\\" not in part and ":" not in part for part in parts)
+    if (not _is_bundle_member_name(name)
             or path.is_symlink() or not path.is_file() or _file_stamp(path) != stamp):
         raise ValueError("A result or its resources changed after export. Run the analysis again to package it.")
     return path
@@ -284,7 +305,7 @@ def _archive_member(name, raw_path, stamp):
 def _copy_to_archive(archive, name, path):
     digest = hashlib.sha256()
     with path.open("rb") as data, archive.open(name, "w", force_zip64=True) as member:
-        for block in iter(lambda: data.read(1024 * 1024), b""):
+        for block in iter(lambda: data.read(_BUNDLE_CHUNK_BYTES), b""):
             digest.update(block)
             member.write(block)
     return digest.hexdigest()
@@ -324,7 +345,7 @@ def _verify_dashboard_resources(archive, names):
 def _write_bundle(staged, entries):
     manifest = {}
     with ZipFile(staged, "w", compression=ZIP_DEFLATED, compresslevel=3) as archive:
-        names = {"metroliza-results.json"}
+        names = {_BUNDLE_MANIFEST_NAME}
         for name, raw_path, stamp in entries:
             if name.casefold() in names:
                 raise ValueError("Two results have the same name. Save them with different names before packaging.")
@@ -332,7 +353,7 @@ def _write_bundle(staged, entries):
             manifest[name] = _copy_to_archive(archive, name, path)
             _archive_member(name, raw_path, stamp)
             names.add(name.casefold())
-        archive.writestr("metroliza-results.json", json.dumps({"version": 1, "sha256": manifest}, indent=2))
+        archive.writestr(_BUNDLE_MANIFEST_NAME, json.dumps({"version": _BUNDLE_VERSION, "sha256": manifest}, indent=2))
     with ZipFile(staged) as archive:
         if archive.testzip() is not None:
             raise ValueError("The packaged outputs could not be verified.")
@@ -352,3 +373,86 @@ def bundle_analysis(receipt, destination, consents=()):
     finally:
         staged.unlink(missing_ok=True)
     return target
+
+
+class _BundleArchiveReader(BufferedReader):
+    """Bound the ZIP directory read while allowing streamed member reads."""
+
+    def read(self, size=-1):
+        if size > _MAX_BUNDLE_METADATA_BYTES:
+            raise ValueError("Results ZIP metadata exceeds the size limit.")
+        if size >= 0:
+            return super().read(size)
+        payload = super().read(_MAX_BUNDLE_METADATA_BYTES + 1)
+        if len(payload) > _MAX_BUNDLE_METADATA_BYTES:
+            raise ValueError("Results ZIP metadata exceeds the size limit.")
+        return payload
+
+
+def _bundle_members(archive):
+    entries = {}
+    names = set()
+    for member in archive.infolist():
+        name = member.filename
+        folded = name.casefold()
+        if (name != member.orig_filename or folded in names or not _is_bundle_member_name(name)
+                or member.compress_type not in {ZIP_STORED, ZIP_DEFLATED}):
+            raise ValueError("Invalid results ZIP member.")
+        entries[name] = member
+        names.add(folded)
+    return entries
+
+
+def _unique_bundle_manifest_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate results manifest field.")
+    return fields
+
+
+def _read_bundle_manifest(archive, member):
+    if member.file_size > _MAX_BUNDLE_METADATA_BYTES:
+        raise ValueError("Results manifest exceeds the size limit.")
+    with archive.open(member) as stream:
+        document = json.loads(stream.read(), object_pairs_hook=_unique_bundle_manifest_fields)
+    version = document.get("version") if isinstance(document, dict) else None
+    if type(version) is not int or version < 1:
+        raise ValueError("Invalid results manifest version.")
+    return document
+
+
+def _verify_bundle_contents(archive):
+    entries = _bundle_members(archive)
+    manifest = entries.pop(_BUNDLE_MANIFEST_NAME, None)
+    if manifest is None:
+        return BundleVerification.INVALID
+    document = _read_bundle_manifest(archive, manifest)
+    if document["version"] != _BUNDLE_VERSION:
+        return BundleVerification.UNSUPPORTED
+    digests = document.get("sha256")
+    if (set(document) != {"version", "sha256"} or not isinstance(digests, dict) or not digests
+            or not all(isinstance(digest, str) and _SHA256.fullmatch(digest) for digest in digests.values())):
+        return BundleVerification.INVALID
+    if entries.keys() != digests.keys():
+        return BundleVerification.MEMBER_MISMATCH
+    for name, member in entries.items():
+        digest = hashlib.sha256()
+        with archive.open(member) as stream:
+            for block in iter(lambda: stream.read(_BUNDLE_CHUNK_BYTES), b""):
+                digest.update(block)
+        if digest.hexdigest() != digests[name]:
+            return BundleVerification.HASH_MISMATCH
+    return BundleVerification.VERIFIED
+
+
+def verify_results_bundle(path) -> BundleVerification:
+    """Read and hash members of a results ZIP without extracting or opening them as outputs."""
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        with _BundleArchiveReader(os.fdopen(os.open(path, flags), "rb", buffering=0)) as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                return BundleVerification.INVALID
+            with ZipFile(source) as archive:
+                return _verify_bundle_contents(archive)
+    except (BadZipFile, EOFError, OSError, RecursionError, RuntimeError, ValueError, ZlibError):
+        return BundleVerification.INVALID
