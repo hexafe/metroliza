@@ -154,18 +154,33 @@ git merge --no-ff "$RELEASE_BRANCH"
 
 1. Before upgrade, make a verified pre-upgrade backup of each Reports database via the
    [Reports backup workflow](../user_manual/modify_database.md#back-up-or-restore-a-reports-database).
-   Preserve source reports, saved workspaces, settings/profile files and completed exports
-   outside the application or launcher cache directory. Record any affected formats and
-   compatibility steps in the migration notes.
+   Preserve source reports, saved workspaces, and completed exports outside the application or
+   launcher cache directory. Keep a private backup of the corresponding Windows per-user stores,
+   including the native Qt registry preferences for `Hexafe/Metroliza` and Metroliza's local app
+   data and profile directories. Keep credentials and private profile backups out of release
+   artifacts. Record affected formats and compatibility steps in the migration notes.
 2. If rollback is needed, close Metroliza and wait for active jobs to finish or cancel.
-   Preserve the newer data and completed outputs in a separate location, including changes
-   made since the backup. Verify the previous stable ZIP and EXE against their recorded SHA-256
-   values and extract the retained ZIP into a separate directory.
-3. Use a copy compatible with the previous version. If data were migrated or compatibility is
-   unknown, restore the verified pre-upgrade database to a new path and use the preserved
-   workspace/settings for that version. Keep upgraded data available for recovery or reconciliation.
-   Start the previous EXE and verify the restored data and core workflow before resuming writes.
-4. If the required artifact or a compatible backup cannot be verified, stop before replacing
-   files and record the recovery gap with the release owner. Record which artifact and data
-   copy were used and the rollback result in the release evidence. Published tags and
-   artifacts retain their identities. Any corrective distribution uses the normal release procedure.
+   Preserve a separate verified copy of the newer data, outputs and per-user stores, including
+   changes made since the pre-upgrade backup. Verify the previous stable ZIP against its
+   recorded SHA-256.
+3. Use a fresh Windows user account with its own profile, or an isolated Windows environment
+   with independent per-user registry and app-data stores. Extract the previous stable ZIP
+   there and verify the EXE against its recorded SHA-256 before launching it. Keep both versions'
+   original profile stores intact and give the validation environment access only to working
+   copies of the affected data. If a database was migrated
+   or compatibility is unknown, prepare a copy of the verified pre-upgrade backup at a new path
+   using the documented restore workflow where available. Leave **Upgrade to the current
+   Reports schema** clear when restoring the older format.
+4. Before loading a saved workspace or profile, check where every referenced input, database and
+   output path resolves. Explicitly rebind saved absolute locations to the verification copies
+   and put every output and database write target inside the verification directory. Use the
+   [workspace copy procedure](../user_manual/main_window.md#move-or-copy-a-saved-reports-workspace)
+   where available. When a reference cannot be safely checked or rebound before load, start
+   with an empty workspace and select the copied inputs and destinations directly. Verify the
+   restored data and core workflow in isolation. If returning to work on the previous version,
+   keep using the isolated profile and the verified compatible copies.
+5. If the required artifact, compatible backup or isolation cannot be verified, stop before
+   replacing files and record the recovery gap with the release owner. Record the artifact,
+   data copy, isolated environment and rollback result in the release evidence. Published
+   tags and artifacts retain their identities. Any corrective distribution uses the normal
+   release procedure.
