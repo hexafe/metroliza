@@ -343,3 +343,7 @@ The remaining references verify module identity and frozen package import names.
 
 The native-bridge test import migration reduced its area budget from 6 to 0.
 The shim identity tests and frozen import allowlists still cover the native bridges.
+
+The dashboard HTML publication, controls, navigation, and visual options tests now use
+canonical imports and patch targets. The reference budget falls from 130 to 89 for charts,
+from 77 to 75 for industrial, and from 123 to 122 for shared.

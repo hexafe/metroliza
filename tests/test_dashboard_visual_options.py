@@ -6,16 +6,9 @@ from io import BytesIO
 import pandas as pd
 import pytest
 
-import modules.dashboard_visual_options as dashboard_visual_options
-from modules.contracts import (
-    AppPaths,
-    ExportOptions,
-    ExportRequest,
-    IndustrialAnalyticsRequest,
-    validate_export_request,
-    validate_industrial_analytics_request,
-)
-from modules.dashboard_visual_options import (
+import metroliza.charts.dashboard_visual_options as dashboard_visual_options
+from metroliza.charts.dashboard_plotly_visuals import apply_dashboard_visual_settings
+from metroliza.charts.dashboard_visual_options import (
     build_dashboard_visual_preview_png,
     build_dashboard_visual_preview_spec,
     dashboard_visual_color_source,
@@ -31,9 +24,18 @@ from modules.dashboard_visual_options import (
     normalize_dashboard_visual_theme_library,
     upsert_dashboard_visual_theme,
 )
-from modules.dashboard_plotly_visuals import apply_dashboard_visual_settings
-from modules.industrial_analytics_dashboard import build_production_dashboard_manifest
-from modules.industrial_analytics_state import (
+from metroliza.exporting.contracts import (
+    AppPaths,
+    ExportOptions,
+    ExportRequest,
+    validate_export_request,
+)
+from metroliza.industrial.contracts import (
+    IndustrialAnalyticsRequest,
+    validate_industrial_analytics_request,
+)
+from metroliza.industrial.industrial_analytics_dashboard import build_production_dashboard_manifest
+from metroliza.industrial.industrial_analytics_state import (
     ProductionAggregationState,
     ProductionChartSelection,
     ProductionMetricSelection,
