@@ -516,3 +516,30 @@ windows. Check their displayed database before continuing.
 The main window and Reports share accepted source/database changes. Navigation preferences remember the chosen page; report selection and active operations remain session state. Check the current paths before starting work.
 
 Reports also follows the selected application theme when you change it during the same session.
+
+## Migrate from legacy tools
+
+### Export a legacy BOM Manager database
+
+From a source checkout using the [development setup](../../CONTRIBUTING.md#setup),
+pass the legacy BOM Manager database (usually `bom.db`) and a new `.json` filename
+in an existing folder. In PowerShell, set `$env:PYTHONPATH = "src"` and run the
+command starting at `python`.
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.legacy_bom_export "bom.db" "bom-export.json"
+```
+
+The UTF-8 export contains `schema_version` 1 and a `rows` array sorted by
+`id`. Each row includes `id`, `product_reference`, `description`,
+`part_reference`, `part_description` and `parent_id`. Parent IDs refer to
+the original row IDs, and missing values are represented by JSON `null`.
+The command reads the source database without modifying its tables and requires
+an unused destination filename. Keep the SQLite database as your original.
+
+### Find the replacement for Group Comparison
+
+Use the **Group comparison** section of the exported HTML dashboard or the
+**Group Analysis** workbook sheet when included in the export.
+The [Group Analysis guide](group_analysis/README.md) explains how to read the
+current output.
