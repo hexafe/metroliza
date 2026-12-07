@@ -587,6 +587,62 @@ def test_grouping_can_select_and_apply_two_named_groups_to_export(tmp_path, monk
         parent.close()
 
 
+def _equal_measurement_group_rows(groups, references=("REF-A",)):
+    return [
+        {"REFERENCE": reference, "HEADER - AX": "Width - X", "GROUP": group,
+         "MEAS": 10.05, "NOMINAL": 10.0, "USL": 10.5, "LSL": 9.5}
+        for reference in references
+        for group in groups
+        for _ in range(5)
+    ]
+
+
+def test_group_preview_keeps_supported_labels_and_characteristic_with_long_reference():
+    from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
+
+    groups = ("Same group prefix " + "A" * 58 + "East", "Same group prefix " + "A" * 58 + "West")
+    assert len(groups[0]) == len(groups[1]) == 80
+    payload = build_group_analysis_payload(_equal_measurement_group_rows(groups, ("A" * 105, "Z")))
+    preview = project_report_group_analysis_preview(payload, workbook_sheet_name=None)
+    assert all(f"{name} (N=5)" in preview.text for name in groups)
+    assert "Width - X" in preview.text
+
+
+def test_group_preview_hides_ambiguous_shortened_manual_labels():
+    from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
+
+    groups = ("L" * 80 + "East" + "R" * 80, "L" * 80 + "West" + "R" * 80)
+    payload = build_group_analysis_payload(_equal_measurement_group_rows(groups))
+    assert len(payload["metric_rows"][0]["pairwise_rows"]) == 1
+    assert project_report_group_analysis_preview(payload, workbook_sheet_name=None) is None
+
+
+def test_group_preview_does_not_conclude_no_difference_when_dunn_is_unavailable():
+    from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
+
+    payload = build_group_analysis_payload(_equal_measurement_group_rows(("Alpha", "Beta", "Gamma")))
+    metric, = payload["metric_rows"]
+    pair = metric["pairwise_rows"][0]
+    assert pair["p_value"] is None and pair["flags"] == "none"
+    assert "dunn_unavailable" in pair["warnings"]
+    preview = project_report_group_analysis_preview(payload, workbook_sheet_name=None)
+    assert "treat this pair as unresolved" in preview.text
+    assert "NO DIFFERENCE" not in preview.text
+
+
+def test_group_preview_keeps_the_canonical_outcome_when_the_comparison_is_available():
+    from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
+
+    rows = _equal_measurement_group_rows(("Alpha", "Beta"))
+    for row, value in zip(rows, (9.9, 9.91, 9.92, 9.93, 9.94, 10.1, 10.11, 10.12, 10.13, 10.14), strict=True):
+        row["MEAS"] = value
+    payload = build_group_analysis_payload(rows)
+    pair, = payload["metric_rows"][0]["pairwise_rows"]
+    assert pair["adjusted_p_value"] is not None
+    preview = project_report_group_analysis_preview(payload, workbook_sheet_name=None)
+    assert preview.text.splitlines()[-1] == pair["difference_label"]
+
+
 @pytest.mark.parametrize('missing_reference', [None, '', '   '])
 def test_group_analysis_never_compares_known_with_missing_reference(missing_reference):
     payload = build_group_analysis_payload([

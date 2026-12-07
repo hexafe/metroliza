@@ -7,6 +7,9 @@ from metroliza.exporting.export_grouping_utils import apply_group_assignments, g
 from metroliza.exporting.export_query_service import ensure_sample_number_column
 
 
+_PREVIEW_LABEL_LIMIT = 80  # Keep the full label length supported by Reports grouping presets.
+
+
 @dataclass(frozen=True, slots=True)
 class ReportGroupAnalysisInput:
     """The selected rows after matching report-group assignments."""
@@ -22,39 +25,52 @@ class ReportGroupAnalysisInput:
 
 @dataclass(frozen=True, slots=True)
 class ReportGroupAnalysisPreview:
-    """One desktop comparison and whether its full evidence is in the workbook."""
+    """One desktop comparison and the worksheet containing its evidence, if any."""
 
     text: str
-    workbook_has_group_analysis: bool
+    workbook_sheet_name: str | None
 
 
-def _preview_label(value, limit=72):
-    value = str(value or "Unavailable")
-    snippet = value[:limit].replace("\r", "↵").replace("\n", "↵")
-    return snippet + ("…" if len(value) > limit else "")
+def _preview_label(value):
+    text = str(value or "Unavailable")
+    if len(text) > _PREVIEW_LABEL_LIMIT:
+        prefix = (_PREVIEW_LABEL_LIMIT - 1) // 2
+        suffix = _PREVIEW_LABEL_LIMIT - prefix - 1
+        text = f"{text[:prefix]}…{text[-suffix:]}"
+    return text.replace("\r", "↵").replace("\n", "↵")
 
 
-def _preview_group(pair, label, count):
-    sample_size = pair.get(count)
-    return f"{_preview_label(pair.get(label))} (N={sample_size if sample_size is not None else 'unavailable'})"
+def _preview_group(label, sample_size):
+    return f"{label} (N={sample_size if sample_size is not None else 'unavailable'})"
 
 
-def project_report_group_analysis_preview(payload, *, workbook_has_group_analysis):
-    """Select the first existing comparison in the published Group Analysis order."""
+def _preview_outcome(pair):
+    status = pair.get("difference_label")
+    if pair.get("adjusted_p_value") is None:
+        takeaway = pair.get("takeaway") or "Comparison unresolved"
+        status = takeaway.partition(". ")[0].rstrip(".")
+    outcome = _preview_label(status)
+    warning = pair.get("flags")
+    return f"{outcome} · {_preview_label(warning)}" if warning and warning != "none" else outcome
+
+
+def project_report_group_analysis_preview(payload, *, workbook_sheet_name):
+    """Show the first published comparison if its shortened group names remain distinct."""
     for metric in payload.get("metric_rows", ()):
         pairs = metric.get("pairwise_rows")
         if not pairs:
             continue
         pair = pairs[0]
-        group_a = _preview_group(pair, "group_a", "n_a")
-        group_b = _preview_group(pair, "group_b", "n_b")
-        warning = pair.get("flags")
-        outcome = _preview_label(pair.get("difference_label"))
-        if warning and warning != "none":
-            outcome = f"{outcome} · {_preview_label(warning)}"
+        label_a = _preview_label(pair.get("group_a"))
+        label_b = _preview_label(pair.get("group_b"))
+        if label_a == label_b:
+            return None
+        group_a = _preview_group(label_a, pair.get("n_a"))
+        group_b = _preview_group(label_b, pair.get("n_b"))
+        outcome = _preview_outcome(pair)
         characteristic = _preview_label(metric.get("metric"))
         text = f"Group Analysis preview · one pair\n{characteristic}\n{group_a} vs {group_b}\n{outcome}"
-        return ReportGroupAnalysisPreview(text, workbook_has_group_analysis)
+        return ReportGroupAnalysisPreview(text, workbook_sheet_name)
     return None
 
 
