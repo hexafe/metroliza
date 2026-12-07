@@ -429,6 +429,48 @@ def test_ui_preferences_remembers_format_error_in_fresh_store_owner(tmp_path, ou
     assert other_store.get("theme/mode", "system") == "dark"
 
 
+@pytest.mark.parametrize("owner_already_observed_error", [False, True], ids=["isolated-scan", "owner-error"])
+def test_ui_preferences_attributes_fallback_format_error_to_the_right_store(tmp_path, owner_already_observed_error):
+    settings_format = QSettings.Format.IniFormat
+    scope = QSettings.Scope.UserScope
+    organization = tmp_path.name
+    settings = QSettings(settings_format, scope, organization, "Metroliza")
+    primary_path = Path(settings.fileName())
+    fallback_path = Path(QSettings(settings_format, scope, organization, "").fileName())
+    primary_path.parent.mkdir(parents=True, exist_ok=True)
+    primary_path.write_bytes(b"[metroliza_ui]\n_schema_version=1\nv1\\theme\\mode=dark\n")
+    fallback_contents = b"[metroliza_ui]\nv1\\theme\\contrast=high\n\n" + _MALFORMED_RECENT_SECTION
+    fallback_path.write_bytes(fallback_contents)
+    if owner_already_observed_error:
+        settings.sync()
+        settings.allKeys()
+        assert settings.status() is QSettings.Status.FormatError
+
+    preferences = UiPreferences(settings)
+
+    if owner_already_observed_error:
+        assert not preferences.set("theme/mode", "light")
+        assert preferences.last_error == "QSettings status is FormatError."
+    else:
+        assert preferences.get("theme/mode", "system") == "dark"
+        assert preferences.get("theme/contrast", "standard") == "high"
+        assert preferences.set("theme/mode", "light")
+
+    explicit_primary = _settings(primary_path)
+    explicit_primary.setFallbacksEnabled(False)
+    primary = UiPreferences(explicit_primary)
+    assert primary.get("theme/mode", "system") == ("dark" if owner_already_observed_error else "light")
+    assert primary.set("theme/mode", "system")
+    assert fallback_path.read_bytes() == fallback_contents
+
+    if not owner_already_observed_error:
+        fallback = UiPreferences(_settings(fallback_path))
+        for _ in range(2):
+            assert not fallback.set("theme/mode", "dark")
+            assert fallback.last_error == "QSettings status is FormatError."
+            assert fallback_path.read_bytes() == fallback_contents
+
+
 @pytest.mark.parametrize("marker", [b"_schema_version=1\n", b""], ids=["valid-marker", "missing-marker"])
 def test_main_window_keeps_malformed_preferences_on_disk(tmp_path, qapplication_session, marker):
     from metroliza.ui.main_window import MainWindow

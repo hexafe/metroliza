@@ -161,9 +161,11 @@ class UiPreferences:
         return self._settings_ok()
 
     def _settings_ok(self, settings: QSettings | None = None) -> bool:
-        status = (self._settings if settings is None else settings).status()
-        if status is QSettings.Status.FormatError:
-            # Another Qt view can reuse the parsed INI cache without the error status.
+        settings = self._settings if settings is None else settings
+        status = settings.status()
+        if status is QSettings.Status.FormatError and not settings.organizationName():
+            # Only explicit-path views attribute errors to one store. Qt can reuse
+            # their parsed INI cache without the error status in another view.
             _FORMAT_ERROR_STORES.add(self._store_id)
         if status is QSettings.Status.NoError:
             if self._store_id not in _FORMAT_ERROR_STORES:
@@ -174,9 +176,10 @@ class UiPreferences:
         return False
 
     def _backing_store_ok(self) -> bool:
-        settings = self._settings
-        if settings.group():
-            settings = QSettings(settings.fileName(), settings.format())
+        if not self._settings_ok():
+            return False
+        settings = QSettings(self._settings.fileName(), self._settings.format())
+        settings.setFallbacksEnabled(False)
         # Qt parses INI sections lazily and rewrites the whole file when saving.
         settings.allKeys()
         return self._settings_ok(settings)
@@ -184,7 +187,7 @@ class UiPreferences:
     def _refresh_schema(self, *, initialize: bool = False) -> bool:
         """Import the stored marker before a mutation and update schema diagnostics."""
 
-        if not self.sync() or not self._backing_store_ok():
+        if not self._backing_store_ok() or not self.sync():
             return False
         with self._in_group():
             initialize_marker = initialize and not self._settings.contains(self.VERSION_KEY)
