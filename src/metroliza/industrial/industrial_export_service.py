@@ -522,27 +522,30 @@ def _cached_query_filter_clause(
     column = _resolve_filter_column(conn, filter_state.column)
     operator = filter_state.operator
     values = tuple(filter_state.values)
+    is_null_test = operator in {"IS NULL", "IS NOT NULL"}
     if column in INDUSTRIAL_FILTER_RECORD_COLUMNS:
         expression = f"{table_alias}.{column}"
     else:
+        # Both storage columns are NULL for an explicit null. Empty text is still present.
+        value_expression = (
+            "COALESCE(rv_filter.field_value_text, rv_filter.field_value_json)"
+            if is_null_test
+            else "COALESCE(NULLIF(rv_filter.field_value_text, ''), rv_filter.field_value_json, '')"
+        )
         expression = (
-            "SELECT COALESCE(NULLIF(rv_filter.field_value_text, ''), rv_filter.field_value_json, '') "
+            f"(SELECT {value_expression} "
             "FROM industrial_record_values rv_filter "
             f"WHERE rv_filter.record_id = {table_alias}.id "
             "AND rv_filter.field_name = ? "
-            "LIMIT 1"
+            "LIMIT 1)"
         )
-        expression = f"({expression})"
         values = (column, *values)
-    value_params: tuple[Any, ...]
-    if operator in {"IS NULL", "IS NOT NULL"}:
+    if is_null_test:
         return f"{expression} {operator}", values
     if operator in {"IN", "NOT IN"}:
         placeholders = ", ".join("?" for _value in filter_state.values)
-        value_params = values
-        return f"{expression} {operator} ({placeholders})", value_params
-    value_params = values
-    return f"{expression} {operator} ?", value_params
+        return f"{expression} {operator} ({placeholders})", values
+    return f"{expression} {operator} ?", values
 
 
 def _cached_export_dynamic_fields(conn) -> tuple[str, ...]:

@@ -168,6 +168,121 @@ def test_cached_industrial_export_applies_additional_dynamic_filters(tmp_path):
     assert dataframe["fixture_code"].tolist() == ["FX-2"]
 
 
+@pytest.fixture
+def cached_null_database(tmp_path):
+    db_path = str(tmp_path / "industrial.db")
+    repository = IndustrialDataRepository(db_path)
+    profile = repository.upsert_source_profile(
+        profile_key="null-fixture",
+        profile_name="Null fixture",
+        source_db_alias="fixture",
+        database_type="sqlite",
+        source_object_name="events",
+    )
+    selected = {"reference": "REF-1", "fixture_group": "G1"}
+    excluded = {"reference": "REF-2", "fixture_group": "G2"}
+    repository.upsert_industrial_records_from_rows(
+        source_profile_id=profile.id,
+        source_db_alias=profile.source_db_alias,
+        rows=(
+            {**selected, "source_record_key": "missing"},
+            {**selected, "source_record_key": "explicit-null", "fixture_code": None, "station": None},
+            {**selected, "source_record_key": "empty", "fixture_code": "", "station": ""},
+            {**selected, "source_record_key": "literal", "fixture_code": "null", "station": "null"},
+            {**selected, "source_record_key": "json", "fixture_code": {"state": None}, "station": "S1"},
+            {**excluded, "source_record_key": "excluded-null", "fixture_code": None},
+            {**excluded, "source_record_key": "excluded-present", "fixture_code": "FX-2", "station": "S2"},
+        ),
+    )
+    return db_path
+
+
+@pytest.fixture(params=[
+    pytest.param(
+        ("fixture_code", "IS NULL", (), "reference", "REF-1", ["missing", "explicit-null"]),
+        id="dynamic-null",
+    ),
+    pytest.param(
+        ("fixture_code", "IS NOT NULL", (), "fixture_group", "G1", ["empty", "literal", "json"]),
+        id="dynamic-not-null",
+    ),
+    pytest.param(
+        ("station", "IS NULL", (), "reference", "REF-1", ["missing", "explicit-null"]),
+        id="record-null",
+    ),
+    pytest.param(
+        ("station", "IS NOT NULL", (), "reference", "REF-1", ["empty", "literal", "json"]),
+        id="record-not-null",
+    ),
+    pytest.param(
+        ("fixture_code", "LIKE", ("%",), "reference", "REF-1", ["explicit-null", "empty", "literal", "json"]),
+        id="dynamic-like",
+    ),
+])
+def cached_null_filter_case(request):
+    column, operator, values, reference_column, reference, expected = request.param
+    return IndustrialFilterState(
+        reference_column=reference_column,
+        references=(reference,),
+        query_filters=(IndustrialQueryFilter(column, operator, values),),
+    ), expected
+
+
+def test_cached_industrial_dataframe_null_query_filters(cached_null_database, cached_null_filter_case):
+    filter_state, expected = cached_null_filter_case
+
+    dataframe = load_cached_industrial_dataframe(cached_null_database, filter_state=filter_state)
+
+    assert dataframe["source_record_key"].tolist() == expected
+
+
+def test_cached_industrial_streaming_null_query_filters(tmp_path, cached_null_database, cached_null_filter_case):
+    filter_state, expected = cached_null_filter_case
+    output_file = tmp_path / "filtered.xlsx"
+
+    result = export_cached_industrial_workbook(
+        db_file=cached_null_database,
+        output_file=str(output_file),
+        filter_state=filter_state,
+        include_charts=False,
+    )
+
+    with pd.ExcelFile(output_file) as workbook:
+        for sheet_name in ("Industrial Data", "Raw Data"):
+            exported = workbook.parse(sheet_name)
+            assert exported["source_record_key"].tolist() == expected
+        diagnostics = workbook.parse("Diagnostics").iloc[0]
+        assert diagnostics["storage"] == "sqlite_streaming"
+        assert diagnostics["scope_rows"] == len(expected)
+    assert result["row_count"] == result["raw_sheet_rows"] == len(expected)
+    assert not list(tmp_path.glob(".metroliza-industrial-*.tmp.xlsx"))
+
+
+def test_cached_industrial_streaming_null_query_cancel_preserves_workbook(tmp_path, cached_null_database):
+    output_file = tmp_path / "previous.xlsx"
+    export_cached_industrial_workbook(
+        db_file=cached_null_database,
+        output_file=str(output_file),
+        include_charts=False,
+    )
+    previous_bytes = output_file.read_bytes()
+
+    def cancel_after_staging() -> bool:
+        return any(tmp_path.glob(".metroliza-industrial-*.tmp.xlsx"))
+
+    with pytest.raises(IndustrialExportCancelled):
+        export_cached_industrial_workbook(
+            db_file=cached_null_database,
+            output_file=str(output_file),
+            filter_state=IndustrialFilterState(query_filters=(IndustrialQueryFilter("fixture_code", "IS NULL"),)),
+            include_charts=False,
+            cancel_check=cancel_after_staging,
+        )
+
+    assert output_file.read_bytes() == previous_bytes
+    assert not list(tmp_path.glob(".metroliza-industrial-*.tmp.xlsx"))
+
+
 def test_cached_industrial_export_writes_workbook_with_charts(tmp_path):
     db_path = str(tmp_path / "industrial.db")
     _seed_cached_industrial_rows(db_path)
