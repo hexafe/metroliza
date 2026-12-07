@@ -319,8 +319,8 @@ def _group_preview_text(preview, paths):
     suffixes = {path.suffix.lower() for path in paths}
     if suffixes.intersection({".html", ".htm"}):
         return f"{preview.text}\nOpen dashboard and choose Group comparison for full evidence."
-    if preview.workbook_has_group_analysis and ".xlsx" in suffixes:
-        return f"{preview.text}\nOpen workbook and go to Group Analysis for full evidence."
+    if preview.workbook_sheet_name and ".xlsx" in suffixes:
+        return f"{preview.text}\nOpen workbook and go to {preview.workbook_sheet_name} for full evidence."
     return ""
 
 

@@ -1406,10 +1406,11 @@ def test_w1_export_retains_typed_outcome_after_acknowledge(monkeypatch, tmp_path
     opened, revealed = [], []
     monkeypatch.setattr(export_dialog.QDesktopServices, "openUrl", lambda url: opened.append(url) or True)
     monkeypatch.setattr(export_dialog, "reveal_file_in_explorer", lambda path: revealed.append(Path(path)))
+    sheet_name = "Group Analysis_1" if status == "complete_with_omissions" else "Group Analysis"
     dialog.export_thread = types.SimpleNamespace(
         export_run_result=result,
         completion_metadata={},
-        _report_group_analysis_preview=ReportGroupAnalysisPreview("Group Analysis preview · one pair", True),
+        _report_group_analysis_preview=ReportGroupAnalysisPreview("Group Analysis preview · one pair", sheet_name),
     )
     monkeypatch.setattr(export_dialog, "show_export_result_message", lambda *args, **kw: None)
     try:
@@ -1423,7 +1424,7 @@ def test_w1_export_retains_typed_outcome_after_acknowledge(monkeypatch, tmp_path
         assert bool(row.findChildren(export_dialog.QPushButton)) == completed
         assert (path.name in row.summary.text()) == completed
         assert ("Group Analysis preview" in row.summary.text()) == completed
-        assert ("Open workbook and go to Group Analysis for full evidence." in row.summary.text()) == completed
+        assert (f"Open workbook and go to {sheet_name} for full evidence." in row.summary.text()) == completed
         assert ("Group Analysis preview" in row.summary.accessibleDescription()) == completed
         for button in row.findChildren(export_dialog.QPushButton):
             button.click()
@@ -1478,7 +1479,7 @@ def test_export_preview_omits_manual_comparison_when_companion_dashboard_did_not
     dialog.export_thread = types.SimpleNamespace(
         export_run_result=result,
         completion_metadata={},
-        _report_group_analysis_preview=ReportGroupAnalysisPreview("Group Analysis preview · one pair", False),
+        _report_group_analysis_preview=ReportGroupAnalysisPreview("Group Analysis preview · one pair", None),
     )
     monkeypatch.setattr(export_dialog, "show_export_result_message", lambda *args, **kwargs: None)
     try:
