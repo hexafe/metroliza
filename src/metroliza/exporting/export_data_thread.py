@@ -6177,57 +6177,29 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         workbook = None if dashboard_only_group_analysis else backend.get_workbook(excel_writer)
         used_sheet_names = set() if dashboard_only_group_analysis else backend.list_sheet_names(excel_writer)
 
-        grouped_export_df = self._build_export_filtered_dataframe()
-        grouped_export_df = self._ensure_sample_number_column(grouped_export_df)
-        default_group_label = _get_default_group_label(self.prepared_grouping_df)
-        grouped_export_df, grouping_applied = self._apply_group_assignments(
-            grouped_export_df,
-            self.prepared_grouping_df,
-            group_analysis_mode=True,
-            fallback_group_label=default_group_label,
-        )
+        from metroliza.exporting.report_group_analysis import analyze_report_groups, prepare_report_group_analysis
 
+        measurements = self._build_export_filtered_dataframe()
+        grouping = self.prepared_grouping_df
         requested_scope = str(self.group_analysis_scope or 'auto').strip().lower()
-        if self.prepared_grouping_df is not None and not grouping_applied:
-            message = (
-                'Group Analysis skipped: grouping assignments could not be matched '
-                'to the exported measurement rows.'
-            )
-            self.completion_metadata.setdefault('group_analysis_warnings', []).append(message)
+        analysis_input = prepare_report_group_analysis(
+            measurements, grouping,
+            analysis_level=mode, requested_scope=requested_scope,
+        )
+        if analysis_input.duplicate_assignment_keys is not None:
+            self._warn_duplicate_group_assignments(grouping, analysis_input.duplicate_assignment_keys)
+        if analysis_input.skipped_payload is not None:
+            payload, warnings = analyze_report_groups(analysis_input)
+            self.completion_metadata.setdefault('group_analysis_warnings', []).extend(warnings)
             if self.generate_html_dashboard:
-                self._html_group_analysis_payload = {
-                    'status': 'skipped',
-                    'analysis_level': mode,
-                    'effective_scope': requested_scope,
-                    'skip_reason': {
-                        'code': 'grouping_not_applied',
-                        'message': message,
-                    },
-                    'readiness': {
-                        'ready': False,
-                        'skip_reason': {
-                            'code': 'grouping_not_applied',
-                            'message': message,
-                        },
-                    },
-                    'diagnostics': {
-                        'metric_count': 0,
-                        'group_count': 0,
-                        'reference_count': 0,
-                        'warning_summary': {
-                            'count': 1,
-                            'messages': [message],
-                        },
-                    },
-                    'metric_rows': [],
-                }
+                self._html_group_analysis_payload = payload
                 self._html_group_analysis_plot_assets = {'metrics': {}}
             if dashboard_only_group_analysis:
                 return
             group_sheet_name = unique_sheet_name('Group Analysis', used_sheet_names)
             group_worksheet = workbook.add_worksheet(group_sheet_name)
             self._record_exported_sheet_name(group_sheet_name)
-            self._write_group_analysis_message_sheet(group_worksheet, message)
+            self._write_group_analysis_message_sheet(group_worksheet, payload['skip_reason']['message'])
             return
 
         def emit_group_analysis_progress(message):
@@ -6242,25 +6214,20 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         group_analysis_cancelled = _export_module.GroupAnalysisCancelled
         payload_start = time.perf_counter()
         workspace_source = getattr(self, "_workspace_filter_source", None)
-        alias_options = {}
         try:
+            alias_connection = None
             if workspace_source is not None:
                 if self._db_connection is None:
                     raise DatabaseSourceChanged("The checked database connection is unavailable.")
                 workspace_source.require(self.db_file)
-                alias_options["alias_connection"] = self._db_connection
-            payload = _export_module.build_group_analysis_payload(
-                grouped_export_df,
-                requested_scope=requested_scope,
-                analysis_level=mode,
+                alias_connection = self._db_connection
+            payload, warnings = analyze_report_groups(
+                analysis_input,
                 alias_db_path=self.db_file,
-                default_group_label=default_group_label,
-                distribution_fit_policy=_export_module.LARGE_EXPORT_DISTRIBUTION_FIT_POLICY,
+                alias_connection=alias_connection,
+                group_descriptors=group_descriptors,
                 progress_callback=emit_group_analysis_progress,
                 should_cancel=self._check_canceled,
-                include_chart_payloads=(mode == 'standard'),
-                **alias_options,
-                **({'group_descriptors': group_descriptors} if group_descriptors else {}),
             )
             if workspace_source is not None:
                 workspace_source.require(self.db_file)
@@ -6271,29 +6238,8 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             self._record_stage_timing('group_analysis_payload', time.perf_counter() - payload_start)
         if payload.get("status") == "ready":
             self._effective_group_scope = payload.get("effective_scope")
-        missing_reference = 'REFERENCE' not in grouped_export_df.columns or any(
-            value is None or (isinstance(value, str) and not value.strip())
-            for value in grouped_export_df['REFERENCE']
-        )
-        warnings = []
-        if not payload.get('metric_rows'):
-            warnings.append(
-                'Group Analysis has no metric with measurements from two groups '
-                'in the selected reference scope; review group assignments.'
-            )
-        if missing_reference:
-            warnings.append(
-                'Reports without a reference remain in measurement charts, but '
-                'reference-specific Group Analysis cannot compare them; complete '
-                'reference metadata to include those reports in grouped comparisons.'
-            )
         if warnings:
             self.completion_metadata.setdefault('group_analysis_warnings', []).extend(warnings)
-            warning_summary = payload.setdefault('diagnostics', {}).setdefault(
-                'warning_summary', {'count': 0, 'messages': []}
-            )
-            warning_summary['messages'] = [*warning_summary.get('messages', []), *warnings]
-            warning_summary['count'] = len(warning_summary['messages'])
         if self.generate_html_dashboard:
             self._html_group_analysis_payload = payload
             self._html_group_analysis_plot_assets = {'metrics': {}}

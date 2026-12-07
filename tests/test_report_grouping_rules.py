@@ -14,9 +14,9 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QFileDialog, QPushButton
 import pytest
 
+from metroliza.analytics import group_analysis_service
 from metroliza.charts.export_html_dashboard import _group_analysis_copy_functions
 from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
-from metroliza.exporting import export_data_thread
 from metroliza.exporting.export_data_thread import ExportDataThread
 from metroliza.reports import report_grouping_rules as rules
 from metroliza.reports.db import sqlite_file_identity
@@ -381,7 +381,7 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
         grouping_df=preview.assignments, grouping_rule_source=preview.source,
     )
     worker = ExportDataThread(request)
-    original_analysis = export_data_thread.build_group_analysis_payload
+    original_analysis = group_analysis_service.build_group_analysis_payload
     built = []
     plot_audiences = []
     original_plots = worker._build_group_analysis_plot_assets
@@ -398,7 +398,7 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
         plot_audiences.append(audience)
         return original_plots(*args, audience=audience, **kwargs)
 
-    monkeypatch.setattr(export_data_thread, "build_group_analysis_payload", observe_analysis)
+    monkeypatch.setattr(group_analysis_service, "build_group_analysis_payload", observe_analysis)
     monkeypatch.setattr(worker, "_build_group_analysis_plot_assets", observe_plots)
     failures = []
     worker.error_occurred.connect(failures.append)
