@@ -20,6 +20,44 @@ class ReportGroupAnalysisInput:
     has_missing_reference: bool
 
 
+@dataclass(frozen=True, slots=True)
+class ReportGroupAnalysisPreview:
+    """One desktop comparison and whether its full evidence is in the workbook."""
+
+    text: str
+    workbook_has_group_analysis: bool
+
+
+def _preview_label(value, limit=72):
+    value = str(value or "Unavailable")
+    snippet = value[:limit].replace("\r", "↵").replace("\n", "↵")
+    return snippet + ("…" if len(value) > limit else "")
+
+
+def _preview_group(pair, label, count):
+    sample_size = pair.get(count)
+    return f"{_preview_label(pair.get(label))} (N={sample_size if sample_size is not None else 'unavailable'})"
+
+
+def project_report_group_analysis_preview(payload, *, workbook_has_group_analysis):
+    """Select the first existing comparison in the published Group Analysis order."""
+    for metric in payload.get("metric_rows", ()):
+        pairs = metric.get("pairwise_rows")
+        if not pairs:
+            continue
+        pair = pairs[0]
+        group_a = _preview_group(pair, "group_a", "n_a")
+        group_b = _preview_group(pair, "group_b", "n_b")
+        warning = pair.get("flags")
+        outcome = _preview_label(pair.get("difference_label"))
+        if warning and warning != "none":
+            outcome = f"{outcome} · {_preview_label(warning)}"
+        characteristic = _preview_label(metric.get("metric"))
+        text = f"Group Analysis preview · one pair\n{characteristic}\n{group_a} vs {group_b}\n{outcome}"
+        return ReportGroupAnalysisPreview(text, workbook_has_group_analysis)
+    return None
+
+
 def _unmatched_assignments_payload(mode, requested_scope):
     message = (
         'Group Analysis skipped: grouping assignments could not be matched '

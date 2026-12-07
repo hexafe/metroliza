@@ -1104,11 +1104,12 @@ def test_export_lifecycle_success_cancel_and_terminal_paths(monkeypatch, tmp_pat
         )
         monkeypatch.setattr(export_dialog, "create_export_data_thread", lambda request: fake_thread)
 
-        dialog.last_result_row.set_result("completed")
+        dialog.last_result_row.set_result("completed", counts="Group Analysis preview · one pair")
         dialog._update_export_button_enabled_state()
         assert not dialog.last_result_row.isHidden()
         dialog.show_loading_screen()
         assert dialog.last_result_row.isHidden()
+        assert not dialog.last_result_row.summary.text()
 
         assert validation_calls["db_file"] == str(tmp_path / "source.db")
         assert dialog.excel_file == tmp_path / "validated.xlsx"
@@ -1390,6 +1391,7 @@ def test_w1_export_retains_typed_outcome_after_acknowledge(monkeypatch, tmp_path
     from metroliza.exporting.export_outcomes import (
         ExportArtifactResult, ExportArtifactStatus, ExportRunResult, ExportRunStatus,
     )
+    from metroliza.exporting.report_group_analysis import ReportGroupAnalysisPreview
     dialog = _build_dialog(monkeypatch, tmp_path)
     path = tmp_path / "result.xlsx"
     path.touch()
@@ -1402,7 +1404,11 @@ def test_w1_export_retains_typed_outcome_after_acknowledge(monkeypatch, tmp_path
     opened, revealed = [], []
     monkeypatch.setattr(export_dialog.QDesktopServices, "openUrl", lambda url: opened.append(url) or True)
     monkeypatch.setattr(export_dialog, "reveal_file_in_explorer", lambda path: revealed.append(Path(path)))
-    dialog.export_thread = types.SimpleNamespace(export_run_result=result, completion_metadata={})
+    dialog.export_thread = types.SimpleNamespace(
+        export_run_result=result,
+        completion_metadata={},
+        _report_group_analysis_preview=ReportGroupAnalysisPreview("Group Analysis preview · one pair", True),
+    )
     monkeypatch.setattr(export_dialog, "show_export_result_message", lambda *args, **kw: None)
     try:
         dialog.on_export_finished()
@@ -1414,6 +1420,8 @@ def test_w1_export_retains_typed_outcome_after_acknowledge(monkeypatch, tmp_path
         assert re.search(r"\b\d{2}:\d{2}\b", row.summary.text())
         assert bool(row.findChildren(export_dialog.QPushButton)) == completed
         assert (path.name in row.summary.text()) == completed
+        assert ("Group Analysis preview" in row.summary.text()) == completed
+        assert ("Open workbook and go to Group Analysis for full evidence." in row.summary.text()) == completed
         for button in row.findChildren(export_dialog.QPushButton):
             button.click()
         assert [url.toLocalFile() for url in opened] == ([str(path)] if completed else [])
@@ -1446,6 +1454,38 @@ def test_w1_export_retains_typed_outcome_after_acknowledge(monkeypatch, tmp_path
             assert len(warnings) == 3 and all("replaced after the analysis" in warning for warning in warnings)
             assert QApplication.clipboard().text() == "previous"
             assert len(opened) == len(revealed) == 1
+    finally:
+        dialog.export_thread = None
+        dialog.close()
+
+
+def test_export_preview_omits_manual_comparison_when_companion_dashboard_did_not_survive(monkeypatch, tmp_path):
+    from metroliza.exporting.export_outcomes import (
+        ExportArtifactResult, ExportArtifactStatus, ExportRunResult, ExportRunStatus,
+    )
+    from metroliza.exporting.report_group_analysis import ReportGroupAnalysisPreview
+
+    dialog = _build_dialog(monkeypatch, tmp_path)
+    workbook = tmp_path / "manual.xlsx"
+    workbook.touch()
+    result = ExportRunResult(ExportRunStatus.COMPLETE_WITH_OMISSIONS, (
+        ExportArtifactResult("workbook", "Workbook", ExportArtifactStatus.COMPLETE, True, str(workbook)),
+        ExportArtifactResult("html_dashboard", "Dashboard", ExportArtifactStatus.OMITTED, False),
+    ), ())
+    dialog.export_thread = types.SimpleNamespace(
+        export_run_result=result,
+        completion_metadata={},
+        _report_group_analysis_preview=ReportGroupAnalysisPreview("Group Analysis preview · one pair", False),
+    )
+    monkeypatch.setattr(export_dialog, "show_export_result_message", lambda *args, **kwargs: None)
+    try:
+        dialog.on_export_finished()
+        row = dialog.last_result_row
+        assert "completed with warnings" in row.summary.text()
+        assert "Group Analysis preview" not in row.summary.text()
+        assert {button.text() for button in row.findChildren(export_dialog.QPushButton)} == {
+            "Open workbook", "Show in folder", "Copy paths",
+        }
     finally:
         dialog.export_thread = None
         dialog.close()
