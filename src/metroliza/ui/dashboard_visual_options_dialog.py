@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 import re
 from typing import Any
 
@@ -17,6 +18,7 @@ from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QGridLayout,
@@ -24,6 +26,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSlider,
@@ -54,6 +57,10 @@ from metroliza.charts.dashboard_visual_options import (
     save_dashboard_visual_theme_library,
     upsert_dashboard_visual_theme,
 )
+from metroliza.charts.dashboard_visual_theme_transfer import (
+    read_dashboard_visual_theme,
+    write_dashboard_visual_theme,
+)
 from metroliza.charts.plotly_stat_helpers import normalize_group_label_key
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
 from metroliza.ui.help_menu import attach_help_menu_to_layout
@@ -71,6 +78,7 @@ except Exception:  # pragma: no cover - depends on local Qt installation.
 
 
 _PRESET_ITEMS = dashboard_visual_recipe_choices()
+_THEME_FILE_FILTER = "Dashboard visual themes (*.json)"
 _PALETTE_MODE_ITEMS = (
     ("Fixed palette", "fixed"),
     ("Auto gradient", "auto_gradient"),
@@ -392,6 +400,18 @@ class DashboardVisualOptionsDialog(QDialog):
         theme_form.addRow("Theme", self.theme_combo)
         theme_form.addRow("Name", self.theme_name_edit)
         theme_form.addRow("", theme_actions)
+        transfer_actions = QWidget()
+        transfer_actions_layout = QHBoxLayout(transfer_actions)
+        transfer_actions_layout.setContentsMargins(0, 0, 0, 0)
+        self.import_theme_button = QPushButton("Import theme...")
+        self.export_theme_button = QPushButton("Export theme...")
+        configure_accessibility(self.import_theme_button, name="Import dashboard visual theme")
+        configure_accessibility(self.export_theme_button, name="Export dashboard visual theme")
+        self.import_theme_button.clicked.connect(self._import_theme)
+        self.export_theme_button.clicked.connect(self._export_theme)
+        transfer_actions_layout.addWidget(self.import_theme_button)
+        transfer_actions_layout.addWidget(self.export_theme_button)
+        theme_form.addRow("", transfer_actions)
         controls_layout.addWidget(theme_group)
 
         self.preset_combo = self._combo(_PRESET_ITEMS)
@@ -892,14 +912,53 @@ class DashboardVisualOptionsDialog(QDialog):
             return
         for theme in self._theme_library.get("themes", []):
             if isinstance(theme, Mapping) and theme.get("id") == theme_id:
-                settings = normalize_dashboard_visual_settings(theme.get("settings"))
-                self._prefer_resolved_selection_style = True
-                try:
-                    self._populate_from_settings(settings)
-                finally:
-                    self._prefer_resolved_selection_style = False
-                self._schedule_preview()
+                self._apply_theme_settings(normalize_dashboard_visual_settings(theme.get("settings")))
                 return
+
+    def _apply_theme_settings(self, settings: Mapping[str, Any]) -> None:
+        self._prefer_resolved_selection_style = True
+        try:
+            self._populate_from_settings(settings)
+        finally:
+            self._prefer_resolved_selection_style = False
+        self._schedule_preview()
+
+    def _import_theme(self) -> None:
+        title = "Import dashboard visual theme"
+        path, _ = QFileDialog.getOpenFileName(self, title, "", _THEME_FILE_FILTER)
+        if not path:
+            return
+        try:
+            settings = read_dashboard_visual_theme(path)
+        except OSError:
+            QMessageBox.warning(self, title, "Could not read the theme file. Choose a readable JSON file.")
+        except ValueError as exc:
+            QMessageBox.warning(self, title, str(exc))
+        else:
+            self._apply_theme_settings(settings)
+
+    def _export_theme(self) -> None:
+        title = "Export dashboard visual theme"
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            title,
+            "dashboard-theme.json",
+            _THEME_FILE_FILTER,
+            options=QFileDialog.Option.DontConfirmOverwrite,
+        )
+        if not filename:
+            return
+        path = Path(filename)
+        if path.suffix.lower() != ".json":
+            path = path.with_name(path.name + ".json")
+        try:
+            write_dashboard_visual_theme(path, self.visual_settings())
+        except FileExistsError:
+            QMessageBox.warning(self, title, "A file with that name already exists. Choose a new filename.")
+        except OSError:
+            QMessageBox.warning(self, title, "Could not save the theme file. Choose a writable folder.")
+        except ValueError as exc:
+            QMessageBox.warning(self, title, str(exc))
 
     def _save_theme_as(self) -> None:
         name = self.theme_name_edit.text().strip() or dashboard_visual_settings_summary(

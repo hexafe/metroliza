@@ -102,6 +102,22 @@ Selecting a recipe applies a complete set of choices. Manual per-element edits b
 **Custom**. If you switch from **Custom** back to a recipe, expect the recipe to replace
 many manual choices so the charts stay internally consistent.
 
+## Share a visual theme
+
+In the desktop **Dashboard visuals** dialog, use **Saved themes → Export theme...**
+to share the visuals currently shown. You can select a saved theme first or start
+from your current choices. Choose a new filename for the JSON file.
+
+On the other workspace or computer, open the same dialog and use **Import theme...**.
+The imported visuals replace the current choices in the preview. Select **OK** to
+use them for the export. To keep them in your local theme list, enter a name that
+you do not already use and select **Save**.
+
+The versioned file carries the palette, markers, and common appearance settings
+for groups and lines. Per-series and selected-line overrides, group names, point
+marks, and analysis presets stay with their original context. If the file format
+or version is unsupported, the preview keeps its current settings and shows an error.
+
 ## Color controls
 
 The dialog can control the chart palette in three common ways:
