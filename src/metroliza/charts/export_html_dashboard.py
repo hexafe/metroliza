@@ -2852,6 +2852,10 @@ def _normalize_group_analysis_manifest(
             ]
         )
         combined_sample = _normalize_combined_sample(raw_metric.get("pooled_descriptive_stats"))
+        pairwise_rows = _format_group_analysis_pairwise_rows(raw_metric.get("pairwise_rows"))
+        hide_pair_counts = not descriptors and all(
+            row.get("n_a") is None and row.get("n_b") is None for row in pairwise_rows
+        )
 
         metrics.append(
             {
@@ -2894,7 +2898,7 @@ def _normalize_group_analysis_manifest(
                 ),
                 **({"combined_sample": combined_sample} if combined_sample else {}),
                 "pairwise_rows": _normalize_rows_table(
-                    _format_group_analysis_pairwise_rows(raw_metric.get("pairwise_rows")),
+                    pairwise_rows,
                     preferred_columns=[
                         "group_a",
                         "group_b",
@@ -2911,7 +2915,8 @@ def _normalize_group_analysis_manifest(
                         "takeaway",
                         "test_rationale",
                     ],
-                    hidden_columns=["effect_size_ci_level", "effect_size_ci_method"],
+                    hidden_columns=["effect_size_ci_level", "effect_size_ci_method"]
+                    + (["n_a", "n_b"] if hide_pair_counts else []),
                 ),
                 "distribution_difference": distribution_rows,
                 "distribution_pairwise_rows": _normalize_rows_table(raw_metric.get("distribution_pairwise_rows")),
