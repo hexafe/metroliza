@@ -4960,7 +4960,7 @@ def _render_group_analysis_metric(metric: dict[str, Any], *, literal_group_label
     summary_rows = metric.get("summary_rows") or []
     takeaways = metric.get("takeaways") or []
     descriptive_stats = metric.get("descriptive_stats") or {}
-    combined_sample = metric.get("combined_sample")
+    combined_sample = metric.get("combined_sample") or {}
     pairwise_rows = metric.get("pairwise_rows") or {}
     distribution_difference = metric.get("distribution_difference") or []
     distribution_pairwise_rows = metric.get("distribution_pairwise_rows") or {}
@@ -4987,20 +4987,16 @@ def _render_group_analysis_metric(metric: dict[str, Any], *, literal_group_label
     group_columns = (
         "group", "group_a", "group_b", "Group A", "Group B", "group_a_id", "group_b_id"
     ) if literal_group_labels else ()
-    if descriptive_stats.get("rows"):
-        raw_table_sections.append(
-            '<div class="subsection-title">Descriptive stats</div>'
-            + _render_data_table(descriptive_stats, literal_columns=group_columns, clean_copy=clean_copy)
-        )
-    if combined_sample:
-        raw_table_sections.append(
-            '<div class="subsection-title">Combined sample</div>' + _render_data_table(combined_sample)
-        )
-    if pairwise_rows.get("rows"):
-        raw_table_sections.append(
-            '<div class="subsection-title">Pairwise comparisons</div>'
-            + _render_data_table(pairwise_rows, literal_columns=group_columns, clean_copy=clean_copy)
-        )
+    for title, table in (
+        ("Descriptive stats", descriptive_stats),
+        ("Combined sample", combined_sample),
+        ("Pairwise comparisons", pairwise_rows),
+    ):
+        if table.get("rows"):
+            raw_table_sections.append(
+                f'<div class="subsection-title">{title}</div>'
+                + _render_data_table(table, literal_columns=group_columns, clean_copy=clean_copy)
+            )
     if distribution_difference:
         raw_table_sections.append(
             '<div class="subsection-title">Distribution difference</div>'
