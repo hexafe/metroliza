@@ -8,6 +8,8 @@ workflow runs, artifacts, waivers, and sign-offs belong in a dated file under
 The [versioning policy](../project/versioning_policy.md) distinguishes development `-dev.N`
 packages, frozen `-rc.N` candidates and accepted stable scope, with actual dates recorded separately.
 Its two additional `1.0.0` product targets do not replace these applicable release gates.
+Use its [platform matrix](../project/versioning_policy.md#platform-support) to define the
+candidate's supported environment and the intended clean-machine test target.
 
 Canonical release identity comes from `src/metroliza/app/version.py`. Run
 `python scripts/sync_release_metadata.py --check` before recording evidence; do
@@ -27,6 +29,8 @@ record their distinct immutable source, tag and artifact evidence.
 - [ ] In-app release notes distinguish new features, behavior changes, migrations, known limitations,
   and manual gates. Separate the current version from earlier highlights. Use the exact candidate's
   evidence for build-specific instructions and gate status.
+- [ ] Versioned release notes include installation, supported environment, migration and rollback
+  compatibility, including how to preserve user data.
 - [ ] Dependency pins and sibling checkout SHAs agree across requirements, CI, and hygiene tests.
 
 ## 2. Clean Python 3.11 local gate
@@ -72,6 +76,10 @@ Record the workflow run URL/ID and exact SHA. A green run for an older commit is
 not evidence for the promoted build.
 
 ## 4. Packaging and clean-machine gate
+
+For the supported Windows ZIP, follow the clean-build command, fixture and Combined job in the
+[Windows acceptance procedure](./windows_candidate_acceptance.md). Bind the qualified onedir,
+smoked native launcher and re-verified download to the same source and payload.
 
 - [ ] PyInstaller onefile artifact builds, is versioned correctly, and launches on clean Windows.
 - [ ] PyInstaller onedir artifact builds and launches on clean Windows.
@@ -125,8 +133,10 @@ on hosted runners.
 - [ ] No unresolved release-blocking defect remains.
 - [ ] QA, release engineering, release owner, and required legal/compliance owners sign the dated evidence.
 - [ ] Known issues and tester communication are ready.
-- [ ] Previous stable tag/artifact is identified and verified runnable.
-- [ ] Rollback owner and procedure are recorded.
+- [ ] Previous stable tag/artifact, source and checksums are recorded and the artifact is verified
+  runnable. Keep the retained copy and its provenance, notices and receipts retrievable.
+- [ ] Rollback owner, previous package location, backup location and data compatibility are recorded.
+  Follow [Rollback without overwriting user data](#rollback-without-overwriting-user-data).
 - [ ] The RC is merged only after evidence review:
 
 ```bash
@@ -139,3 +149,38 @@ git merge --no-ff "$RELEASE_BRANCH"
 - [ ] The release tag is created from the reviewed merge commit and pushed.
 - [ ] The production result is reconciled into `dev` through a reviewed PR.
 - [ ] Final artifact hashes, publication location, announcement, and post-release monitoring owner are recorded.
+
+### Rollback without overwriting user data
+
+1. Before upgrade, make a verified pre-upgrade backup of each Reports database via the
+   [Reports backup workflow](../user_manual/modify_database.md#back-up-or-restore-a-reports-database).
+   Preserve source reports, saved workspaces, and completed exports outside the application or
+   launcher cache directory. Keep a private backup of the corresponding Windows per-user stores,
+   including the native Qt registry preferences for `Hexafe/Metroliza` and Metroliza's local app
+   data and profile directories. Keep credentials and private profile backups out of release
+   artifacts. Record affected formats and compatibility steps in the migration notes.
+2. If rollback is needed, close Metroliza and wait for active jobs to finish or cancel.
+   Preserve a separate verified copy of the newer data, outputs and per-user stores, including
+   changes made since the pre-upgrade backup. Verify the previous stable ZIP against its
+   recorded SHA-256.
+3. Use a fresh Windows user account with its own profile, or an isolated Windows environment
+   with independent per-user registry and app-data stores. Extract the previous stable ZIP
+   there and verify the EXE against its recorded SHA-256 before launching it. Keep both versions'
+   original profile stores intact and give the validation environment access only to working
+   copies of the affected data. If a database was migrated
+   or compatibility is unknown, prepare a copy of the verified pre-upgrade backup at a new path
+   using the documented restore workflow where available. Leave **Upgrade to the current
+   Reports schema** clear when restoring the older format.
+4. Before loading a saved workspace or profile, check where every referenced input, database and
+   output path resolves. Explicitly rebind saved absolute locations to the verification copies
+   and put every output and database write target inside the verification directory. Use the
+   [workspace copy procedure](../user_manual/main_window.md#move-or-copy-a-saved-reports-workspace)
+   where available. When a reference cannot be safely checked or rebound before load, start
+   with an empty workspace and select the copied inputs and destinations directly. Verify the
+   restored data and core workflow in isolation. If returning to work on the previous version,
+   keep using the isolated profile and the verified compatible copies.
+5. If the required artifact, compatible backup or isolation cannot be verified, stop before
+   replacing files and record the recovery gap with the release owner. Record the artifact,
+   data copy, isolated environment and rollback result in the release evidence. Published
+   tags and artifacts retain their identities. Any corrective distribution uses the normal
+   release procedure.
