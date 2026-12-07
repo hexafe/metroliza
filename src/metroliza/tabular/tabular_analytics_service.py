@@ -1540,6 +1540,7 @@ class TabularGroupingResult:
     applied: bool = False
     group_count: int = 0
     custom_group_count: int = 0
+    group_colors: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -4664,16 +4665,7 @@ def apply_tabular_grouping(
         )
         return TabularGroupingResult(dataframe=frame, diagnostics=tuple(diagnostics))
 
-    assignment: dict[int, str] = {}
-    for row in grouping_records:
-        source_row = _coerce_optional_int(
-            _first_present(row, ("REPORT_ID", "report_id", "SAMPLE_NUMBER", "sample_number"))
-        )
-        if source_row is None:
-            continue
-        group_label = str(_first_present(row, ("GROUP", "group")) or default_group).strip()
-        assignment[source_row] = group_label or default_group
-
+    assignment, group_colors = _tabular_assignments_and_colors(grouping_records, default_group)
     if grouping_records and not assignment:
         diagnostics.append(
             ProductionAnalyticsDiagnostic(
@@ -4686,7 +4678,30 @@ def apply_tabular_grouping(
 
     row_numbers = pd.to_numeric(frame["source_row_number"], errors="coerce")
     frame[group_column] = row_numbers.map(assignment).fillna(default_group).astype(str)
-    return summarize_tabular_grouping(frame, group_column=group_column, default_group=default_group)
+    return summarize_tabular_grouping(
+        frame, group_column=group_column, default_group=default_group, group_colors=group_colors,
+    )
+
+
+def _tabular_assignments_and_colors(records, default_group):
+    assignments: dict[int, str] = {}
+    colors: dict[str, str | None] = {}
+    for row in records:
+        source_row = _coerce_optional_int(
+            _first_present(row, ("REPORT_ID", "report_id", "SAMPLE_NUMBER", "sample_number"))
+        )
+        if source_row is None:
+            continue
+        group = str(_first_present(row, ("GROUP", "group")) or default_group).strip() or default_group
+        assignments[source_row] = group
+        if group == default_group:
+            continue
+        raw_color = _first_present(row, ("GROUP_COLOR", "group_color"))
+        color = raw_color.lower() if isinstance(raw_color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", raw_color) else None
+        # A conflicting or incomplete group keeps the automatic dashboard color.
+        if colors.setdefault(group, color) != color:
+            colors[group] = None
+    return assignments, tuple((group, color) for group, color in colors.items() if color)
 
 
 def summarize_tabular_grouping(
@@ -4694,6 +4709,7 @@ def summarize_tabular_grouping(
     *,
     group_column: str = TABULAR_GROUP_COLUMN,
     default_group: str = TABULAR_DEFAULT_GROUP,
+    group_colors: tuple[tuple[str, str], ...] = (),
 ) -> TabularGroupingResult:
     """Describe the effective groups in an already assigned analysis frame."""
     counts = dataframe[group_column].value_counts(sort=False)
@@ -4738,6 +4754,7 @@ def summarize_tabular_grouping(
         applied=True,
         group_count=group_count,
         custom_group_count=custom_group_count,
+        group_colors=group_colors,
     )
 
 
@@ -5021,6 +5038,7 @@ def _tabular_grouping_records(grouping_df: Any | None) -> list[Mapping[str, Any]
                 records.append(
                     {
                         "GROUP": getattr(row, "group", None),
+                        "GROUP_COLOR": getattr(row, "group_color", None),
                         "REPORT_ID": getattr(row, "report_id", None),
                         "SAMPLE_NUMBER": getattr(row, "sample_number", None),
                     }

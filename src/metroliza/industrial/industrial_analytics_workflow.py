@@ -489,6 +489,7 @@ def run_tabular_file_analytics(
         grouped = summarize_tabular_grouping(
             cohorted.dataframe,
             default_group=request.grouping_default_group_label,
+            group_colors=grouped.group_colors,
         )
     _emit_progress(
         progress_callback,
@@ -569,6 +570,7 @@ def run_tabular_file_analytics(
         output_assets_dir=output_assets_dir,
         dashboard_title="Metroliza CSV Summary Dashboard",
         dashboard_subtitle="",
+        manual_group_colors=dict(grouped.group_colors),
         dashboard_context=_tabular_dashboard_context(
             loaded=loaded,
             request=request,
@@ -1028,6 +1030,7 @@ def _write_dashboard(
     dashboard_interactivity_options: dict[str, object] | None = None,
     dashboard_context: dict[str, object] | None = None,
     output_assets_dir: str | Path | None = None,
+    manual_group_colors: dict[str, str] | None = None,
 ) -> ProductionDashboardWriteResult:
     interactivity_mode = str((dashboard_interactivity_options or {}).get("mode") or "auto")
     cancel_kwargs = {"cancel_check": cancel_check} if cancel_check is not None else {}
@@ -1050,6 +1053,7 @@ def _write_dashboard(
             source_row_count=source_row_count,
             dashboard_row_count=len(getattr(frame, "index", ())),
             static_population_source_frame=static_population_source_frame,
+            manual_group_colors=manual_group_colors,
             **cancel_kwargs,
         )
     except DashboardCancelled as exc:
