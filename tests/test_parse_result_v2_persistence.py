@@ -29,6 +29,7 @@ from metroliza.parsing.source_inspection import (
     SourceChangedAfterInspectionError,
     SourceInspectionContext,
 )
+from metroliza.reports.report_query_service import build_measurement_filter_query
 from metroliza.reports.report_repository import ReportImportDisposition, ReportRepository
 
 
@@ -177,6 +178,7 @@ def test_parse_result_v2_persists_distinct_source_states_and_leaves_legacy_null_
         replace(
             measurement, measured=0.0, raw_line_refs=(10,),
             source_value_state=MeasurementValueState.VALID,
+            source_unit=" µm ",
         ),
         replace(
             measurement, measured=None, deviation=None, out_of_tolerance=None,
@@ -186,10 +188,10 @@ def test_parse_result_v2_persists_distinct_source_states_and_leaves_legacy_null_
         replace(
             measurement, measured=None, deviation=None, out_of_tolerance=0.2,
             raw_tokens=("X", "invalid-number"), raw_line_refs=(12,),
-            source_value_state=MeasurementValueState.INVALID,
+            source_value_state=MeasurementValueState.INVALID, source_unit="mm",
         ),
         replace(measurement, measured=None, deviation=None, out_of_tolerance=None, raw_line_refs=(13,)),
-        replace(measurement, measured=2.0, raw_line_refs=(14,)),
+        replace(measurement, axis_code="Y", measured=2.0, raw_line_refs=(14,)),
     )
     parse_result = replace(baseline, blocks=(replace(block, block_index=3, dimensions=dimensions),))
 
@@ -208,6 +210,9 @@ def test_parse_result_v2_persists_distinct_source_states_and_leaves_legacy_null_
         numeric_summary = connection.execute(
             "SELECT COUNT(meas), AVG(meas) FROM vw_measurement_export"
         ).fetchone()
+        with closing(connection.execute(build_measurement_filter_query(ax_values=("X",)))) as cursor:
+            cursor.row_factory = sqlite3.Row
+            selected = sorted((row["ROW_ORDER"], row["MEAS"]) for row in cursor)
 
     assert [row[:3] for row in rows] == [
         (1, 0.0, "ok"),
@@ -217,9 +222,12 @@ def test_parse_result_v2_persists_distinct_source_states_and_leaves_legacy_null_
         (5, 2.0, "ok"),
     ]
     assert numeric_summary == (2, 1.0)
+    assert selected == [(1, 0.0), (2, None), (3, None), (4, None)]
     raw = [json.loads(row[3]) for row in rows]
     assert [item["source_value_state"] for item in raw[:3]] == ["valid", "missing", "invalid"]
     assert all("source_value_state" not in item for item in raw[3:])
+    assert [item.get("source_unit") for item in raw] == [" µm ", None, "mm", None, None]
+    assert all("source_unit" not in raw[index] for index in (1, 3, 4))
     assert [item["block_index"] for item in raw] == [3] * 5
     assert [item["raw_line_refs"] for item in raw] == [[10], [11], [12], [13], [14]]
     assert [item["raw_tokens"] for item in raw[1:3]] == [["X", ""], ["X", "invalid-number"]]
@@ -236,6 +244,25 @@ def test_parse_result_v2_persists_distinct_source_states_and_leaves_legacy_null_
         ).fetchone()
     assert corrected[:2] == (3.0, "unknown")
     assert json.loads(corrected[2])["source_value_state"] == "missing"
+
+
+@pytest.mark.parametrize("unit", [17, "", "  ", "m\x00", "m\ud800", "m" * 129])
+def test_invalid_declared_source_unit_is_rejected_before_repository(tmp_path, monkeypatch, unit):
+    source = tmp_path / "sample.csv"
+    source.write_text("synthetic measurement", encoding="utf-8")
+    database = tmp_path / "reports.sqlite3"
+    baseline = _persistable_parse_result()
+    block, = baseline.blocks
+    measurement, = block.dimensions
+    invalid_block = replace(block, dimensions=(measurement, replace(measurement, source_unit=unit)))
+    parse_result = replace(baseline, blocks=(invalid_block,))
+    repository_calls = _forbid_repository_construction(monkeypatch)
+
+    with pytest.raises(ParseResultContractError, match="Declared measurement source unit"):
+        import_parse_result_v2_if_absent(parse_result, source_path=source, database=str(database))
+
+    assert repository_calls == []
+    assert not database.exists()
 
 
 @pytest.mark.parametrize(

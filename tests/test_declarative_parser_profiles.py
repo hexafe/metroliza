@@ -1,7 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import hashlib
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 from threading import Event
 
 import pytest
@@ -21,8 +24,10 @@ from metroliza.parsing.declarative_parser_profiles import (
     rollback_profile,
     validate_profile_file,
 )
+from metroliza.parsing.parse_result_v2_persistence import ParseResultContractError
 from metroliza.parsing.pdf_backend import require_pdf_backend
 from metroliza.parsing.parser_plugin_contracts import ProbeContext, ProbeOutcome
+from metroliza.reports.report_repository import ReportImportDisposition
 
 
 def _sample_text() -> str:
@@ -292,6 +297,103 @@ def test_declarative_profile_install_writes_approval_and_loads_parser(tmp_path):
     parsed = parser.parse_to_v2()
     assert parsed.report.reference == "REF123"
     assert parsed.blocks[0].dimensions[0].measured == 10.02
+
+
+@pytest.mark.parametrize(
+    ("schema_version", "unit_pattern", "source_suffix", "expected_unit"),
+    [
+        (1, "", "", None),
+        (2, r"(?: UNIT=(?P<source_unit>[^;]+))?", "", None),
+        (2, r" UNIT=(?P<source_unit>[^;]*)", " UNIT=", None),
+        (2, r" UNIT=(?P<unit_label>[^;]+)", " UNIT=mm", None),
+        (1, r" UNIT=(?P<source_unit>[^;]+)", " UNIT=aux", None),
+        (1, r" UNIT=(?P<source_unit>[^;]+)", f" UNIT={'i' * 129}", None),
+        (2, r" UNIT=(?P<source_unit>[^;]+)", " UNIT=µm", "µm"),
+    ],
+    ids=("legacy", "unmatched", "blank", "unrelated_capture", "legacy_named_capture", "legacy_oversized_capture", "declared"),
+)
+def test_approved_profile_import_preserves_only_declared_source_unit(
+    tmp_path, schema_version, unit_pattern, source_suffix, expected_unit,
+):
+    profile_path, sample_path, expected_path = _write_fixture(tmp_path)
+    if unit_pattern:
+        profile = _profile_text().replace("schema_version: 1", f"schema_version: {schema_version}")
+        profile_path.write_text(profile.replace("$'", f"{unit_pattern}$'"), encoding="utf-8")
+    if source_suffix:
+        _write_pdf_text(sample_path, _sample_text().replace("0.02 0\n", f"0.02 0{source_suffix}\n"))
+    install_profile(profile_path, sample_paths=(sample_path,), expected_results_ref=expected_path, home=tmp_path)
+    parsers, errors = load_approved_profile_parsers(home=tmp_path)
+    assert errors == ()
+    (plugin_id, parser_cls), = parsers
+    assert plugin_id == "supplier_alpha"
+
+    database = tmp_path / "reports.sqlite3"
+    parser = parser_cls(str(sample_path), database=str(database))
+    parsed = parser.prepare_for_two_stage_pipeline()
+    assert parser.import_prepared_report_if_absent() is ReportImportDisposition.IMPORTED
+
+    with closing(sqlite3.connect(database)) as connection:
+        reading, status, raw_json, parser_id, digest = connection.execute(
+            "SELECT m.meas, m.status_code, m.raw_measurement_json, r.parser_id, s.sha256 "
+            "FROM report_measurements m JOIN parsed_reports r ON r.id = m.report_id "
+            "JOIN source_files s ON s.id = r.source_file_id"
+        ).fetchone()
+
+    assert (reading, status, parser_id) == (10.02, "ok", "supplier_alpha")
+    assert digest == hashlib.sha256(sample_path.read_bytes()).hexdigest()
+    expected_raw = {
+        "block_index": 0,
+        "extensions": {},
+        "header_raw": ["MAIN FEATURE"],
+        "raw_line_refs": [5],
+        "raw_tokens": ["X", "10.0", "0.1", "-0.1", "-", "10.02", "0.02", "0"],
+        "source": "ParseResultV2",
+    }
+    if source_suffix:
+        expected_raw["raw_tokens"].append(source_suffix.removeprefix(" UNIT="))
+    if expected_unit is not None:
+        expected_raw["source_unit"] = expected_unit
+    assert raw_json == json.dumps(expected_raw, ensure_ascii=False, sort_keys=True)
+    assert getattr(parsed.blocks[0].dimensions[0], "source_unit", None) == expected_unit
+
+
+@pytest.mark.parametrize("dry_run", [True, False], ids=("dry_run", "install"))
+def test_profile_approval_rejects_an_oversized_source_unit(tmp_path, dry_run):
+    profile_path, sample_path, expected_path = _write_fixture(tmp_path)
+    profile = _profile_text().replace("schema_version: 1", "schema_version: 2")
+    profile_path.write_text(profile.replace("$'", r" UNIT=(?P<source_unit>[^;]+)$'"), encoding="utf-8")
+    _write_pdf_text(sample_path, _sample_text().replace("0.02 0\n", f"0.02 0 UNIT={'i' * 129}\n"))
+    evidence = {"sample_paths": (sample_path,), "expected_results_ref": expected_path}
+
+    with pytest.raises(ValueError, match="profile validation failed for supplier_alpha"):
+        install_profile(profile_path, **evidence, home=tmp_path, dry_run=dry_run)
+    report = validate_profile_file(profile_path, **evidence)
+    assert any(check.name == "schema_version_supported" and check.passed for check in report.checks)
+    assert any(
+        not check.passed and "Declared measurement source unit" in check.detail
+        for check in report.contract_reports[0].checks
+    )
+    assert not approved_profiles_dir(home=tmp_path).exists()
+
+
+def test_approved_profile_import_rejects_an_oversized_source_unit(tmp_path):
+    profile_path, sample_path, expected_path = _write_fixture(tmp_path)
+    profile = _profile_text().replace("schema_version: 1", "schema_version: 2")
+    profile_path.write_text(
+        profile.replace("$'", r"(?: UNIT=(?P<source_unit>[^;]+))?$'"), encoding="utf-8",
+    )
+    install_profile(profile_path, sample_paths=(sample_path,), expected_results_ref=expected_path, home=tmp_path)
+    parsers, errors = load_approved_profile_parsers(home=tmp_path)
+    assert errors == ()
+    (_, parser_cls), = parsers
+
+    report_path = tmp_path / "oversized-unit.pdf"
+    _write_pdf_text(report_path, _sample_text().replace("0.02 0\n", f"0.02 0 UNIT={'i' * 129}\n"))
+    database = tmp_path / "reports.sqlite3"
+    parser = parser_cls(str(report_path), database=str(database))
+    with pytest.raises(ParseResultContractError, match="Declared measurement source unit"):
+        parser.import_report_if_absent()
+    assert not database.exists()
 
 
 def test_declarative_profile_checksum_mismatch_is_not_loaded(tmp_path):

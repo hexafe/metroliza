@@ -394,6 +394,17 @@ def _build_expected_results_checks(
     return tuple(checks)
 
 
+def _count_measurements_with_validated_units(parse_result: ParseResultV2) -> int:
+    from metroliza.parsing.parse_result_v2_persistence import checked_measurement_source_unit
+
+    count = 0
+    for block in parse_result.blocks or ():
+        for measurement in block.dimensions or ():
+            checked_measurement_source_unit(measurement)
+            count += 1
+    return count
+
+
 def validate_plugin_contract(
     parser_cls: type,
     sample_input_ref: str | Path = "sample.pdf",
@@ -489,10 +500,7 @@ def validate_plugin_contract(
             parse_result_ok = isinstance(parse_result, ParseResultV2)
             checks.append(_check("parse_to_v2_returns_parse_result_v2", parse_result_ok))
             if parse_result_ok:
-                measurement_count = sum(
-                    len(tuple(block.dimensions or ()))
-                    for block in tuple(parse_result.blocks or ())
-                )
+                measurement_count = _count_measurements_with_validated_units(parse_result)
                 checks.append(
                     _check(
                         "parse_result_plugin_id_matches_manifest",

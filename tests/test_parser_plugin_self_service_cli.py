@@ -441,7 +441,7 @@ def test_uninstall_refuses_a_redirected_generation(tmp_path, capsys):
     assert not list(profile_backups_dir(home=home).glob("supplier_alpha-removed-*"))
 
 
-@pytest.mark.parametrize("unsupported_version", [0, 2])
+@pytest.mark.parametrize("unsupported_version", [0, 2.0, 3])
 def test_unsupported_profile_schema_cannot_replace_an_approved_generation(tmp_path, capsys, unsupported_version):
     from metroliza.parsing.declarative_parser_profiles import approved_profiles_dir, profile_store_signature
 
