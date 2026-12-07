@@ -55,15 +55,19 @@ def _preview_outcome(pair):
 
 
 def project_report_group_analysis_preview(payload, *, workbook_sheet_name):
-    """Show the first published comparison if its shortened group names remain distinct."""
+    """Show the first comparison if each displayed group is unambiguous in its characteristic."""
     for metric in payload.get("metric_rows", ()):
         pairs = metric.get("pairwise_rows")
         if not pairs:
             continue
         pair = pairs[0]
-        label_a = _preview_label(pair.get("group_a"))
-        label_b = _preview_label(pair.get("group_b"))
-        if label_a == label_b:
+        pair_names = (pair.get("group_a"), pair.get("group_b"))
+        label_a, label_b = map(_preview_label, pair_names)
+        if label_a == label_b or any(
+            _preview_label(row["group"]) in (label_a, label_b)
+            for row in metric.get("descriptive_stats", ())
+            if row["group"] not in pair_names
+        ):
             return None
         group_a = _preview_group(label_a, pair.get("n_a"))
         group_b = _preview_group(label_b, pair.get("n_b"))
