@@ -2,7 +2,7 @@
 
 Status: Active  
 Owner: Maintainer  
-Last reviewed: 2026-10-27 (RC roles; dependency policy retained from 2026-10-22)
+Last reviewed: 2026-12-07 (repository workflow and issue triage)
 
 ## 1. Core rule: Issue first
 
@@ -32,13 +32,26 @@ The [2026-11-13 naming decision](../release_checks/branching_strategy.md) define
 roles; earlier retained-ref inventories remain historical evidence.
 
 Branches are disposable work refs. PRs, commit/tree SHAs, CI runs, artifacts and tags preserve
-history/evidence; keeping an old branch name does not add evidence. Merge closeout marks the source
-branch `DELETE_CANDIDATE` unless a named live consumer per the
-[cleanup gate](../release_checks/branching_strategy.md#cleanup-gate) still needs that exact ref;
-record the consumer and retirement trigger. Physical deletion follows that gate: complete
-live-consumer checks and clean-repository recovery fetch of the exact commit/tree for every branch,
-including merged and squashed branches, then a PO-approved finite exact-ref/full-SHA manifest
-and expected-old-value guards.
+history and evidence. The repository uses the [branch retirement checklist](#branch-retirement-checklist)
+for merged topic branches. GitHub's automatic deletion on merge is disabled.
+
+### Branch retirement checklist
+
+Follow the [cleanup gate](../release_checks/branching_strategy.md#cleanup-gate) for the full procedure.
+
+1. At merge closeout, mark the source branch `DELETE_CANDIDATE` unless a named live consumer still
+   needs that exact ref. Record any such consumer and its retirement trigger.
+2. Before deletion, re-read the exact ref/full SHA, PR state and complete remote inventory. Check
+   live consumers and record any required owner attestations. Verify that the retained destination
+   contains accepted work and that no unreviewed unique work remains. Recover the exact source
+   commit/tree from the recorded durable recovery ref or approved recovery object in a clean
+   disposable repository. This applies to every deletion, including merged and squash-merged branches.
+3. Record the Product Owner approval and finite manifest in [#960](https://github.com/hexafe/metroliza/issues/960).
+   Include the exact ref/full expected SHA, recovery proof, consumer evidence, rollback owner and
+   guarded command. A change to the candidate or recovery ref requires fresh evidence and approval.
+4. Delete each approved exact ref/SHA at most once using an expected-old-value guard. Immediately
+   verify absence, the unchanged recovery ref/commit/tree and the complete remote inventory. Record
+   the result and any adverse receipts in [#960](https://github.com/hexafe/metroliza/issues/960).
 
 ### Normal development
 
@@ -63,8 +76,8 @@ and expected-old-value guards.
 
 - `rc` is the frozen candidate line, not a routine development base. Do not recreate retired
   `rc2`, `release/2026.09-rc1`, `develop`, or `master` branches.
-- `main` remains unchanged until exact candidate automation plus all applicable #901 packaged,
-  clean-machine Windows, Google, notices, and legal evidence receives a release-owner Go decision.
+- Product promotion to `main` requires exact candidate automation, all applicable #901 packaged,
+  clean-machine Windows, Google, notices, and legal evidence, and a release-owner Go decision.
 - No force-push, history rewrite, or synthetic branch reconciliation is permitted.
 - GitHub still presents `main` as the default branch, so select the PR base explicitly:
   `dev` for normal work or `rc` for approved current release work.
@@ -97,19 +110,16 @@ promotion; `main` remains the production/history default.
 
 ### 3.1 Create
 
-Use one of the structured forms:
+Use the corresponding structured form once the [default-branch issue-form publication](https://github.com/hexafe/metroliza/issues/921)
+is merged to `main` and the [GitHub chooser](https://github.com/hexafe/metroliza/issues/new/choose) is verified.
+Until then, use the matching accepted form on `dev` as a guide for a blank issue.
 
 - Bug report — observed incorrect behavior or regression.
 - Feature request — a user-facing capability or behavior change.
 - Technical task — architecture, refactor, tests, performance, docs, security, or release work.
 
-Use explicit priority/type prefixes until repository labels are expanded:
-
-```text
-[P0][Release] Close packaged promotion evidence
-[P1][Architecture] Decompose exporter stage coordination
-[P2][Feature] Add an approved analytical view
-```
+Record type, owning area, workflow status and any assessed priority using the
+[repository labels](#5-repository-label-taxonomy). A title prefix can aid scanning.
 
 ### 3.2 Triage
 
@@ -123,10 +133,25 @@ Confirm:
 - data, security, compatibility, packaging, and documentation impact;
 - validation tier;
 - target base branch;
+- applicable [planning milestone](#milestones);
 - whether the work must be split.
 
 Close duplicate, superseded, or rejected Issues with a reason. Do not leave an Issue open merely as
 a vague idea bucket.
+
+#### Milestones
+
+The [#921 planning milestones](https://github.com/hexafe/metroliza/issues/921) are:
+
+- [Foundation and branch recovery](https://github.com/hexafe/metroliza/milestone/1)
+- [Reproducible baseline](https://github.com/hexafe/metroliza/milestone/2)
+- [Stable core and reporting](https://github.com/hexafe/metroliza/milestone/3)
+- [Performance and packaging](https://github.com/hexafe/metroliza/milestone/4)
+- [Realtime analytics MVP](https://github.com/hexafe/metroliza/milestone/5)
+- [1.0 release hardening](https://github.com/hexafe/metroliza/milestone/6)
+
+Use the milestone that owns the primary outcome. Milestones group related issues. Follow the
+[roadmap](roadmap.md) and [release workflow](#8-release-workflow) for delivery and acceptance gates.
 
 ### 3.3 Definition of Ready
 
@@ -241,9 +266,12 @@ only when history/evidence requires it.
 
 Priority is about impact and urgency, not implementation size.
 
-## 5. Type and area taxonomy
+## 5. Repository label taxonomy
 
-Recommended labels when repository label configuration is expanded:
+The [active taxonomy](https://github.com/hexafe/metroliza/issues/921#issuecomment-6657461182)
+records one primary type, one owning area and one workflow status per open issue. Apply a priority
+label when impact and urgency have been assessed. Preserve existing labels and issue history, including
+legacy labels and Dependabot metadata.
 
 ### Type
 
@@ -275,17 +303,17 @@ Recommended labels when repository label configuration is expanded:
 - `area:packaging-ci`
 - `area:docs`
 
-### Priority/status
+### Priority and status
 
-- `priority:P0` through `priority:P3`
-- `status:needs-triage`
-- `status:ready`
-- `status:blocked`
-- `status:in-progress`
-- `status:needs-evidence`
+- `priority:P0` through `priority:P3` follow the [priority model](#4-priority-model).
+- `status:backlog` marks reviewed future work that needs decomposition, a decision or a new bounded packet.
+- `status:ready` marks a bounded next step with criteria. Implementation and merge still require authority.
+- `status:blocked` records a named prerequisite or decision blocking the next step.
+- `status:needs-evidence` records missing causal, runtime or owner acceptance evidence for existing work.
 
-Until labels exist, retain the priority/type prefix in the Issue title and use checklists/comments
-for status.
+The optional [feature maturity labels](https://github.com/hexafe/metroliza/issues/921#issuecomment-6660077096)
+record the current product evidence alongside the workflow status. Use `feature:implemented`,
+`feature:working-core`, `feature:partial`, `feature:not-implemented` or `feature:decision` as applicable.
 
 ## 6. Validation tiers
 
