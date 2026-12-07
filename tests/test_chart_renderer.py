@@ -7,15 +7,15 @@ import numpy as np
 import pytest
 from unittest import mock
 
-from modules import native_chart_compositor
-from modules.chart_render_spec import (
+from metroliza.charts import native_chart_compositor
+from metroliza.charts.chart_render_spec import (
     build_resolved_distribution_spec,
     build_resolved_histogram_spec,
     build_resolved_iqr_spec,
     build_resolved_trend_spec,
     histogram_spec_to_mapping,
 )
-from modules.chart_renderer import (
+from metroliza.charts.chart_renderer import (
     MatplotlibChartRenderer,
     NativeChartRenderer,
     PlotstatsChartRenderer,
@@ -35,7 +35,7 @@ from modules.chart_renderer import (
     resolve_chart_renderer_backend,
     resolve_trend_renderer_backend,
 )
-from modules.backend_diagnostics import build_backend_diagnostic_summary
+from metroliza.exporting.backend_diagnostics import build_backend_diagnostic_summary
 
 
 def _decode_png_shape(payload: bytes) -> tuple[int, int]:
@@ -46,7 +46,7 @@ def _decode_png_shape(payload: bytes) -> tuple[int, int]:
 @pytest.mark.parametrize('families', [['DejaVu Sans'], ['DejaVu Sans', 'DejaVu Serif']])
 def test_resolved_font_cache_preserves_files_and_fallback_order(families):
     from matplotlib import font_manager
-    from modules.chart_renderer import _resolved_font_properties, _text_render_context
+    from metroliza.charts.chart_renderer import _resolved_font_properties, _text_render_context
 
     properties = font_manager.FontProperties(family=families, size=8.4, weight='bold')
     manager = font_manager.fontManager
@@ -66,7 +66,7 @@ def test_resolved_font_cache_preserves_files_and_fallback_order(families):
 
 @pytest.mark.parametrize('mode', ['workbook', 'clipped'])
 def test_savefig_optimization_preserves_exact_rgba(mode):
-    from modules.chart_renderer import _savefig_bytes
+    from metroliza.charts.chart_renderer import _savefig_bytes
 
     fig, ax = plt.subplots(figsize=(3, 2))
     try:
@@ -89,13 +89,13 @@ def _attach_histogram_resolved_spec(payload):
 def test_resolve_backend_defaults_to_matplotlib_when_native_unavailable(monkeypatch):
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_BACKEND", raising=False)
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", raising=False)
-    with mock.patch("modules.chart_renderer._native_render_histogram_png", None):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", None):
         assert resolve_chart_renderer_backend() == "matplotlib"
 
 
 def test_resolve_backend_native_warns_and_falls_back_when_extension_missing(monkeypatch):
     monkeypatch.setenv("METROLIZA_CHART_RENDERER_BACKEND", "native")
-    with mock.patch("modules.chart_renderer._native_render_histogram_png", None):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", None):
         with mock.patch("warnings.warn") as warn:
             assert resolve_chart_renderer_backend() == "matplotlib"
     assert warn.called
@@ -123,14 +123,14 @@ def test_native_backend_rollout_gate_treats_empty_env_as_all_chart_kinds(monkeyp
 def test_resolve_backend_auto_prefers_native_when_extension_available(monkeypatch):
     monkeypatch.setenv("METROLIZA_CHART_RENDERER_BACKEND", "auto")
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", raising=False)
-    with mock.patch("modules.chart_renderer._native_render_histogram_png", lambda payload: b"png"):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda payload: b"png"):
         assert resolve_chart_renderer_backend() == "native"
 
 
 def test_resolve_backend_native_uses_native_when_extension_available(monkeypatch):
     monkeypatch.setenv("METROLIZA_CHART_RENDERER_BACKEND", "native")
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", raising=False)
-    with mock.patch("modules.chart_renderer._native_render_histogram_png", lambda payload: b"png"):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda payload: b"png"):
         with mock.patch("warnings.warn") as warn:
             assert resolve_chart_renderer_backend() == "native"
     warn.assert_not_called()
@@ -138,8 +138,8 @@ def test_resolve_backend_native_uses_native_when_extension_available(monkeypatch
 
 def test_native_chart_backend_available_requires_histogram_symbol_only():
     with (
-        mock.patch("modules.chart_renderer._native_render_histogram_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_distribution_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", None),
     ):
         assert native_histogram_backend_available() is True
         assert native_distribution_backend_available() is False
@@ -151,10 +151,10 @@ def test_resolve_distribution_backend_falls_back_when_distribution_symbol_is_mis
     monkeypatch.setenv("METROLIZA_CHART_RENDERER_BACKEND", "native")
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", raising=False)
     with (
-        mock.patch("modules.chart_renderer._native_render_histogram_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_distribution_png", None),
-        mock.patch("modules.chart_renderer._native_render_iqr_png", None),
-        mock.patch("modules.chart_renderer._native_render_trend_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_iqr_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_trend_png", None),
     ):
         assert resolve_chart_renderer_backend() == "native"
         assert resolve_distribution_renderer_backend() == "matplotlib"
@@ -169,10 +169,10 @@ def test_build_chart_renderer_native_env_falls_back_to_matplotlib_when_extension
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", raising=False)
     monkeypatch.setenv("METROLIZA_PLOTSTATS_EXPORT_CHARTS", "0")
     with (
-        mock.patch("modules.chart_renderer._native_render_histogram_png", None),
-        mock.patch("modules.chart_renderer._native_render_distribution_png", None),
-        mock.patch("modules.chart_renderer._native_render_iqr_png", None),
-        mock.patch("modules.chart_renderer._native_render_trend_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_iqr_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_trend_png", None),
     ):
         renderer = build_chart_renderer()
     assert isinstance(renderer, MatplotlibChartRenderer)
@@ -182,7 +182,7 @@ def test_build_chart_renderer_uses_native_when_native_capability_is_present(monk
     monkeypatch.setenv("METROLIZA_CHART_RENDERER_BACKEND", "native")
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", raising=False)
     monkeypatch.setenv("METROLIZA_PLOTSTATS_EXPORT_CHARTS", "0")
-    with mock.patch("modules.chart_renderer._native_render_histogram_png", lambda payload: b"png"):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda payload: b"png"):
         with mock.patch("warnings.warn") as warn:
             renderer = build_chart_renderer()
     assert isinstance(renderer, NativeChartRenderer)
@@ -194,10 +194,10 @@ def test_build_chart_renderer_uses_native_when_distribution_backend_is_available
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", raising=False)
     monkeypatch.setenv("METROLIZA_PLOTSTATS_EXPORT_CHARTS", "0")
     with (
-        mock.patch("modules.chart_renderer._native_render_histogram_png", None),
-        mock.patch("modules.chart_renderer._native_render_distribution_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_iqr_png", None),
-        mock.patch("modules.chart_renderer._native_render_trend_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_iqr_png", None),
+        mock.patch("metroliza.charts.chart_renderer._native_render_trend_png", None),
     ):
         renderer = build_chart_renderer()
         assert resolve_chart_renderer_backend() == "matplotlib"
@@ -232,7 +232,7 @@ def test_build_chart_renderer_wraps_plotstats_when_explicitly_enabled(monkeypatc
         {"png_bytes": b"plotstats-png", "backend": "hexafe-plotstats:matplotlib"},
     )()
     fig = plt.figure(figsize=(2, 1))
-    with mock.patch("modules.hexafe_plotstats_adapter.render_chart_artifact_png", return_value=rendered):
+    with mock.patch("metroliza.charts.hexafe_plotstats_adapter.render_chart_artifact_png", return_value=rendered):
         result = renderer.render_histogram_png(
             {"type": "histogram", "values": [1.0, 2.0], "title": "Histogram"},
             fallback_fig=fig,
@@ -282,10 +282,10 @@ def test_native_rollout_allowlist_enables_only_selected_chart_types(monkeypatch)
     distribution_ax.scatter([0, 1], [1.0, 1.1], s=10)
 
     with (
-        mock.patch("modules.chart_renderer._native_render_histogram_png", lambda payload: b"hist"),
-        mock.patch("modules.chart_renderer._native_render_distribution_png", lambda payload: b"dist"),
-        mock.patch("modules.chart_renderer._native_render_iqr_png", lambda payload: b"iqr"),
-        mock.patch("modules.chart_renderer._native_render_trend_png", lambda payload: b"trend"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda payload: b"hist"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", lambda payload: b"dist"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_iqr_png", lambda payload: b"iqr"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_trend_png", lambda payload: b"trend"),
         mock.patch("warnings.warn") as warn,
     ):
         renderer = build_chart_renderer()
@@ -335,7 +335,7 @@ def test_native_histogram_renderer_parity_tolerates_small_differences():
             plt.close(fig2)
             return png
 
-        with mock.patch("modules.chart_renderer._native_render_histogram_png", _fake_native_renderer):
+        with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", _fake_native_renderer):
             native_png = NativeChartRenderer().render_histogram_png(payload).png_bytes
 
         fb_h, fb_w = _decode_png_shape(fallback_png)
@@ -350,7 +350,7 @@ def test_benchmark_runtime_metadata_large_cardinality_payload():
     payload = build_histogram_native_payload(values=values, lsl=10.0, usl=90.0, title="Large Header Cardinality POC")
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.hist(values, bins=30)
-    with mock.patch("modules.chart_renderer._native_render_histogram_png", None):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", None):
         metrics = benchmark_histogram_render_runtime(
             NativeChartRenderer(),
             payload,
@@ -529,7 +529,7 @@ def test_direct_histogram_compositor_synthesizes_fallback_metadata_for_legacy_pa
 
 def test_native_histogram_renderer_validates_payload_contract():
     payload = {"type": "histogram", "values": "not-a-list", "title": "Bad Payload"}
-    with mock.patch("modules.chart_renderer._native_render_histogram_png", lambda _payload: b"png"):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda _payload: b"png"):
         with pytest.raises(RuntimeError, match="values"):
             NativeChartRenderer().render_histogram_png(payload)
 
@@ -544,7 +544,7 @@ def test_native_chart_renderer_falls_back_to_matplotlib_when_extension_missing()
     fig, ax = plt.subplots(figsize=(6, 3))
     ax.hist(payload["values"], bins=4)
 
-    with mock.patch("modules.chart_renderer._native_render_histogram_png", None):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", None):
         result = NativeChartRenderer().render_histogram_png(payload, fallback_fig=fig)
 
     plt.close(fig)
@@ -574,7 +574,7 @@ def test_native_chart_renderer_keeps_rich_histogram_visual_metadata_on_native_pa
             captured["payload"] = native_payload
             return b"native"
 
-        with mock.patch("modules.chart_renderer._native_render_histogram_png", _capture):
+        with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", _capture):
             result = NativeChartRenderer().render_histogram_png(payload, fallback_fig=fig)
 
         plt.close(fig)
@@ -595,7 +595,7 @@ def test_native_chart_renderer_uses_native_for_annotation_rows_without_warning()
         payload["visual_metadata"]["annotation_rows"] = [{"label": "LSL", "x": 0.0}]
         _attach_histogram_resolved_spec(payload)
 
-        with mock.patch("modules.chart_renderer._native_render_histogram_png", lambda _payload: b"native"):
+        with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda _payload: b"native"):
             with mock.patch("warnings.warn") as warn:
                 result = NativeChartRenderer().render_histogram_png(payload)
 
@@ -617,7 +617,7 @@ def test_native_renderer_falls_back_for_disabled_chart_even_when_native_is_avail
     fig, ax = plt.subplots(figsize=(6, 3))
     ax.hist(payload["values"], bins=4)
 
-    with mock.patch("modules.chart_renderer._native_render_histogram_png", lambda _payload: b"png"):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda _payload: b"png"):
         with mock.patch("warnings.warn") as warn:
             result = NativeChartRenderer().render_histogram_png(payload, fallback_fig=fig)
 
@@ -636,7 +636,7 @@ def test_native_distribution_renderer_falls_back_to_matplotlib_when_extension_mi
     fig, ax = plt.subplots(figsize=(6, 3))
     ax.scatter([0, 1, 2], [1.0, 1.1, 1.2], s=10)
 
-    with mock.patch("modules.chart_renderer._native_render_distribution_png", None):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", None):
         result = NativeChartRenderer().render_distribution_png(payload, fallback_fig=fig)
 
     plt.close(fig)
@@ -650,10 +650,10 @@ def test_backend_diagnostics_exposes_per_chart_rollout_state(monkeypatch):
     monkeypatch.setenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", "distribution,trend")
 
     with (
-        mock.patch("modules.chart_renderer._native_render_histogram_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_distribution_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_iqr_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_trend_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_iqr_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_trend_png", lambda payload: b"png"),
     ):
         summary = build_backend_diagnostic_summary()["chart_renderer"]
 
@@ -673,13 +673,13 @@ def test_backend_diagnostics_exposes_per_chart_rollout_state(monkeypatch):
 def test_resolve_distribution_backend_auto_prefers_native_when_extension_available(monkeypatch):
     monkeypatch.setenv("METROLIZA_CHART_RENDERER_BACKEND", "auto")
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", raising=False)
-    with mock.patch("modules.chart_renderer._native_render_distribution_png", lambda payload: b"png"):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", lambda payload: b"png"):
         assert resolve_distribution_renderer_backend() == "native"
 
 
 def test_native_distribution_renderer_validates_payload_contract():
     payload = {"type": "distribution", "labels": ["A"], "series": "invalid", "title": "Bad Payload"}
-    with mock.patch("modules.chart_renderer._native_render_distribution_png", lambda _payload: b"png"):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", lambda _payload: b"png"):
         with pytest.raises(RuntimeError, match="series"):
             NativeChartRenderer().render_distribution_png(payload)
 
@@ -696,9 +696,9 @@ def test_native_distribution_renderer_falls_back_when_native_call_raises():
         ax.scatter([0, 1, 2], [1.0, 1.1, 1.2], s=10)
 
         def _raise_runtime_error(_payload):
-            raise RuntimeError("failed to import modules.native_chart_compositor")
+            raise RuntimeError("failed to import metroliza.charts.native_chart_compositor")
 
-        with mock.patch("modules.chart_renderer._native_render_distribution_png", _raise_runtime_error):
+        with mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", _raise_runtime_error):
             result = NativeChartRenderer().render_distribution_png(payload, fallback_fig=fig)
 
         plt.close(fig)
@@ -722,7 +722,7 @@ def test_native_histogram_renderer_falls_back_when_native_call_raises(monkeypatc
     def _raise_runtime_error(_payload):
         raise RuntimeError("native histogram failed")
 
-    with mock.patch("modules.chart_renderer._native_render_histogram_png", _raise_runtime_error):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", _raise_runtime_error):
         result = NativeChartRenderer().render_histogram_png(payload, fallback_fig=fig)
 
     plt.close(fig)
@@ -743,7 +743,7 @@ def test_native_distribution_renderer_falls_back_when_resolved_geometry_is_missi
         ax.scatter([0, 1, 2], [1.0, 1.1, 1.2], s=10)
 
         native = mock.Mock(return_value=b"native")
-        with mock.patch("modules.chart_renderer._native_render_distribution_png", native):
+        with mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", native):
             result = NativeChartRenderer().render_distribution_png(payload, fallback_fig=fig)
 
         plt.close(fig)
@@ -784,7 +784,7 @@ def test_native_distribution_renderer_uses_native_when_finalized_geometry_is_att
         ax.scatter([0, 1, 2], [1.0, 1.1, 1.2], s=10)
 
         native = mock.Mock(return_value=b"native")
-        with mock.patch("modules.chart_renderer._native_render_distribution_png", native):
+        with mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", native):
             result = NativeChartRenderer().render_distribution_png(payload, fallback_fig=fig)
 
         plt.close(fig)
@@ -813,7 +813,7 @@ def test_native_iqr_renderer_uses_native_when_finalized_geometry_is_attached(mon
     payload["resolved_render_spec"] = build_resolved_iqr_spec(payload)
 
     native = mock.Mock(return_value=b"native")
-    with mock.patch("modules.chart_renderer._native_render_iqr_png", native):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_iqr_png", native):
         result = NativeChartRenderer().render_iqr_png(payload)
 
     native.assert_called_once_with(payload)
@@ -838,7 +838,7 @@ def test_native_trend_renderer_uses_native_when_finalized_geometry_is_attached(m
     payload["resolved_render_spec"] = build_resolved_trend_spec(payload)
 
     native = mock.Mock(return_value=b"native")
-    with mock.patch("modules.chart_renderer._native_render_trend_png", native):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_trend_png", native):
         result = NativeChartRenderer().render_trend_png(payload)
 
     native.assert_called_once_with(payload)
@@ -870,7 +870,7 @@ def test_native_iqr_renderer_falls_back_when_native_call_raises(monkeypatch):
     def _raise_runtime_error(_payload):
         raise RuntimeError("native iqr failed")
 
-    with mock.patch("modules.chart_renderer._native_render_iqr_png", _raise_runtime_error):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_iqr_png", _raise_runtime_error):
         result = NativeChartRenderer().render_iqr_png(payload, fallback_fig=fig)
 
     plt.close(fig)
@@ -900,7 +900,7 @@ def test_native_trend_renderer_falls_back_when_native_call_raises(monkeypatch):
     def _raise_runtime_error(_payload):
         raise RuntimeError("native trend failed")
 
-    with mock.patch("modules.chart_renderer._native_render_trend_png", _raise_runtime_error):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_trend_png", _raise_runtime_error):
         result = NativeChartRenderer().render_trend_png(payload, fallback_fig=fig)
 
     plt.close(fig)
@@ -911,14 +911,14 @@ def test_native_trend_renderer_falls_back_when_native_call_raises(monkeypatch):
 
 def test_native_iqr_renderer_validates_payload_contract():
     payload = {"type": "iqr", "labels": ["A"], "series": "invalid"}
-    with mock.patch("modules.chart_renderer._native_render_iqr_png", lambda _payload: b"png"):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_iqr_png", lambda _payload: b"png"):
         with pytest.raises(RuntimeError, match="series"):
             NativeChartRenderer().render_iqr_png(payload)
 
 
 def test_native_trend_renderer_validates_payload_contract():
     payload = {"type": "trend", "x_values": [0.0], "y_values": [1.0], "labels": []}
-    with mock.patch("modules.chart_renderer._native_render_trend_png", lambda _payload: b"png"):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_trend_png", lambda _payload: b"png"):
         with pytest.raises(RuntimeError, match="equal x/y/labels"):
             NativeChartRenderer().render_trend_png(payload)
 

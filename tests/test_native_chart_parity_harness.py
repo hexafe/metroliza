@@ -13,12 +13,12 @@ from matplotlib.patches import Patch, Rectangle
 import numpy as np
 from unittest import mock
 
-from modules.chart_render_spec import (
+from metroliza.charts.chart_render_spec import (
     build_resolved_distribution_spec,
     build_resolved_iqr_spec,
     build_resolved_trend_spec,
 )
-from modules.chart_renderer import (
+from metroliza.charts.chart_renderer import (
     build_chart_renderer,
     build_distribution_native_payload,
     native_full_chart_backend_available,
@@ -30,7 +30,7 @@ from modules.chart_renderer import (
     resolve_iqr_renderer_backend,
     resolve_trend_renderer_backend,
 )
-from modules.native_chart_compositor import (
+from metroliza.charts.native_chart_compositor import (
     render_distribution_png,
     render_iqr_png,
     render_trend_png,
@@ -451,10 +451,10 @@ def test_backend_policy_defaults_to_matplotlib_until_native_is_opted_in(monkeypa
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", raising=False)
     monkeypatch.setenv("METROLIZA_PLOTSTATS_EXPORT_CHARTS", "0")
     with (
-        mock.patch("modules.chart_renderer._native_render_histogram_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_distribution_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_iqr_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_trend_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_iqr_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_trend_png", lambda payload: b"png"),
         mock.patch("warnings.warn") as warn,
     ):
         assert native_full_chart_backend_available() is True
@@ -474,10 +474,10 @@ def test_backend_policy_enables_selected_chart_types_with_rollout_allowlist(monk
     monkeypatch.setenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", "distribution,trend")
     monkeypatch.setenv("METROLIZA_PLOTSTATS_EXPORT_CHARTS", "0")
     with (
-        mock.patch("modules.chart_renderer._native_render_histogram_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_distribution_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_iqr_png", lambda payload: b"png"),
-        mock.patch("modules.chart_renderer._native_render_trend_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_iqr_png", lambda payload: b"png"),
+        mock.patch("metroliza.charts.chart_renderer._native_render_trend_png", lambda payload: b"png"),
     ):
         assert native_chart_renderer_rollout_enabled() is True
         assert native_chart_renderer_rollout_enabled_for("histogram") is False
