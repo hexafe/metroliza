@@ -14,6 +14,7 @@ from metroliza.tabular.contracts import (
 )
 
 if TYPE_CHECKING:
+    from metroliza.reports.db import SQLiteSnapshotBinding
     from metroliza.reports.report_grouping_rules import ReportGroupingSource
     from metroliza.reports.report_typed_filter import ReportTypedFilterScope
 
@@ -67,6 +68,7 @@ class ExportRequest:
     application_version: str = ""
     typed_report_scope: ReportTypedFilterScope | None = field(default=None, repr=False)
     grouping_rule_source: ReportGroupingSource | None = field(default=None, repr=False)
+    workspace_filter_source: SQLiteSnapshotBinding | None = field(default=None, repr=False)
 
 
 _ALLOWED_EXPORT_TYPES = {"line", "scatter"}
@@ -118,6 +120,8 @@ def validate_export_request(request: ExportRequest) -> ExportRequest:
     if not isinstance(request.application_version, str):
         raise ValueError("Application version must be text.")
     _validate_approved_source_scope(request)
+    if request.workspace_filter_source is not None:
+        _validate_workspace_filter_source(request, validated_paths)
     if request.typed_report_scope is not None:
         _validate_typed_report_scope(request, validated_paths, validated_options)
     if request.grouping_rule_source is not None:
@@ -140,7 +144,21 @@ def validate_export_request(request: ExportRequest) -> ExportRequest:
         application_version=request.application_version.strip()[:64],
         typed_report_scope=request.typed_report_scope,
         grouping_rule_source=request.grouping_rule_source,
+        workspace_filter_source=request.workspace_filter_source,
     )
+
+
+def _validate_workspace_filter_source(request, paths):
+    from metroliza.reports.db import DatabaseSourceChanged, SQLiteSnapshotBinding
+
+    source = request.workspace_filter_source
+    if (type(source) is not SQLiteSnapshotBinding or source.identity is None or not request.filter_query
+            or request.existing_database_identity is not None or request.typed_report_scope is not None):
+        raise ValueError("Invalid database source for the saved Reports filter.")
+    try:
+        source.require(paths.db_file)
+    except (DatabaseSourceChanged, ValueError, OSError) as exc:
+        raise ValueError("The saved filter's database changed. Reopen the workspace or apply a new filter.") from exc
 
 
 def _validate_typed_report_scope(request, paths, options):

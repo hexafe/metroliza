@@ -1,11 +1,13 @@
 """Saved workspace relinking and bundled outputs from private run history."""
 
+from contextlib import closing
 from dataclasses import asdict
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 import json
 import os
 import shutil
+import sqlite3
 from pathlib import Path
 import subprocess
 import sys
@@ -190,6 +192,40 @@ def test_workspace_filter_cannot_be_saved_without_its_approved_database(tmp_path
         write_workspace(output, snapshot, "reports", report_filter=FilterState(status_code_values=("ok",)),
                         database_binding=SQLiteFileBinding.capture(database))
     assert output.read_bytes() == previous
+
+
+@pytest.mark.parametrize("journal_mode", ("delete", "wal"))
+def test_workspace_v4_keeps_previous_file_after_in_place_sqlite_commit(tmp_path, monkeypatch, journal_mode):
+    from metroliza.app import workspace_file
+    from metroliza.exporting.output_publication import OutputConsent
+    from metroliza.reports.db import DatabaseSourceChanged
+    from metroliza.shared.filter_state import FilterState
+
+    database = tmp_path / "source.sqlite"
+    output = tmp_path / "session.metroliza-workspace"
+    with closing(sqlite3.connect(database)) as connection:
+        pragma = "PRAGMA journal_mode=WAL" if journal_mode == "wal" else "PRAGMA journal_mode=DELETE"
+        assert connection.execute(pragma).fetchone() == (journal_mode,)
+        with connection:
+            connection.execute("CREATE TABLE changes(text TEXT)")
+        snapshot = WorkspaceSnapshot(1, None, str(database))
+        binding = SQLiteFileBinding.capture(database)
+        filter_state = FilterState(status_code_values=("nok",))
+        write_workspace(output, snapshot, "reports", database_binding=binding, report_filter=filter_state)
+        previous = output.read_bytes()
+        publish = workspace_file.publish_output
+
+        def publish_after_commit(*args, **kwargs):
+            with connection:
+                connection.execute("INSERT INTO changes VALUES ('same inode')")
+            assert SQLiteFileBinding.capture(database) == binding
+            return publish(*args, **kwargs)
+
+        monkeypatch.setattr(workspace_file, "publish_output", publish_after_commit)
+        with pytest.raises(DatabaseSourceChanged, match="database changed"):
+            write_workspace(output, snapshot, "home", consents=(OutputConsent.for_path(output),),
+                            database_binding=binding, report_filter=filter_state)
+        assert output.read_bytes() == previous
 
 
 def test_portable_workspace_reopens_unchanged_copy_with_grouping_draft(tmp_path):

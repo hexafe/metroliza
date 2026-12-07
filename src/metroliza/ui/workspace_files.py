@@ -31,7 +31,6 @@ class WorkspaceFiles(QObject):
         self.open_action = window.open_workspace_action
         self.context_at_open = None
         self.filter_at_open = None
-        self.pending_filter_binding = None
 
     def _start(self, operation, callback, *args):
         self.open_action.setEnabled(False)
@@ -72,7 +71,9 @@ class WorkspaceFiles(QObject):
             report_filter = self._report_filter_for_save(snapshot.database_file)
             binding = None
             if draft is not None or report_filter is not None:
-                binding = self.pending_filter_binding or self.window._database_source_binding(snapshot.database_file)
+                export = self._export_for_database(snapshot.database_file)
+                source = getattr(export, "workspace_filter_source", None) if report_filter is not None else None
+                binding = source or self.window._database_source_binding(snapshot.database_file)
             if draft is not None and (
                 binding is None or binding.identity is None
                 or self.window.get_report_grouping_draft(snapshot.database_file) is None
@@ -108,8 +109,6 @@ class WorkspaceFiles(QObject):
                 scope_mode() if callable(scope_mode) else None)
 
     def _report_filter_for_save(self, database):
-        if self.pending_filter_binding is not None:
-            return REPORT_NOK_FILTER
         export = self._export_for_database(database)
         if getattr(export, "filter_state", None) != REPORT_NOK_FILTER:
             return None
@@ -123,25 +122,18 @@ class WorkspaceFiles(QObject):
     def _filter_restore_blocked(export):
         return export.has_open_scope_editors() or export.df_for_grouping is not None
 
-    def clear_pending_report_filter(self):
-        self.pending_filter_binding = None
-
-    def apply_pending_report_filter(self):
-        binding = self.pending_filter_binding
+    def _restore_filter(self, report_filter, source):
+        self.window.launch_export_dialog()
         export = self._export_for_database(self.window.db_file)
-        if binding is None or export is None or self._filter_restore_blocked(export):
-            return
-        self.clear_pending_report_filter()
+        if export is None:
+            self._error("Could not open Export for the saved database. Open the workspace again to restore the filter.")
+            return False
         try:
-            binding.require(export.db_file)
+            export.restore_workspace_filter(_NOK_FILTER_QUERY, report_filter, source)
         except (DatabaseSourceChanged, OSError, ValueError) as exc:
             self._error(str(exc))
             return False
-        export.use_whole_database()
-        export.clear_filters()
-        export.set_filter_query(_NOK_FILTER_QUERY)
-        export.set_filter_state(REPORT_NOK_FILTER)
-        export.set_filter_applied(REPORT_NOK_FILTER)
+        return True
 
     def _restore(self, prepared):
         state, missing, database_binding = prepared
@@ -189,16 +181,14 @@ class WorkspaceFiles(QObject):
             except (DatabaseSourceChanged, OSError, ValueError) as exc:
                 self._error(str(exc))
                 return
+        settings = {"verified_workspace_source": database_binding} if state.report_filter is not None else {}
         if self.window.restore_workspace_locations(
             selected["database"], selected["source"], state.page, report_grouping_draft=state.report_grouping_draft,
+            **settings,
         ):
-            self.pending_filter_binding = database_binding if state.report_filter is not None else None
-            if self.apply_pending_report_filter() is False:
+            if state.report_filter is not None and not self._restore_filter(state.report_filter, database_binding):
                 return
-            message = "Workspace restored"
-            if self.pending_filter_binding is not None:
-                message = "Workspace restored. Open Export for this database to use the saved NOK filter."
-            self.window.statusBar().showMessage(message, 6000)
+            self.window.statusBar().showMessage("Workspace restored", 6000)
 
     def _can_restore_filter(self, database, binding):
         if binding is None:
@@ -206,7 +196,10 @@ class WorkspaceFiles(QObject):
             return False
         export = self._export_for_database(database)
         if export is None:
-            return True
+            if self.window.export_dialog is None:
+                return True
+            self._error("Close Export for the other database, then open the workspace again to restore its filter.")
+            return False
         if self._export_filter_token(export) != self.filter_at_open:
             self._error("The Reports filter changed while this file was opening. Open it again to apply it.")
             return False

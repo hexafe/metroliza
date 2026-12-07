@@ -120,10 +120,12 @@ for the current database. **Help** provides manuals, release notes and support a
 Use **File → Save workspace…** to save the Reports source and database locations,
 the current page, and any Reports grouping rule draft. A workspace also saves
 **Only NOK measurements** when that is the sole applied filter for the whole
-Reports database. Opening the workspace restores it in Export for the verified
-database. If Export is open on another database, switch it to the reopened
-workspace database to use the saved filter. To restore the filter in an existing
-Export window, close the filter and grouping editors and clear applied grouping.
+Reports database. Opening that workspace shows the saved filter in Export for
+the verified database. If Export is open on another database, close Export and
+open the workspace again. In an Export window already using the saved database,
+close the filter and grouping editors and clear applied grouping before reopening.
+If the database changes while the restored filter is active, reopen the workspace
+with an unchanged input or apply the filter again to the current database.
 Save other filters as presets. Preview and apply reopened grouping drafts again.
 For a portable workspace,
 save the file beside your report folder or archive and SQLite database. You can

@@ -192,7 +192,10 @@ def write_workspace(path, snapshot, page, consents=(), report_grouping_draft=Non
                     database_binding: SQLiteFileBinding | None = None, report_filter: FilterState | None = None):
     database_path = snapshot.database_file
     if report_filter is not None:
+        from metroliza.reports.db import SQLiteSnapshotBinding
+
         _validate_report_filter_for_save(report_filter, database_path, database_binding)
+        database_binding = SQLiteSnapshotBinding.from_binding(database_binding)
     if report_grouping_draft is not None and (
         database_binding is None or database_binding.identity is None or not database_path
     ):
@@ -360,10 +363,12 @@ def _match_location(state, field, path):
         return False, None
     if field != "database" or (state.report_grouping_draft is None and state.report_filter is None):
         return location.matches(path), None
-    from metroliza.reports.db import DatabaseSourceChanged, SQLiteFileBinding
+    from metroliza.reports.db import DatabaseSourceChanged, SQLiteFileBinding, SQLiteSnapshotBinding
 
     try:
         binding = SQLiteFileBinding.capture(path)
+        if binding.identity is not None and state.report_filter is not None:
+            binding = SQLiteSnapshotBinding.from_binding(binding)
         if binding.identity is not None and location.matches(path):
             binding.require(path)
             return True, binding

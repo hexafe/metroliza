@@ -809,13 +809,15 @@ class MainWindow(QMainWindow):
         if database and database == self.db_file and self._database_source_is_current(database):
             self.report_grouping_draft = preset
 
-    def restore_workspace_locations(self, database, source, page, *, report_grouping_draft=None):
+    def restore_workspace_locations(self, database, source, page, *, report_grouping_draft=None,
+                                    verified_workspace_source=None):
         if self.navigation_combo.findData(page) < 0:
             QMessageBox.warning(self, "Open workspace", "The workspace refers to an unknown page.")
             return False
         if not self._report_context_change_allowed():
             return False
-        if report_grouping_draft is not None and database == self.db_file and not self._database_source_is_current(database):
+        if (verified_workspace_source is None and report_grouping_draft is not None
+                and database == self.db_file and not self._database_source_is_current(database)):
             return False
         export = self.export_dialog
         current_export = export is not None and getattr(export, "db_file", None) == database
@@ -826,16 +828,26 @@ class MainWindow(QMainWindow):
         ) and export.has_open_scope_editors():
             QMessageBox.warning(self, "Open workspace", "Close the Report Filters or Grouping editor and open the workspace again.")
             return False
-        if database != self.db_file:
-            accepted = self.set_db_file(database, workspace_source=source)
-        else:
-            accepted = self.set_directory(source)
+        accepted = self._restore_workspace_inputs(database, source, verified_workspace_source)
         if accepted:
             self.report_grouping_draft = report_grouping_draft
             if restore_draft is not None:
                 restore_draft(report_grouping_draft)
             self._show_workspace_page(page)
         return accepted
+
+    def _restore_workspace_inputs(self, database, source, verified):
+        if verified is not None:
+            try:
+                verified.require(database)
+            except (DatabaseSourceChanged, ValueError, OSError) as exc:
+                QMessageBox.warning(self, "Open workspace", str(exc))
+                return False
+            if self._database_source_binding(database) != verified.file_binding:
+                return self.set_db_file(database, workspace_source=source, _verified_workspace_binding=verified.file_binding)
+        if database != self.db_file:
+            return self.set_db_file(database, workspace_source=source)
+        return self.set_directory(source)
 
     def _open_analysis_history(self):
         from metroliza.ui.analysis_history_dialog import AnalysisHistoryDialog
@@ -1335,9 +1347,6 @@ class MainWindow(QMainWindow):
         self.db_file = current.database_file
         if current.database_file != _previous.database_file:
             self.report_grouping_draft = None
-            commands = getattr(self, "_workspace_file_commands", None)
-            if commands is not None:
-                commands.clear_pending_report_filter()
             self._on_report_import_batch_finished(None)
         if self._reports_workspace is not None:
             self._reports_workspace.apply_workspace_snapshot(current)
@@ -2059,17 +2068,11 @@ class MainWindow(QMainWindow):
                 if batch is not None and batch is not latest:
                     self.export_dialog.set_import_batch(None, select=True)
                 self.export_dialog.set_import_batch(latest, select=batch is not None and batch is latest)
-            self._apply_workspace_export_filter(batch)
             self.export_dialog.raise_()
             self.export_dialog.activateWindow()
             _bugreport_recorder.record(BugReportAction.WORKSPACE_EXPORT_OPENED)
         except Exception as e:
             self.log_and_exit(e)
-
-    def _apply_workspace_export_filter(self, batch):
-        commands = getattr(self, "_workspace_file_commands", None)
-        if commands is not None and batch is None:
-            commands.apply_pending_report_filter()
 
     def _create_report_export_dialog(self, factory, database):
         dialog = factory(self, database)
@@ -2561,13 +2564,18 @@ class MainWindow(QMainWindow):
             return False
         return True
 
-    def set_db_file(self, db_file, *, workspace_source=_UNCHANGED_WORKSPACE_SOURCE, _industrial_picker=None):
+    def set_db_file(self, db_file, *, workspace_source=_UNCHANGED_WORKSPACE_SOURCE, _industrial_picker=None,
+                    _verified_workspace_binding=None):
         try:
-            binding = SQLiteFileBinding.capture(db_file) if db_file and str(db_file) != ":memory:" else None
+            binding = _verified_workspace_binding
+            if binding is None and db_file and str(db_file) != ":memory:":
+                binding = SQLiteFileBinding.capture(db_file)
             if not self._database_copy_allows_selection(db_file) or not self._report_selection_change_allowed(
                 db_file, self.db_file, database=True,
             ):
                 return False
+            if _verified_workspace_binding is not None:
+                _verified_workspace_binding.require(db_file)
             readiness = self._inspect_database(db_file)
             if readiness is None:
                 return False
