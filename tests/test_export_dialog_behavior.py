@@ -884,6 +884,50 @@ def test_select_excel_file_and_validation_warning_branches(monkeypatch, tmp_path
         dialog.close()
 
 
+def test_save_recipe_focuses_invalid_chart_option(monkeypatch, tmp_path):
+    dialog = _build_dialog(monkeypatch, tmp_path, db_file=str(tmp_path / "source.db"))
+    from metroliza.ui import recipe_workspace
+
+    capture_calls = []
+    warnings = []
+    monkeypatch.setattr(
+        recipe_workspace,
+        "open_capture_editor",
+        lambda *args, **kwargs: capture_calls.append((args, kwargs)),
+    )
+    monkeypatch.setattr(
+        export_dialog.QMessageBox,
+        "warning",
+        lambda *args: warnings.append(args),
+    )
+    try:
+        dialog.violin_plot_min_samplesize.setText("1")
+        dialog.show()
+        dialog.save_recipe_button.click()
+
+        assert dialog.advanced_toggle_button.isChecked()
+        assert dialog.focusWidget() is dialog.violin_plot_min_samplesize
+        assert dialog.violin_plot_min_samplesize.accessibleDescription() == (
+            "Enter a whole number of 2 or more."
+        )
+        assert capture_calls == []
+        assert warnings == []
+
+        dialog.violin_plot_min_samplesize.setText("2")
+        dialog.summary_plot_scale.setText("bad")
+        dialog.save_recipe_button.click()
+
+        assert dialog.advanced_toggle_button.isChecked()
+        assert dialog.focusWidget() is dialog.summary_plot_scale
+        assert dialog.summary_plot_scale.accessibleDescription() == (
+            "Enter a whole number of 0 or more."
+        )
+        assert capture_calls == []
+        assert warnings == []
+    finally:
+        dialog.close()
+
+
 def test_filter_group_window_guards_and_metadata_notice(monkeypatch, tmp_path):
     class _Parent(QDialog):
         def __init__(self):

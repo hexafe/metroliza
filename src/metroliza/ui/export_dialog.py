@@ -2121,6 +2121,12 @@ class ExportDialog(QDialog):
             request = self._build_recipe_export_request()
             open_capture_editor(self, "reports", request, filter_state=self.filter_state)
         except ValueError as exc:
+            for invalid_field in (self.violin_plot_min_samplesize, self.summary_plot_scale):
+                error_description = invalid_field.accessibleDescription()
+                if error_description and str(exc) == error_description:
+                    self.advanced_toggle_button.setChecked(True)
+                    invalid_field.setFocus()
+                    return
             message = (str(exc) if (getattr(self, "_grouping_rule_source", None) is not None
                                     or self._active_workspace_filter_source() is not None)
                        else "Review the configuration before saving it as a recipe.")
