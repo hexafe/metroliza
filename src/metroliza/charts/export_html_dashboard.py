@@ -2717,6 +2717,21 @@ def _format_group_analysis_pairwise_rows(rows):
     ]
 
 
+def _normalize_combined_sample(summary: Any) -> dict[str, Any]:
+    if not isinstance(summary, dict) or not summary.get("n"):
+        return {}
+
+    fields = (("n", "n"), ("mean", "mean"), ("std", "Sample SD"), ("min", "min"), ("max", "max"))
+    row = {}
+    for key, label in fields:
+        value = summary.get(key)
+        # Significant digits keep a small nonzero spread visible in the table.
+        if isinstance(value, float) and value and math.isfinite(value):
+            value = f"{value:.6g}"
+        row[label] = value
+    return _normalize_rows_table([row])
+
+
 def _normalize_group_analysis_manifest(
     payload: dict[str, Any] | None,
     plot_assets: dict[str, Any] | None,
@@ -2836,6 +2851,7 @@ def _normalize_group_analysis_manifest(
                 ("Flags", raw_metric.get("metric_flags")),
             ]
         )
+        combined_sample = _normalize_combined_sample(raw_metric.get("pooled_descriptive_stats"))
 
         metrics.append(
             {
@@ -2876,6 +2892,7 @@ def _normalize_group_analysis_manifest(
                         "upper_ci",
                     ] + (["group_id"] if descriptors else []),
                 ),
+                **({"combined_sample": combined_sample} if combined_sample else {}),
                 "pairwise_rows": _normalize_rows_table(
                     _format_group_analysis_pairwise_rows(raw_metric.get("pairwise_rows")),
                     preferred_columns=[
@@ -4943,6 +4960,7 @@ def _render_group_analysis_metric(metric: dict[str, Any], *, literal_group_label
     summary_rows = metric.get("summary_rows") or []
     takeaways = metric.get("takeaways") or []
     descriptive_stats = metric.get("descriptive_stats") or {}
+    combined_sample = metric.get("combined_sample")
     pairwise_rows = metric.get("pairwise_rows") or {}
     distribution_difference = metric.get("distribution_difference") or []
     distribution_pairwise_rows = metric.get("distribution_pairwise_rows") or {}
@@ -4973,6 +4991,10 @@ def _render_group_analysis_metric(metric: dict[str, Any], *, literal_group_label
         raw_table_sections.append(
             '<div class="subsection-title">Descriptive stats</div>'
             + _render_data_table(descriptive_stats, literal_columns=group_columns, clean_copy=clean_copy)
+        )
+    if combined_sample:
+        raw_table_sections.append(
+            '<div class="subsection-title">Combined sample</div>' + _render_data_table(combined_sample)
         )
     if pairwise_rows.get("rows"):
         raw_table_sections.append(

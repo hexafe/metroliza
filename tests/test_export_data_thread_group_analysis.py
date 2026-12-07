@@ -1185,6 +1185,7 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
             db_path = str(Path(temp_dir) / 'metroliza.sqlite')
             out_path = str(Path(temp_dir) / 'export_standard.xlsx')
             grouping_df = _seed_grouped_measurements(db_path)
+            grouping_df.loc[grouping_df['GROUP'] == 'B', 'GROUP'] = 'Combined sample'
 
             request = ExportRequest(
                 paths=AppPaths(db_file=db_path, excel_file=out_path),
@@ -1219,8 +1220,18 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
             self.assertIn('Pairwise comparisons', html_text)
             pairwise_table = html_text.split('Pairwise comparisons</div>', 1)[1].split('</table>', 1)[0]
             self.assertIn('<th>Group A</th><th>Group B</th><th>Delta mean</th>', pairwise_table)
+            self.assertIn('<tr><td>A</td><td>Combined sample</td><td>-0.307</td>', pairwise_table)
             for heading in ('Group A ID', 'Group B ID', 'N A', 'N B'):
                 self.assertNotIn(f'<th>{heading}</th>', pairwise_table)
+            descriptive_table = html_text.split('Descriptive stats</div>', 1)[1].split('</table>', 1)[0]
+            self.assertIn('<tr><td>A</td><td>3</td><td>10.1</td>', descriptive_table)
+            self.assertIn('<tr><td>Combined sample</td><td>3</td><td>10.407</td>', descriptive_table)
+            combined_title = '<div class="subsection-title">Combined sample</div>'
+            self.assertEqual(html_text.count(combined_title), 1)
+            combined_table = html_text.split(combined_title, 1)[1].split('</table>', 1)[0]
+            self.assertIn('<th>N</th><th>Mean</th><th>Sample SD</th><th>Min</th><th>Max</th>', combined_table)
+            self.assertIn('<tbody><tr><td>6</td><td>10.2533</td><td>0.168721</td>'
+                          '<td>10.08</td><td>10.42</td></tr></tbody>', combined_table)
             self.assertIn('plotly-chart', html_text)
             self.assertIn('data-plotly-spec-dark=', html_text)
             self.assertIn(f'{generations[0].name}/plotly-2.27.0.min.js', html_text)
