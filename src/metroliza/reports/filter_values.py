@@ -135,6 +135,7 @@ def load_filter_values(
             signature = _database_signature(path)
         with sqlite_readonly_connection_scope(
             str(path), existing_identity=source.identity if source is not None else None,
+            resolve_path=source is None,
         ) as connection:
             connection.set_progress_handler(lambda: int(cancelled()), 1000)
             connection.execute("BEGIN")
