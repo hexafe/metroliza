@@ -106,14 +106,17 @@ The historical performance branch's source is recoverable through
 [March 2026 audit](archive/2026/performance_boost_audit_2026_03.md)
 records its baseline in the environment used then. Run new comparisons on the
 current source and record the actual backend, toolchain, fixture and repeat method.
-Advisory timings and forced-mode parity do not establish a product speedup on
-their own. The [Rust acceleration policy](roadmaps/rust_acceleration_scope.md)
-governs promotion; [#918](https://github.com/hexafe/metroliza/issues/918) tracks
-the remaining per-module evidence and decisions.
+Advisory timings and forced-mode parity cover the measured scenario. See the
+[candidate decisions and promotion gates](roadmaps/rust_acceleration_scope.md)
+and the [benchmark and parity work](https://github.com/hexafe/metroliza/issues/918).
 
 ## Runtime backend + fallback behavior
 
-Backend behavior varies per module and must remain explicit:
+The CMM parser and row normalization, group coercion, comparison statistics and
+distribution kernels prefer Python in frozen `auto` mode. Set
+`METROLIZA_ENABLE_NATIVE_IN_FROZEN=1` to allow availability-driven selection for
+these paths. Where a path supports explicit selection, use its own setting to
+override `auto`. The workbook chart compositor has its own rollout settings.
 
 ### CMM parser/persistence (`src/metroliza/native_bridges/cmm_native_parser.py`)
 
@@ -123,7 +126,11 @@ Parser backend selection is controlled by `METROLIZA_CMM_PARSER_BACKEND`:
 - `native`: require native backend and raise if unavailable.
 - `python`: force pure-Python backend (controlled operational rollback).
 
-Persistence selection is controlled by `METROLIZA_CMM_PERSIST_BACKEND` with the same value semantics (`auto`/`native`/`python`).
+`METROLIZA_CMM_PERSIST_BACKEND` controls **measurement-row normalization**.
+`auto` selects a native normalizer when eligible and available, `native` raises
+if the normalizer is unavailable, and `python` selects the reference normalizer.
+The Python repository writes the current SQLite schema in every mode. The Rust
+bulk writer targets the legacy schema and is outside the current import route.
 
 ### Comparison stats (`src/metroliza/native_bridges/comparison_stats_native.py`)
 
@@ -142,7 +149,7 @@ tests compare the returned percentile endpoints with the Python implementation f
 
 ### Chart renderer (`src/metroliza/charts/chart_renderer.py`)
 
-- Backend selection is controlled by `METROLIZA_CHART_RENDERER_BACKEND` (`matplotlib`/`auto`/`native`).
+- Backend selection for the Metroliza compositor is controlled by `METROLIZA_CHART_RENDERER_BACKEND` (`matplotlib`/`auto`/`native`, default `matplotlib`).
 - Workbook images and HTML dashboard Plotly specs use the `hexafe-plotstats` chart artifact path by default, then fall back to the existing Metroliza/native renderer for unsupported payloads. Set `METROLIZA_PLOTSTATS_EXPORT_CHARTS=0` (or `false`/`off`/`legacy`) to disable the plotstats-first path for diagnostics or rollback.
 - Native rollout selection is controlled per chart kind by `METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS` (comma-separated allowlist such as `histogram,distribution,iqr,trend`); when unset, all supported chart kinds are enabled whenever `auto` or `native` is selected.
 - Native chart rendering is shipped when `_metroliza_chart_native` is available in the packaged build environment.
@@ -150,8 +157,8 @@ tests compare the returned percentile endpoints with the Python implementation f
 - The native chart path is a payload-driven non-matplotlib compositor intended for workbook/export rendering, not an HTML/interactive chart stack.
 - The optional HTML dashboard sidecar remains a separate Python-side export artifact rather than part of the native chart extension.
 - The dashboard copies a vendored Plotly runtime into each exported `*_dashboard_assets/` folder, so interactive hover/zoom works offline and survives frozen Windows builds without a CDN dependency; the saved page also ships an Auto/Light/Dark theme control.
-- If `METROLIZA_CHART_RENDERER_BACKEND=native` is set while `_metroliza_chart_native` is unavailable, runtime emits a warning and falls back to matplotlib.
-- With the plotstats-first path disabled, Matplotlib remains the fallback renderer while native chart parity is being tuned.
+- A per-chart `native` request warns and selects Matplotlib when the native symbol is unavailable or the chart kind is disabled. A native render call that raises can also use its supplied Matplotlib figure. A caller without that figure gets an error.
+- To select Matplotlib without trying the Plotstats package first, set `METROLIZA_PLOTSTATS_EXPORT_CHARTS=0` together with `METROLIZA_CHART_RENDERER_BACKEND=matplotlib`.
 - With the plotstats-first path disabled, `auto` re-enables native selection for enabled chart kinds when the extension is present and otherwise falls back to matplotlib.
 - CI's native-artifacts job now runs `tests/test_native_chart_renderer_smoke.py` against the compiled wheel so histogram, distribution, IQR, and trend all prove native dispatch with planner-built resolved specs attached, and it also runs a focused export-runtime fast-path contract smoke for the extended summary-sheet charts.
 - In the export runtime, histogram, distribution, IQR, and trend use planner-driven resolved specs on the native fast-path only when native mode is opted in and the chart kind is enabled for rollout.
@@ -165,7 +172,7 @@ tests compare the returned percentile endpoints with the Python implementation f
   through its existing fallback paths, including SciPy. The benchmark reports
   the requested candidate-kernel mode. Check backend diagnostics to confirm
   which native metrics and fit symbols are available.
-- `python` forces pure-Python candidate metrics and skips native dispatch.
+- `python` skips native candidate metrics and native batch fitting.
 - `_metroliza_distribution_fit_native` now exports native candidate metric kernels and native batch fit-parameter estimation.
 - The low-level native fit-parameter symbol (`compute_candidate_fit_params_batch`) accepts
   `norm`, `skewnorm`, `halfnorm`, `foldnorm`, `gamma`, `weibull_min`, `lognorm`, and `johnsonsu`.
@@ -176,6 +183,11 @@ tests compare the returned percentile endpoints with the Python implementation f
 - Legacy batch mode uses the reference fitters for all candidate parameters and native batch
   kernels for metrics when available.
 - Backend diagnostics expose both `metrics_available` and `fit_available` for the distribution-fit candidate bridge.
+- The separate AD/KS and Monte Carlo helpers in `distribution_fit_native.py` use
+  their own availability checks and the shared frozen policy.
+  `METROLIZA_DISTRIBUTION_FIT_KERNEL` selects the candidate fit and metric path.
+  AD/KS and Monte Carlo return control to the reference implementation when the
+  relevant native helper is unavailable or suppressed by the frozen policy.
 
 ### Group stats coercion (`src/metroliza/native_bridges/group_stats_native.py`)
 
@@ -193,7 +205,10 @@ tests compare the returned percentile endpoints with the Python implementation f
   Coercion returns a contiguous one-dimensional `float64` vector on success. The native
   path keeps its direct copy for one-dimensional `float64` arrays.
 
-Runtime fallback from native execution errors in forced-`native` modes is intentionally disabled so backend behavior remains explicit and observable.
+Explicit `native` selection for CMM parsing, row normalization, group coercion and
+comparison statistics requires the native helper. The chart and distribution
+paths use the fallback contracts above. Check the actual backend when recording
+native benchmark or package evidence.
 
 ## PyInstaller inclusion rules and smoke checks
 
