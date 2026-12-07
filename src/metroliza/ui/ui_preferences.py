@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from contextlib import contextmanager
 from typing import Iterator, TypeVar
@@ -12,6 +13,7 @@ from PyQt6.QtCore import QByteArray, QSettings
 T = TypeVar("T")
 _UI_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$")
 _ALLOWED_ROOTS = frozenset({"windows", "theme", "accessibility", "presentation"})
+_FORMAT_ERROR_STORES: set[str] = set()
 _SENSITIVE_SEGMENTS = frozenset(
     {
         "credential",
@@ -56,6 +58,7 @@ class UiPreferences:
         if not str(group or "").strip():
             raise ValueError("UI preference group must not be empty.")
         self._settings = settings
+        self._store_id = _settings_store_id(settings)
         self._schema_version = int(schema_version)
         self._group = str(group).strip()
         self._stored_schema_version: int | None = None
@@ -159,8 +162,13 @@ class UiPreferences:
 
     def _settings_ok(self, settings: QSettings | None = None) -> bool:
         status = (self._settings if settings is None else settings).status()
+        if status is QSettings.Status.FormatError:
+            # Another Qt view can reuse the parsed INI cache without the error status.
+            _FORMAT_ERROR_STORES.add(self._store_id)
         if status is QSettings.Status.NoError:
-            return True
+            if self._store_id not in _FORMAT_ERROR_STORES:
+                return True
+            status = QSettings.Status.FormatError
         self._schema_healthy = False
         self._last_error = f"QSettings status is {status.name}."
         return False
@@ -228,6 +236,15 @@ class UiPreferences:
             yield
         finally:
             self._settings.endGroup()
+
+
+def _settings_store_id(settings: QSettings) -> str:
+    name = settings.fileName()
+    if os.name == "nt":
+        registry_key = os.path.normcase(name).lstrip("\\")
+        if registry_key.startswith("hkey_"):
+            return f"{settings.format().name}:{registry_key}"
+    return os.path.normcase(os.path.realpath(name))
 
 
 def _validate_ui_key(key: str) -> str:

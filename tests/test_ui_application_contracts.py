@@ -385,6 +385,50 @@ def test_ui_preferences_preserves_a_malformed_sibling_section_on_mutation(tmp_pa
     assert preferences.get("theme/mode", "system") == "system"
 
 
+def test_ui_preferences_remembers_grouped_format_error_on_retry(tmp_path):
+    settings_path = tmp_path / "malformed-retry.ini"
+    settings = _settings(settings_path)
+    settings.beginGroup("session")
+    preferences = UiPreferences(settings)
+    assert preferences.set("theme/mode", "dark")
+    original = settings_path.read_bytes() + b"\n" + _MALFORMED_RECENT_SECTION
+    settings_path.write_bytes(original)
+
+    for _ in range(2):
+        assert not preferences.set("theme/mode", "light")
+        assert preferences.last_error == "QSettings status is FormatError."
+        assert settings_path.read_bytes() == original
+
+
+@pytest.mark.parametrize("outer_group", ["", "session"], ids=["root", "grouped"])
+def test_ui_preferences_remembers_format_error_in_fresh_store_owner(tmp_path, outer_group):
+    settings_path = tmp_path / "malformed-reopened.ini"
+    original = b"[metroliza_ui]\n_schema_version=1\nv1\\theme\\mode=dark\n\n" + _MALFORMED_RECENT_SECTION
+    settings_path.write_bytes(original)
+    first = UiPreferences(_settings(settings_path))
+    assert first.last_error == "QSettings status is FormatError."
+    alias_parent = tmp_path / "folder"
+    alias_parent.mkdir()
+    settings = _settings(alias_parent / ".." / settings_path.name)
+    if outer_group:
+        settings.beginGroup(outer_group)
+
+    reopened = UiPreferences(settings)
+
+    assert settings_path.read_bytes() == original
+    assert not reopened.set("theme/mode", "light")
+    assert not reopened.remove("theme/mode")
+    assert not reopened.reset()
+    assert not reopened.schema_healthy
+    assert reopened.last_error == "QSettings status is FormatError."
+    assert reopened.get("theme/mode", "system") == "system"
+    assert settings_path.read_bytes() == original
+
+    other_store = UiPreferences(_settings(tmp_path / "healthy.ini"))
+    assert other_store.set("theme/mode", "dark")
+    assert other_store.get("theme/mode", "system") == "dark"
+
+
 @pytest.mark.parametrize("marker", [b"_schema_version=1\n", b""], ids=["valid-marker", "missing-marker"])
 def test_main_window_keeps_malformed_preferences_on_disk(tmp_path, qapplication_session, marker):
     from metroliza.ui.main_window import MainWindow
