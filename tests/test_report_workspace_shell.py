@@ -1510,6 +1510,15 @@ def test_workspace_group_analysis_rejects_alias_revision_after_snapshot(window, 
     from metroliza.analytics import group_analysis_service
     from metroliza.reports.characteristic_alias_service import upsert_characteristic_alias
     from metroliza.reports.report_repository import ReportRepository
+    from metroliza.ui.export_dialog import ExportDialog
+
+    load_dialog_config = ExportDialog._load_dialog_config
+
+    def load_private_dialog_config(dialog):
+        dialog.config_path = tmp_path / "export-dialog.json"
+        return load_dialog_config(dialog)
+
+    monkeypatch.setattr(ExportDialog, "_load_dialog_config", load_private_dialog_config)
 
     database = _create_workspace_reports(tmp_path, "saved.sqlite", ("REF", "REF"))
     repository = ReportRepository(str(database))
