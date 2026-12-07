@@ -169,6 +169,36 @@ tests compare the returned percentile endpoints with the Python implementation f
 - CI's native-artifacts job now runs `tests/test_native_chart_renderer_smoke.py` against the compiled wheel so histogram, distribution, IQR, and trend all prove native dispatch with planner-built resolved specs attached, and it also runs a focused export-runtime fast-path contract smoke for the extended summary-sheet charts.
 - In the export runtime, histogram, distribution, IQR, and trend use planner-driven resolved specs on the native fast-path only when native mode is opted in and the chart kind is enabled for rollout.
 
+#### Plotstats ownership and migration checks
+
+`hexafe-plotstats` owns reusable chart payloads, plot construction and rendering. The
+[Metroliza adapter](../src/metroliza/charts/hexafe_plotstats_adapter.py) supplies a chart mapping,
+the target (`html_dashboard`, `workbook_image` or `excel_chart_data`), rendering options and theme
+to the pinned package's `chart_artifact_from_metroliza_payload` function. The consumer checks the
+requested result before using its Plotly data or PNG bytes. The package can also return editable
+chart data, statistics tables and diagnostics. Inspect the target-specific result when updating
+the exact SHA in [requirements.txt](../requirements.txt).
+
+Metroliza owns measurement selection, report and workbook placement, dashboard assembly and its
+offline assets. The adapter still adjusts display semantics such as histogram labels, axis scaling
+and reference traces. `METROLIZA_PLOTSTATS_EXPORT_CHARTS=0` bypasses primary artifact selection
+where that flag is used. The dashboard compatibility path can still use the package's older
+Plotly adapter and has a local fallback for supported payloads if both package paths fail.
+
+| Chart family | Current decision and evidence |
+| --- | --- |
+| Histogram | Keep grouped dashboard artifacts. The synthetic two-group fixture checks the same three bin centres and frequencies in the primary and local fallback specs, along with group labels, the frequency range and the exact positions of shared LSL, nominal and USL lines. The fallback includes additional overall statistic traces. The separate workbook-image fixture verifies a 1350 × 780 PNG from the package and figure cleanup. Defer replacing the local statistics and annotation adapters until their presentation differences have explicit parity evidence. |
+| Distribution/violin and IQR | Keep the current workbook artifact attempt and fallback. Summary tests compare PNGs, workbook placement and dashboard output with the earlier call order on success and forced failure. Keep the existing specialized dashboard builders until trace, annotation and axis parity is shown for their rendered outputs. |
+| Trend/scatter and time series | Keep the supported package routes and Metroliza's axis and reference-line normalization. The summary trend follows the same success and fallback controls. Defer moving the Industrial time-series variants and raw/aggregate presentation until their own output comparisons are available. |
+| Group Analysis and Industrial workbooks | Keep the existing package calls and local placement and editable-workbook chart code. Defer wider migration until tests cover the affected workbook data and companion dashboard together. |
+
+The [source fixtures](../tests/test_hexafe_plotstats_adapter.py) compare histogram data and reference
+traces, and the [summary export tests](../tests/test_thread_flow_helpers.py) check PNG placement and
+serialized HTML plus assets. A package update or renderer migration still needs the applicable
+dependency, security, native and packaged Windows checks. Those source fixtures establish the
+named properties. Frozen discovery and offline behavior in a distributed EXE require an
+artifact-bound Windows run.
+
 ### Distribution fit (`src/metroliza/native_bridges/distribution_fit_candidate_native.py`)
 
 - Candidate-kernel backend selection is controlled by `METROLIZA_DISTRIBUTION_FIT_KERNEL` (`auto`/`native`/`python`).

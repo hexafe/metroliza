@@ -1446,7 +1446,10 @@ def test_render_chart_artifact_png_returns_bytes(monkeypatch) -> None:
 
 def test_render_chart_artifact_png_closes_figures_created_by_real_plotstats() -> None:
     pytest.importorskip("hexafe_plotstats.adapters")
+    from io import BytesIO
+
     import matplotlib.pyplot as plt
+    from PIL import Image
 
     existing_figure_numbers = set(plt.get_fignums())
     try:
@@ -1460,7 +1463,11 @@ def test_render_chart_artifact_png_closes_figures_created_by_real_plotstats() ->
         )
 
         assert result is not None
-        assert result.png_bytes.startswith(b"\x89PNG")
+        assert result.backend == "hexafe-plotstats:matplotlib"
+        with Image.open(BytesIO(result.png_bytes)) as image:
+            assert image.format == "PNG"
+            assert image.size == (1350, 780)
+            image.verify()
         assert set(plt.get_fignums()) == existing_figure_numbers
     finally:
         for figure_number in set(plt.get_fignums()) - existing_figure_numbers:
@@ -1816,3 +1823,44 @@ def test_grouped_histogram_default_path_adds_exact_shared_limits_only_when_activ
     assert not any(baseline_named.values())
     assert bars_and_means(spec) == bars_and_means(baseline)
     assert sum(t.get("type") == "bar" for t in spec["data"]) >= 2
+
+
+def test_grouped_histogram_package_and_local_fallback_share_values_and_limits(monkeypatch):
+    package_adapters = pytest.importorskip("hexafe_plotstats.adapters")
+    monkeypatch.setenv(PLOTSTATS_EXPORT_CHARTS_ENV_VAR, "1")
+    payload = {
+        "type": "histogram",
+        "groups": [
+            {"group": "A", "values": [9.8, 9.9, 10.0, 10.1, 10.2]},
+            {"group": "B", "values": [9.9, 10.1, 10.2, 10.3, 10.4]},
+        ],
+        "limits": {"lsl": 9.5, "nominal": 10.0, "usl": 10.5},
+        "bin_count": 3,
+    }
+
+    def build():
+        return build_dashboard_plotly_spec(payload, title="Grouped measurements", static=False)
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("Simulated chart package failure")
+
+    monkeypatch.setattr(package_adapters, "plotly_spec_from_metroliza_dashboard_payload", unavailable)
+    primary = build()
+    assert primary["metadata"]["backend"] == "plotly"
+
+    monkeypatch.setattr(package_adapters, "chart_artifact_from_metroliza_payload", unavailable)
+    fallback = build()
+    assert "backend" not in fallback["metadata"]
+    assert build() == fallback
+
+    for spec in (primary, fallback):
+        bars = [trace for trace in spec["data"] if trace["type"] == "bar"]
+        assert [trace["name"] for trace in bars] == ["A", "B"]
+        for trace, frequencies in zip(bars, ([0.4, 0.6, 0.0], [0.2, 0.4, 0.4]), strict=True):
+            assert trace["x"] == pytest.approx([9.9, 10.1, 10.3])
+            assert trace["y"] == pytest.approx(frequencies)
+        assert spec["layout"]["yaxis"]["range"] == pytest.approx([0.0, 0.648])
+        for name, value in (("LSL", 9.5), ("Nominal", 10.0), ("USL", 10.5)):
+            (line,) = [trace for trace in spec["data"] if trace["name"].startswith(f"{name}=")]
+            assert line["x"] == [value, value]
+            assert line["y"] == pytest.approx([0.0, 0.6])
