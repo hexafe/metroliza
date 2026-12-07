@@ -476,6 +476,8 @@ def test_real_workbook_export_with_unavailable_google_oauth(
 def test_reports_outputs_require_common_geometric_limits_for_capability(
     tmp_path, qapplication_session, group_b_upper_limit,
 ):
+    from openpyxl import load_workbook
+
     database = str(tmp_path / "reports.sqlite")
     grouping = _seed_grouped_measurements(database)
     with closing(sqlite3.connect(database)) as connection, connection:
@@ -514,6 +516,21 @@ def test_reports_outputs_require_common_geometric_limits_for_capability(
     for name in ("Descriptive stats", "Pairwise comparisons"):
         assert name in sheet
         assert name in metric
+    saved = load_workbook(workbook_only, read_only=True)
+    try:
+        rows = list(saved['Group Analysis'].values)
+    finally:
+        saved.close()
+    pairwise_start = next(i for i, row in enumerate(rows) if row[0] == 'Pairwise comparisons')
+    assert rows[pairwise_start + 2][:2] == ('A', 'B')
+    assert rows[pairwise_start + 3][:4] == ('N A', 3, 'N B', 3)
+    assert 'Group A ID' not in sheet and 'Group B ID' not in sheet
+    pairwise_html = metric.split('Pairwise comparisons</div>', 1)[1]
+    table_start = pairwise_html.index('<table')
+    table_end = pairwise_html.index('</table>') + len('</table>')
+    table = ET.fromstring(pairwise_html[table_start:table_end])
+    assert [cell.text for cell in table.findall('thead/tr/th')][:4] == ['Group A', 'Group B', 'N A', 'N B']
+    assert [cell.text for cell in table.findall('tbody/tr/td')][:4] == ['A', 'B', '3', '3']
     descriptive_table = metric.split("Descriptive stats</div>", 1)[1].split("</table>", 1)[0]
     if group_b_upper_limit == 0.50:
         assert "Cpk+" in sheet
@@ -1219,9 +1236,9 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
             self.assertNotIn('Group definitions', html_text)
             self.assertIn('Pairwise comparisons', html_text)
             pairwise_table = html_text.split('Pairwise comparisons</div>', 1)[1].split('</table>', 1)[0]
-            self.assertIn('<th>Group A</th><th>Group B</th><th>Delta mean</th>', pairwise_table)
-            self.assertIn('<tr><td>A</td><td>Combined sample</td><td>-0.307</td>', pairwise_table)
-            for heading in ('Group A ID', 'Group B ID', 'N A', 'N B'):
+            self.assertIn('<th>Group A</th><th>Group B</th><th>N A</th><th>N B</th><th>Delta mean</th>', pairwise_table)
+            self.assertIn('<tr><td>A</td><td>Combined sample</td><td>3</td><td>3</td><td>-0.307</td>', pairwise_table)
+            for heading in ('Group A ID', 'Group B ID'):
                 self.assertNotIn(f'<th>{heading}</th>', pairwise_table)
             descriptive_table = html_text.split('Descriptive stats</div>', 1)[1].split('</table>', 1)[0]
             self.assertIn('<tr><td>A</td><td>3</td><td>10.1</td>', descriptive_table)

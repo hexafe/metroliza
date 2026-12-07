@@ -86,6 +86,26 @@ def test_effect_size_interval_keeps_legacy_bounds_and_rejects_invalid_values():
     }) == "CI -1.2 to -0.1 (confidence level unavailable, method unavailable)"
 
 
+def test_descriptorless_xlsx_pair_counts_preserve_legacy_rows():
+    pair = {'group_a': 'Combined sample', 'group_b': 'Other', 'delta_mean': -6.0}
+
+    def write_pair_rows(entry):
+        worksheet = FakeWorksheet()
+        write_group_analysis_sheet(worksheet, {
+            'metric_rows': [{'metric': 'Width', 'group_count': 2, 'pairwise_rows': [entry]}],
+        })
+        section = next(row for row, col, value in worksheet.writes if col == 0 and value == 'Pairwise comparisons')
+        return {(row - section, col): value for row, col, value in worksheet.writes if row > section}
+
+    legacy = write_pair_rows(pair)
+    current = write_pair_rows({**pair, 'n_a': 2, 'n_b': 4})
+    for rows in (legacy, current):
+        assert [rows[(2, col)] for col in (0, 1, 4)] == ['Combined sample', 'Other', -6.0]
+        assert 'Group A ID' not in rows.values() and 'Group B ID' not in rows.values()
+    assert 'N A' not in legacy.values() and 'N B' not in legacy.values()
+    assert [current.get((3, col)) for col in range(4)] == ['N A', 2, 'N B', 4]
+
+
 class FakeWorkbook:
     def __init__(self):
         self.formats = []

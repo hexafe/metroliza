@@ -1787,19 +1787,22 @@ def _write_pooled_descriptive_stats_block(worksheet, row, metric_row):
 def _write_pairwise_evidence_row(worksheet, row, entry, formats):
     label_format = formats.get('detail_label_fmt')
     value_format = formats.get('detail_value_fmt')
-    write_id = getattr(_get_native_worksheet(worksheet), 'write_string', worksheet.write)
-    for label, key, first, last in (
-        ('Group A ID', 'group_a_id', 1, 4),
-        ('Group B ID', 'group_b_id', 9, 12),
-    ):
-        _merge_row(worksheet, row, first - 1, first - 1, label, label_format)
-        _merge_row(worksheet, row, first, last, '', value_format)
-        if entry.get(key) is not None:
-            write_id(row, first, entry[key], value_format)
-    worksheet.write(row, 5, 'N A', label_format)
-    worksheet.write(row, 6, entry.get('n_a'), value_format)
-    worksheet.write(row, 13, 'N B', label_format)
-    worksheet.write(row, 14, entry.get('n_b'), value_format)
+    has_group_ids = entry.get('group_a_id') is not None or entry.get('group_b_id') is not None
+    if has_group_ids:
+        write_id = getattr(_get_native_worksheet(worksheet), 'write_string', worksheet.write)
+        for label, key, first, last in (
+            ('Group A ID', 'group_a_id', 1, 4),
+            ('Group B ID', 'group_b_id', 9, 12),
+        ):
+            _merge_row(worksheet, row, first - 1, first - 1, label, label_format)
+            _merge_row(worksheet, row, first, last, '', value_format)
+            if entry.get(key) is not None:
+                write_id(row, first, entry[key], value_format)
+
+    count_columns = (5, 13) if has_group_ids else (0, 2)
+    for (label, key), col in zip((('N A', 'n_a'), ('N B', 'n_b')), count_columns):
+        worksheet.write(row, col, label, label_format)
+        worksheet.write(row, col + 1, entry.get(key), value_format)
     _set_row_height(worksheet, row, 22, value_format)
 
 
@@ -1844,7 +1847,10 @@ def _write_pairwise_comparisons_block(worksheet, row, metric_row):
         return row + 1 + SECTION_GAP
 
     first_data_row = row
-    include_evidence = any('group_a_id' in entry for entry in pairwise_rows)
+    include_evidence = any(
+        entry.get(key) is not None
+        for entry in pairwise_rows for key in ('group_a_id', 'group_b_id', 'n_a', 'n_b')
+    )
     include_interval = any('effect_size_ci' in entry for entry in pairwise_rows)
     row_stride = 1 + include_evidence + include_interval
     for index, entry in enumerate(pairwise_rows):
