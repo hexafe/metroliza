@@ -9,8 +9,8 @@ The decisions preserve the existing backend defaults. [Runtime settings and roll
 
 | Candidate | Disposition | Evidence and remaining work |
 | --- | --- | --- |
-| CMM text parsing | Keep the established optional parser. | [Parser parity](../../tests/test_cmm_parser_parity.py) and the [required synthetic parser guardrail](../release_checks/cmm_parser_perf_guardrail.md) cover the parser boundary. A wider rollout needs representative import timings and exact-package evidence. |
-| CMM measurement-row normalization | Keep the existing optional path. Defer expansion. | [Normalization parity](../../tests/test_cmm_parser_parity.py) covers the conversion contract. Measure the impact inside current-schema imports, including conversion and write costs. |
+| CMM text parsing | Keep the established optional parser. | [Parser parity](../../tests/test_cmm_parser_parity.py) and the [required synthetic parser guardrail](../release_checks/cmm_parser_perf_guardrail.md) cover the parser boundary. Reports with measurement-status tokens use Python. A wider rollout needs representative import timings and exact-package evidence. |
+| CMM measurement-row normalization | Keep the standalone flat-row bridge optional. Defer integration into the import path. | [Normalization parity](../../tests/test_cmm_parser_parity.py) covers the bridge. Current imports use [the parser's Python normalization](../../src/metroliza/parsing/cmm_report_parser.py). A proposed integration needs current-schema parity and import timings that include conversion and write costs. |
 | CMM legacy SQLite writer | Retire from rollout consideration for the current schema. | The Python repository owns current-schema writes. The [runtime persistence test](../../tests/test_cmm_native_parser_runtime.py) checks this routing even when native mode is requested. Any future writer would need current-schema transaction, duplicate, cancellation and rollback parity. |
 | Group statistics coercion | Keep optional. Defer expansion beyond preparing measurement vectors. | [Group statistics tests](../../tests/test_group_stats_tests.py) and the [mixed-input benchmark](../../scripts/benchmark_paths.py) exercise the boundary. Measure conversion and memory costs in a complete analysis before changing defaults. |
 | Pairwise statistics and bootstrap intervals | Keep optional. Defer wider rollout. | [Comparison tests](../../tests/test_comparison_stats.py) cover numerical results and seeded draw order. The [comparison benchmark](../../scripts/benchmark_comparison_stats.py) separates conversion costs. Current workload, memory and exact-package evidence are required for promotion. |
@@ -25,9 +25,11 @@ target on a representative workload.
 ## Promotion gates
 
 1. Compare Python and the actual compiled backend using the same representative
-   inputs. Measure cold and warm workflow latency, throughput and peak memory.
-   Record input sizes, repetitions, the loaded binary and the cost of crossing
-   the Python/Rust boundary.
+   inputs. Reproducibly meet the declared material speedup over the Python
+   reference and the agreed peak-memory budget on the complete workflow.
+   Measure cold and warm latency and throughput. Record input sizes,
+   repetitions, the loaded binary and the cost of crossing the Python/Rust
+   boundary.
 2. Verify numerical results and observable behavior, including ordering, errors,
    cancellation where applicable, the reference backend and the documented
    forced-native error or fallback. Fix the tolerance and seed policy before
