@@ -1,8 +1,13 @@
 """Helpers for workbook-level Group Analysis payload construction.
 
 Metric payload rows emitted by :func:`build_group_analysis_payload` include an
-optional ``chart_payload`` object intended for worksheet writers that render
-embedded chart images.
+optional ``pooled_descriptive_stats`` object with the count, mean, sample
+standard deviation, minimum, and maximum of the finite measurements across
+the populated groups. The combined sample has no group identity. Sample standard
+deviation uses N - 1 and needs at least two measurements.
+
+Metric rows also include an optional ``chart_payload`` object intended for
+worksheet writers that render embedded chart images.
 
 ``chart_payload`` keys:
 * ``groups``: ordered list of ``{'group': str, 'values': list[float]}``
@@ -1833,6 +1838,7 @@ def _assemble_metric_payload(
         'reference': metric_partition['reference'],
         'group_count': len(metric_partition['populated_groups']),
         'descriptive_stats': descriptive_stats,
+        'pooled_descriptive_stats': package_analysis.get('pooled_descriptive_stats'),
         'pairwise_rows': pairwise_rows,
         'distribution_difference': distribution_omnibus,
         'distribution_pairwise_rows': distribution_stage.get('pairwise_rows', []),

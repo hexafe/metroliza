@@ -3,13 +3,17 @@ from unittest.mock import patch
 from tempfile import TemporaryDirectory
 
 import pandas as pd
+import pytest
 
+from metroliza.analytics.grouping_labels import GroupDescriptor
 from metroliza.reports.characteristic_alias_service import (
     ensure_characteristic_alias_schema,
     resolve_characteristic_alias,
     upsert_characteristic_alias,
 )
+from metroliza.exporting.export_grouping_utils import prepare_grouping_dataframe
 from metroliza.exporting.export_query_service import RowTable
+from metroliza.exporting.report_group_analysis import analyze_report_groups, prepare_report_group_analysis
 from metroliza.analytics.group_analysis_service import (
     LARGE_EXPORT_DISTRIBUTION_FIT_POLICY,
     _resolve_canonical_metric_aliases,
@@ -26,6 +30,58 @@ from metroliza.analytics.group_analysis_service import (
     evaluate_group_analysis_readiness,
     resolve_group_analysis_scope,
 )
+
+
+def test_reports_combined_descriptive_summary_uses_only_eligible_measurements():
+    eligible = (
+        (1, 'R1', 1), (1, 'R1', 5),
+        (2, 'R1', 9), (2, 'R1', 9), (2, 'R1', 9), (2, 'R1', 9),
+    )
+    excluded = (
+        (1, 'R1', 'invalid'), (2, 'R1', float('inf')),
+        (3, 'R1', float('nan')), (3, 'R1', None), (3, None, 1000),
+    )
+    assigned_groups = prepare_grouping_dataframe([
+        {'REPORT_ID': 1, 'GROUP': 'Other'},
+        {'REPORT_ID': 1, 'GROUP': 'Combined sample'},
+        {'REPORT_ID': 2, 'GROUP': 'Other'},
+        {'REPORT_ID': 3, 'GROUP': 'Missing data'},
+    ])
+    descriptors = (
+        GroupDescriptor('001', 'Combined sample', None, 'rule'),
+        GroupDescriptor('002', 'Other', None, 'rule'),
+        GroupDescriptor('003', 'Missing data', None, 'rule'),
+    )
+
+    def analyze(rows):
+        measurements = RowTable(
+            rows=tuple((report_id, reference, 'Width', value, -4, 5, 15) for report_id, reference, value in rows),
+            columns=('REPORT_ID', 'REFERENCE', 'HEADER', 'MEAS', 'LSL', 'NOMINAL', 'USL'),
+        )
+        prepared = prepare_report_group_analysis(
+            measurements, assigned_groups, analysis_level='light', requested_scope='single_reference',
+        )
+        assert prepared.duplicate_assignment_keys == ['GROUP_KEY']
+        payload, warnings = analyze_report_groups(prepared, group_descriptors=descriptors)
+        metric, = payload['metric_rows']
+        return metric, warnings
+
+    metric, warnings = analyze(eligible + excluded)
+    clean_metric, _ = analyze(eligible)
+    assert any('without a reference' in warning for warning in warnings)
+    assert metric['group_count'] == 2
+    assert metric['descriptive_stats'] == clean_metric['descriptive_stats']
+    assert [(row['group_id'], row['group'], row['n']) for row in metric['descriptive_stats']] == [
+        ('001', 'Combined sample', 2), ('002', 'Other', 4),
+    ]
+    assert metric['pairwise_rows'] == clean_metric['pairwise_rows']
+    pair, = metric['pairwise_rows']
+    assert (pair['group_a_id'], pair['group_b_id'], pair['n_a'], pair['n_b'], pair['delta_mean']) == (
+        '001', '002', 2, 4, -6.0,
+    )
+    assert metric['pooled_descriptive_stats'] == {
+        'n': 6, 'mean': 7.0, 'std': pytest.approx((56 / 5) ** 0.5), 'min': 1.0, 'max': 9.0,
+    }
 
 
 class TestGroupAnalysisService(unittest.TestCase):
