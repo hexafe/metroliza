@@ -52,14 +52,16 @@ def _embedded_plotly_specs(html_text: str) -> list[dict]:
 
 
 def test_combined_sample_html_preserves_existing_tables_and_missing_values(tmp_path):
+    pair = {'group_a': 'Combined sample', 'group_b': 'Other', 'delta_mean': -6.0}
     metric = {
         'group_count': 2,
         'descriptive_stats': [
             {'group': 'Combined sample', 'n': 2, 'mean': 3.0},
             {'group': 'Other', 'n': 4, 'mean': 9.0},
         ],
-        'pairwise_rows': [{'group_a': 'Combined sample', 'group_b': 'Other', 'delta_mean': -6.0}],
+        'pairwise_rows': [pair],
     }
+    pair_without_counts = {**pair, 'n_a': None, 'n_b': None}
     summary = {'n': 6, 'mean': 7.0, 'std': None, 'min': 1.0, 'max': 9.0}
     dashboard = tmp_path / 'reports.html'
     write_export_html_dashboard(
@@ -75,6 +77,11 @@ def test_combined_sample_html_preserves_existing_tables_and_missing_values(tmp_p
                 {**metric, 'metric': 'Tiny spread', 'pooled_descriptive_stats': {
                     'n': 6, 'mean': 0.0, 'std': 1e-200, 'min': -1e-200, 'max': 1e-200,
                 }},
+                {**metric, 'metric': 'No counts', 'pairwise_rows': [pair_without_counts]},
+                {**metric, 'metric': 'Mixed counts', 'group_count': 3, 'pairwise_rows': [
+                    pair_without_counts,
+                    {'group_a': 'Other', 'group_b': 'Third', 'n_a': 0, 'n_b': 4, 'delta_mean': 1.0},
+                ]},
             ],
         },
     )
@@ -90,6 +97,11 @@ def test_combined_sample_html_preserves_existing_tables_and_missing_values(tmp_p
     assert '<tr><td>Combined sample</td><td>2</td><td>3</td></tr>' in legacy
     assert '<tr><td>Combined sample</td><td>Other</td><td>-6</td>' in legacy
     assert '<th>N A</th>' not in legacy and '<th>N B</th>' not in legacy
+    assert tables(4) == legacy
+    mixed = tables(5)
+    assert '<th>Group A</th><th>Group B</th><th>N A</th><th>N B</th><th>Delta mean</th>' in mixed
+    assert '<tr><td>Combined sample</td><td>Other</td><td></td><td></td><td>-6</td>' in mixed
+    assert '<tr><td>Other</td><td>Third</td><td>0</td><td>4</td><td>1</td>' in mixed
     for metric_index, row in (
         (2, '<tr><td>6</td><td>7</td><td></td><td>1</td><td>9</td></tr>'),
         (3, '<tr><td>6</td><td>0</td><td>1e-200</td><td>-1e-200</td><td>1e-200</td></tr>'),
