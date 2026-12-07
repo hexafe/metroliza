@@ -35,6 +35,7 @@ from metroliza.charts.chart_renderer import (
     resolve_chart_renderer_backend,
     resolve_trend_renderer_backend,
 )
+from metroliza.charts.matplotlib_distribution_geometry import extract_distribution_geometry
 from metroliza.exporting.backend_diagnostics import build_backend_diagnostic_summary
 
 
@@ -692,16 +693,18 @@ def test_native_distribution_renderer_falls_back_when_native_call_raises():
             labels=["A", "B"],
             title="Runtime Failure Distribution",
         )
+        native = mock.Mock(side_effect=RuntimeError("native distribution failed"))
         fig, ax = plt.subplots(figsize=(6, 3))
-        ax.scatter([0, 1, 2], [1.0, 1.1, 1.2], s=10)
-
-        def _raise_runtime_error(_payload):
-            raise RuntimeError("failed to import metroliza.charts.native_chart_compositor")
-
-        with mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", _raise_runtime_error):
-            result = NativeChartRenderer().render_distribution_png(payload, fallback_fig=fig)
-
-        plt.close(fig)
+        try:
+            ax.scatter([0, 1, 2], [1.0, 1.1, 1.2], s=10)
+            payload["resolved_render_spec"] = extract_distribution_geometry(
+                fig, ax, render_mode="scatter", payload=payload
+            )
+            with mock.patch("metroliza.charts.chart_renderer._native_render_distribution_png", native):
+                result = NativeChartRenderer().render_distribution_png(payload, fallback_fig=fig)
+        finally:
+            plt.close(fig)
+        native.assert_called_once_with(payload)
         assert result.backend == "matplotlib"
         assert isinstance(result.png_bytes, bytes)
         assert len(result.png_bytes) > 0
@@ -709,23 +712,22 @@ def test_native_distribution_renderer_falls_back_when_native_call_raises():
 
 def test_native_histogram_renderer_falls_back_when_native_call_raises(monkeypatch):
     monkeypatch.setenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", "histogram")
-    fig, ax = plt.subplots()
-    ax.hist([1.0, 1.2, 1.4, 1.8], bins=4)
     payload = build_histogram_native_payload(
         values=[1.0, 1.2, 1.4, 1.8],
         lsl=0.9,
         usl=1.9,
         title="Histogram fallback",
     )
-    payload["resolved_render_spec"] = build_resolved_histogram_spec(payload)
-
-    def _raise_runtime_error(_payload):
-        raise RuntimeError("native histogram failed")
-
-    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", _raise_runtime_error):
-        result = NativeChartRenderer().render_histogram_png(payload, fallback_fig=fig)
-
-    plt.close(fig)
+    _attach_histogram_resolved_spec(payload)
+    native = mock.Mock(side_effect=RuntimeError("native histogram failed"))
+    fig, ax = plt.subplots()
+    try:
+        ax.hist(payload["values"], bins=4)
+        with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", native):
+            result = NativeChartRenderer().render_histogram_png(payload, fallback_fig=fig)
+    finally:
+        plt.close(fig)
+    native.assert_called_once_with(payload)
     assert result.backend == "matplotlib"
     assert isinstance(result.png_bytes, bytes)
     assert len(result.png_bytes) > 0
