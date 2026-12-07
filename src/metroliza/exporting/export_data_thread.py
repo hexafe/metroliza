@@ -5223,10 +5223,12 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 if rule_source is not None:
                     rule_source.require_current(self.db_file, self._export_scope_request.filter_query)
                 source_options = {}
+                read_path = self.db_file
                 if workspace_source is not None:
                     workspace_source.require(self.db_file)
                     source_options["existing_identity"] = workspace_source.identity
-                database_scope = sqlite_readonly_connection_scope(self.db_file, timeout_s=1.0, **source_options)
+                    read_path = str(workspace_source.path)
+                database_scope = sqlite_readonly_connection_scope(read_path, timeout_s=1.0, **source_options)
             elif identity is None:
                 database_scope = sqlite_report_schema_connection_scope(self.db_file)
             else:
@@ -6239,7 +6241,14 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
 
         group_analysis_cancelled = _export_module.GroupAnalysisCancelled
         payload_start = time.perf_counter()
+        workspace_source = getattr(self, "_workspace_filter_source", None)
+        alias_options = {}
         try:
+            if workspace_source is not None:
+                if self._db_connection is None:
+                    raise DatabaseSourceChanged("The checked database connection is unavailable.")
+                workspace_source.require(self.db_file)
+                alias_options["alias_connection"] = self._db_connection
             payload = _export_module.build_group_analysis_payload(
                 grouped_export_df,
                 requested_scope=requested_scope,
@@ -6250,8 +6259,11 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 progress_callback=emit_group_analysis_progress,
                 should_cancel=self._check_canceled,
                 include_chart_payloads=(mode == 'standard'),
+                **alias_options,
                 **({'group_descriptors': group_descriptors} if group_descriptors else {}),
             )
+            if workspace_source is not None:
+                workspace_source.require(self.db_file)
         except group_analysis_cancelled:
             self._check_canceled()
             return
