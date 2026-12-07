@@ -89,6 +89,7 @@ def test_combined_sample_html_preserves_existing_tables_and_missing_values(tmp_p
     assert title not in legacy
     assert '<tr><td>Combined sample</td><td>2</td><td>3</td></tr>' in legacy
     assert '<tr><td>Combined sample</td><td>Other</td><td>-6</td>' in legacy
+    assert '<th>N A</th>' not in legacy and '<th>N B</th>' not in legacy
     for metric_index, row in (
         (2, '<tr><td>6</td><td>7</td><td></td><td>1</td><td>9</td></tr>'),
         (3, '<tr><td>6</td><td>0</td><td>1e-200</td><td>-1e-200</td><td>1e-200</td></tr>'),

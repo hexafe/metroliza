@@ -2911,8 +2911,7 @@ def _normalize_group_analysis_manifest(
                         "takeaway",
                         "test_rationale",
                     ],
-                    hidden_columns=["effect_size_ci_level", "effect_size_ci_method"]
-                    + ([] if descriptors else ["n_a", "n_b"]),
+                    hidden_columns=["effect_size_ci_level", "effect_size_ci_method"],
                 ),
                 "distribution_difference": distribution_rows,
                 "distribution_pairwise_rows": _normalize_rows_table(raw_metric.get("distribution_pairwise_rows")),
