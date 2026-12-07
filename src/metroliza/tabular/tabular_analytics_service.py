@@ -1374,6 +1374,7 @@ class TabularSqliteStore:
             grouping_filter_aliases=grouping_filter_aliases,
             date_filter_columns=self.date_filter_columns,
             numeric_filter_columns=self.numeric_filter_columns,
+            unicode_casefold=True,
         )
 
     def _preview_value_rows_from_facets(
@@ -3774,13 +3775,15 @@ def compile_tabular_sqlite_grouping_filter(
     grouping_filter_aliases: Mapping[str, str] | None = None,
     date_filter_columns: Mapping[str, str] | None = None,
     numeric_filter_columns: Mapping[str, str] | None = None,
+    unicode_casefold: bool = False,
 ) -> TabularSqliteFilterExpression:
     """Compile shared grouping filters into a SQLite predicate fragment.
 
     The returned object contains a WHERE-clause fragment without the ``WHERE`` keyword.
     Column names are resolved against ``available_columns`` or explicit aliases, and
-    user values are always emitted as bound parameters. Use a managed SQLite
-    connection from ``connect_sqlite`` to execute case-insensitive text predicates.
+    user values are always emitted as bound parameters. By default, case-insensitive
+    text predicates use SQLite's built-in ``LOWER``. Set ``unicode_casefold=True``
+    for predicates executed on a managed SQLite connection from ``connect_sqlite``.
     """
 
     columns = tuple(str(column) for column in available_columns)
@@ -3795,6 +3798,7 @@ def compile_tabular_sqlite_grouping_filter(
                 aliases=aliases,
                 date_filter_columns=date_filter_columns,
                 numeric_filter_columns=numeric_filter_columns,
+                unicode_casefold=unicode_casefold,
             )
         )
 
@@ -3818,6 +3822,7 @@ def compile_tabular_sqlite_grouping_filter(
                 aliases=aliases,
                 date_filter_columns=date_filter_columns,
                 numeric_filter_columns=numeric_filter_columns,
+                unicode_casefold=unicode_casefold,
             )
         )
 
@@ -3831,6 +3836,7 @@ def _compile_sqlite_grouping_filter_input(
     aliases: Mapping[str, str],
     date_filter_columns: Mapping[str, str] | None,
     numeric_filter_columns: Mapping[str, str] | None,
+    unicode_casefold: bool,
 ) -> tuple[TabularSqliteFilterExpression, ...]:
     if isinstance(grouping_filter, TabularSqliteFilterExpression):
         return (
@@ -3850,6 +3856,7 @@ def _compile_sqlite_grouping_filter_input(
                 grouping_filter_aliases=aliases,
                 date_filter_columns=date_filter_columns,
                 numeric_filter_columns=numeric_filter_columns,
+                unicode_casefold=unicode_casefold,
             ),
         )
     compiled_sql_filter = _compiled_sqlite_filter_from_object(
@@ -3872,6 +3879,7 @@ def _compile_sqlite_grouping_filter_input(
                     aliases=aliases,
                     date_filter_columns=date_filter_columns,
                     numeric_filter_columns=numeric_filter_columns,
+                    unicode_casefold=unicode_casefold,
                 ),
             )
         return (
@@ -3882,6 +3890,7 @@ def _compile_sqlite_grouping_filter_input(
                 aliases=aliases,
                 date_filter_columns=date_filter_columns,
                 numeric_filter_columns=numeric_filter_columns,
+                unicode_casefold=unicode_casefold,
             ),
         )
 
@@ -3894,6 +3903,7 @@ def _compile_sqlite_grouping_filter_input(
                 aliases=aliases,
                 date_filter_columns=date_filter_columns,
                 numeric_filter_columns=numeric_filter_columns,
+                unicode_casefold=unicode_casefold,
             ),
         )
 
@@ -3905,6 +3915,7 @@ def _compile_sqlite_grouping_filter_input(
             aliases=aliases,
             date_filter_columns=date_filter_columns,
             numeric_filter_columns=numeric_filter_columns,
+            unicode_casefold=unicode_casefold,
         ),
     )
 
@@ -3917,6 +3928,7 @@ def _compile_sqlite_filter_specs(
     aliases: Mapping[str, str],
     date_filter_columns: Mapping[str, str] | None,
     numeric_filter_columns: Mapping[str, str] | None,
+    unicode_casefold: bool,
 ) -> TabularSqliteFilterExpression:
     compiled_terms: list[TabularSqliteFilterExpression] = []
     for spec in specs or ():
@@ -3927,6 +3939,7 @@ def _compile_sqlite_filter_specs(
                 aliases=aliases,
                 date_filter_columns=date_filter_columns,
                 numeric_filter_columns=numeric_filter_columns,
+                unicode_casefold=unicode_casefold,
             )
         )
     mode = "OR" if str(match_mode or "").strip().casefold() == "or" else "AND"
@@ -3940,6 +3953,7 @@ def _compile_sqlite_filter_spec(
     aliases: Mapping[str, str],
     date_filter_columns: Mapping[str, str] | None,
     numeric_filter_columns: Mapping[str, str] | None,
+    unicode_casefold: bool,
 ) -> TabularSqliteFilterExpression:
     children = getattr(spec, "children", None)
     operator = str(getattr(spec, "operator", "")).strip().casefold()
@@ -3951,6 +3965,7 @@ def _compile_sqlite_filter_spec(
                 aliases=aliases,
                 date_filter_columns=date_filter_columns,
                 numeric_filter_columns=numeric_filter_columns,
+                unicode_casefold=unicode_casefold,
             )
             for child in children
         ]
@@ -3961,7 +3976,7 @@ def _compile_sqlite_filter_spec(
     column = _resolve_sqlite_filter_column(getattr(spec, "column", ""), columns, aliases)
     spec_type = _sqlite_filter_spec_type(spec, operator)
     if spec_type == "text":
-        return _compile_sqlite_text_filter_spec(spec, column, operator)
+        return _compile_sqlite_text_filter_spec(spec, column, operator, unicode_casefold=unicode_casefold)
     if spec_type == "membership":
         return _compile_sqlite_membership_filter_spec(
             spec,
@@ -3969,6 +3984,7 @@ def _compile_sqlite_filter_spec(
             operator,
             date_filter_columns,
             numeric_filter_columns,
+            unicode_casefold=unicode_casefold,
         )
     if spec_type == "number":
         return _compile_sqlite_number_filter_spec(
@@ -3982,17 +3998,28 @@ def _compile_sqlite_filter_spec(
     raise TypeError(f"Unsupported SQLite grouping filter spec: {type(spec).__name__}")
 
 
+def _sqlite_text_comparison_expr(text_expr: str, *, case_sensitive: bool, unicode_casefold: bool) -> str:
+    if case_sensitive:
+        return text_expr
+    function = SQLITE_CASEFOLD_FUNCTION if unicode_casefold else "LOWER"
+    return f"{function}({text_expr})"
+
+
 def _compile_sqlite_text_filter_spec(
     spec: Any,
     column: str,
     operator: str,
+    *,
+    unicode_casefold: bool,
 ) -> TabularSqliteFilterExpression:
     if operator not in _SQLITE_TEXT_FILTER_OPERATORS:
         raise ValueError(f"Unsupported text filter operator: {operator}")
     identifier = _quote_identifier(column)
     text_expr = f"CAST({identifier} AS TEXT)"
     case_sensitive = bool(getattr(spec, "case_sensitive", False))
-    compare_expr = text_expr if case_sensitive else f"{SQLITE_CASEFOLD_FUNCTION}({text_expr})"
+    compare_expr = _sqlite_text_comparison_expr(
+        text_expr, case_sensitive=case_sensitive, unicode_casefold=unicode_casefold,
+    )
     value = "" if getattr(spec, "value", None) is None else str(getattr(spec, "value"))
     compare_value = value if case_sensitive else value.casefold()
 
@@ -4069,6 +4096,8 @@ def _compile_sqlite_membership_filter_spec(
     operator: str,
     date_filter_columns: Mapping[str, str] | None,
     numeric_filter_columns: Mapping[str, str] | None,
+    *,
+    unicode_casefold: bool,
 ) -> TabularSqliteFilterExpression:
     values = _sqlite_membership_values(getattr(spec, "values", ()))
     if not values:
@@ -4094,7 +4123,9 @@ def _compile_sqlite_membership_filter_spec(
             negate,
             date_filter_columns,
         )
-    return _compile_sqlite_text_membership_filter_spec(spec, column, values, negate)
+    return _compile_sqlite_text_membership_filter_spec(
+        spec, column, values, negate, unicode_casefold=unicode_casefold,
+    )
 
 
 def _compile_sqlite_text_membership_filter_spec(
@@ -4102,11 +4133,15 @@ def _compile_sqlite_text_membership_filter_spec(
     column: str,
     values: tuple[Any, ...],
     negate: bool,
+    *,
+    unicode_casefold: bool,
 ) -> TabularSqliteFilterExpression:
     identifier = _quote_identifier(column)
     text_expr = f"CAST({identifier} AS TEXT)"
     case_sensitive = bool(getattr(spec, "case_sensitive", False))
-    compare_expr = text_expr if case_sensitive else f"{SQLITE_CASEFOLD_FUNCTION}({text_expr})"
+    compare_expr = _sqlite_text_comparison_expr(
+        text_expr, case_sensitive=case_sensitive, unicode_casefold=unicode_casefold,
+    )
     normalized_values = tuple(str(value) for value in values)
     if not case_sensitive:
         normalized_values = tuple(value.casefold() for value in normalized_values)

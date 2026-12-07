@@ -1321,6 +1321,36 @@ def test_sqlite_shared_filter_specs_match_pandas_and_escape_like_wildcards(tmp_p
         cleanup_tabular_load_result(result)
 
 
+@pytest.mark.parametrize(
+    ("grouping_filter", "expected_params", "expected_ids"),
+    [
+        (TextFilterSpec("label", "equals", "sAMPLE"), ("sample",), [1, 2]),
+        (TextFilterSpec("label", "equals", "Sample", case_sensitive=True), ("Sample",), [1]),
+        (TextFilterSpec("label", "not_equals", "sAMPLE"), ("sample",), [3, 4, 5, 6, 7]),
+        (TextFilterSpec("label", "contains", r"\_%"), (r"%\\\_\%%",), [5]),
+        (MembershipFilterSpec("label", ("other", "Sample*_%")), ("other", r"sample%\_\%"), [3, 5, 6]),
+        (
+            MembershipFilterSpec("label", ("other", "Sample*_%"), negate=True),
+            ("other", r"sample%\_\%"), [1, 2, 4, 7],
+        ),
+        ('label = "sAMPLE" OR label IN ("Other")', ("sample", "other"), [1, 2, 6]),
+    ],
+)
+def test_public_sqlite_grouping_filter_runs_on_plain_connection(grouping_filter, expected_params, expected_ids):
+    labels = ["Sample", "sample", "Sample_%", "Samplexx", r"Sample\_%", "Other", None]
+    compiled = compile_tabular_sqlite_grouping_filter(("label",), grouping_filter)
+    assert compiled.params == expected_params
+    assert compiled.columns == ("label",)
+
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.execute("CREATE TABLE probe (label TEXT)")
+        conn.executemany("INSERT INTO probe VALUES (?)", [(label,) for label in labels])
+        rows = conn.execute(
+            f"SELECT rowid FROM probe WHERE {compiled.clause} ORDER BY rowid", compiled.params,
+        ).fetchall()
+    assert [row_id for (row_id,) in rows] == expected_ids
+
+
 def test_tabular_unicode_text_filters_select_same_rows_in_both_backends(tmp_path) -> None:
     labels = ["Straße", "STRASSE", "strasse", "xStraße_%", "Straße_%", "_%Straße",
               "ŁÓDŹ", "LODZ", None]
@@ -1342,6 +1372,7 @@ def test_tabular_unicode_text_filters_select_same_rows_in_both_backends(tmp_path
             ('Label = "strasse*"', [1, 2, 3, 5]),
             ('Label IN ("strasse", "łódź")', [1, 2, 3, 7]),
             ('Label NOT IN ("strasse*", "łódź")', [4, 6, 8, 9]),
+            ('Label = "strasse" OR Label IN ("łódź")', [1, 2, 3, 7]),
         ):
             for loaded in (memory, cached):
                 result = materialize_tabular_dataframe(
@@ -1358,9 +1389,17 @@ def test_tabular_unicode_text_filters_select_same_rows_in_both_backends(tmp_path
             (TextFilterSpec("label", "ends_with", "strasse"), [1, 2, 3, 6]),
             (TextFilterSpec("label", "equals", "Straße", case_sensitive=True), [1]),
             (TextFilterSpec("label", "is_blank"), [9]),
+            (MembershipFilterSpec("label", ("strasse", "łódź")), [1, 2, 3, 7]),
         ):
             assert memory.dataframe.loc[spec.mask(memory.dataframe), "source_row_number"].tolist() == expected
             assert cached.sqlite_store.row_ids(grouping_filter=(spec,)) == expected, spec
+
+        expression = 'Label = "strasse" OR Label IN ("łódź")'
+        assert cached.sqlite_store.row_ids(grouping_filter=expression) == [1, 2, 3, 7]
+        compiled = compile_tabular_sqlite_grouping_filter(
+            cached.sqlite_store.columns, expression, unicode_casefold=True,
+        )
+        assert cached.sqlite_store.row_ids(grouping_filter=compiled) == [1, 2, 3, 7]
 
         scope = {"grouping_filter_expression": 'Label = "strasse"', "columns": ("source_row_number",)}
         assert sorted(cached.sqlite_store.read_query_result(**scope).column("source_row_number")) == [1, 2, 3]
