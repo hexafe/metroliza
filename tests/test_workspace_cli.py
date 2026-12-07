@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile
 
 import pytest
 
@@ -330,6 +330,28 @@ def test_verify_results_bundle_bounds_manifest_before_interpreting_it(tmp_path, 
     assert analysis_history.verify_results_bundle(archive_path) == "unsupported"
     monkeypatch.setattr(analysis_history, "_MAX_BUNDLE_METADATA_BYTES", 1024)
     assert analysis_history.verify_results_bundle(archive_path) == "invalid"
+
+
+@pytest.mark.parametrize("overflow,status", [(False, "verified"), (True, "invalid")])
+def test_verify_results_bundle_limits_manifest_decompression(published_results_bundle, monkeypatch, overflow, status):
+    from metroliza.app import analysis_history
+
+    archive_path, _ = published_results_bundle
+    budget = 8192
+    manifest_reads = []
+    original_read = ZipExtFile.read
+
+    def observe_read(stream, size=-1):
+        if stream.name == "metroliza-results.json":
+            manifest_reads.append(size)
+            if overflow:
+                return b'{"version": 2}'.ljust(budget + 1)
+        return original_read(stream, size)
+
+    monkeypatch.setattr(analysis_history, "_MAX_BUNDLE_METADATA_BYTES", budget)
+    monkeypatch.setattr(ZipExtFile, "read", observe_read)
+    result = analysis_history.verify_results_bundle(archive_path)
+    assert (manifest_reads, result) == ([budget + 1], status)
 
 
 def test_verify_results_bundle_bounds_the_zip_directory_before_reading_members(published_results_bundle, monkeypatch):

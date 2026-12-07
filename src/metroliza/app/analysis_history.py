@@ -414,7 +414,10 @@ def _read_bundle_manifest(archive, member):
     if member.file_size > _MAX_BUNDLE_METADATA_BYTES:
         raise ValueError("Results manifest exceeds the size limit.")
     with archive.open(member) as stream:
-        document = json.loads(stream.read(), object_pairs_hook=_unique_bundle_manifest_fields)
+        payload = stream.read(_MAX_BUNDLE_METADATA_BYTES + 1)
+    if len(payload) > _MAX_BUNDLE_METADATA_BYTES:
+        raise ValueError("Results manifest exceeds the size limit.")
+    document = json.loads(payload, object_pairs_hook=_unique_bundle_manifest_fields)
     version = document.get("version") if isinstance(document, dict) else None
     if type(version) is not int or version < 1:
         raise ValueError("Invalid results manifest version.")
