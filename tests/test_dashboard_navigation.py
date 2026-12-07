@@ -1,4 +1,4 @@
-from modules.dashboard_navigation import (
+from metroliza.charts.dashboard_navigation import (
     render_back_to_section,
     render_section_navigation_css,
     render_section_nav,

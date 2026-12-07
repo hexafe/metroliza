@@ -23,14 +23,14 @@ IMPLEMENTATION_IMPORT_ROOTS = (
 TEST_LEGACY_REFERENCE_BUDGET_BY_AREA = {
     "analytics": 0,
     "app": 5,
-    "charts": 130,
+    "charts": 89,
     "exporting": 129,
-    "industrial": 77,
+    "industrial": 75,
     "native_bridges": 0,
     "parsing": 84,
     "reports": 3,
     "resources": 2,
-    "shared": 123,
+    "shared": 122,
     "tabular": 14,
     "ui": 215,
 }
