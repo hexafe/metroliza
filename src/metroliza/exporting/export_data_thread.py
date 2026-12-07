@@ -5196,6 +5196,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             May update UI state, database rows, or in-memory export context.
         """
 
+        self._report_group_analysis_preview = None
         emit_completed_after_cleanup = False
         from metroliza.shared.diagnostic_events import WorkflowOperation, WorkflowStage
         from metroliza.shared.workflow_diagnostics import start_workflow_trace
@@ -6171,7 +6172,9 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         workbook = None if dashboard_only_group_analysis else backend.get_workbook(excel_writer)
         used_sheet_names = set() if dashboard_only_group_analysis else backend.list_sheet_names(excel_writer)
 
-        from metroliza.exporting.report_group_analysis import analyze_report_groups, prepare_report_group_analysis
+        from metroliza.exporting.report_group_analysis import (
+            analyze_report_groups, prepare_report_group_analysis, project_report_group_analysis_preview,
+        )
 
         measurements = self._build_export_filtered_dataframe()
         grouping = self.prepared_grouping_df
@@ -6232,6 +6235,10 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             self._record_stage_timing('group_analysis_payload', time.perf_counter() - payload_start)
         if payload.get("status") == "ready":
             self._effective_group_scope = payload.get("effective_scope")
+            self._report_group_analysis_preview = project_report_group_analysis_preview(
+                payload,
+                workbook_has_group_analysis=not dashboard_only_group_analysis and self.export_target != "html_dashboard",
+            )
         if warnings:
             self.completion_metadata.setdefault('group_analysis_warnings', []).extend(warnings)
         if self.generate_html_dashboard:

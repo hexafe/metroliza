@@ -281,6 +281,7 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
             assert (result["REF-SHARED"]["B4"].value, result["REF-SHARED"]["B5"].value) == ("=(B1+B2)", "=(B1+B3)")
             assert sum(bool(result[sheet]._charts) for sheet in result.sheetnames) >= 2
             assert any(name.endswith("_summary") for name in result.sheetnames)
+            assert "Group Analysis" not in result.sheetnames  # Manual companion analysis is in HTML.
             scope_rows = tuple(result["REPORT SCOPE"].values)
             scope = dict(scope_rows)
             warnings = tuple(value for label, value in scope_rows if label == "Warning")
@@ -314,6 +315,14 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         assert (comparison["Group A"], comparison["Group B"]) == ("Batch A", "Batch B")
         assert comparison["Test Used"] == "insufficient_n"
         assert comparison["P Value"] is None and "LOW N" in comparison["Flags"]
+        preview = export.last_result_row.summary.text()
+        assert "Group Analysis preview · one pair" in preview
+        assert "SMOKE FEATURE - X" in preview
+        assert f"Batch A (N={comparison['N A']}) vs Batch B (N={comparison['N B']})" in preview
+        assert "LOW N" in preview
+        assert "Open dashboard and choose Group comparison for full evidence." in preview
+        assert export.last_result_row.summary.textFormat() == Qt.TextFormat.PlainText
+        assert export.last_result_row.summary.accessibleName() == "Last export summary"
         measurement_structure = _assert_published_measurement_parity(workbook, content, unreferenced_report)
         assert len(completion) == 1
         gui_scope = completion[0]["report_scope_text"]

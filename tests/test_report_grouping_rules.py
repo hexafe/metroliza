@@ -342,6 +342,8 @@ def test_report_grouping_rules_save_reopen_and_export_real_outputs(database, sel
 def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_and_html(
     level, ci_level, tmp_path, monkeypatch,
 ):
+    from metroliza.ui.export_dialog import _group_preview_text
+
     database = tmp_path / "one-reference.sqlite"
     ensure_report_schema(str(database))
     repository = ReportRepository(str(database))
@@ -521,6 +523,11 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
         assert "LOW N" in row["Flags"]
         assert row["Test Used"] == pairs[row["Group A"], row["Group B"]]["test_used"]
         assert row["Effect size CI"] == expected_intervals[row["Group A"], row["Group B"]]
+    first_pair = pairwise_html_rows[0]
+    workbook_preview = _group_preview_text(worker._report_group_analysis_preview, (output,))
+    assert f"{first_pair['Group A']} (N={first_pair['N A']}) vs {first_pair['Group B']} (N={first_pair['N B']})" in workbook_preview
+    assert "Open workbook and go to Group Analysis for full evidence." in workbook_preview
+    assert workbook_preview.count(" (N=") == 2  # Show one of the three analyzed pairs.
 
     if level == "light":
         standalone_html = tmp_path / "standalone.html"
