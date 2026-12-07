@@ -60,9 +60,11 @@ IMPORT_SQLITE_UTC_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[
 # C12: frozen baseline cache tables and lookup index, serialized from the ordered
 # (type, name, tbl_name, sql) catalog rows as compact ASCII JSON. Only these two
 # updated_at writers use CURRENT_TIMESTAMP; max_updated_at remains literal data.
-INDUSTRIAL_RUNTIME_TABLES = frozenset({
-    "industrial_tabular_metadata_cache", "industrial_tabular_value_facets",
-})
+_INDUSTRIAL_SCOPE_QUERIES = {
+    "industrial_tabular_metadata_cache": 'SELECT DISTINCT scope_key FROM "industrial_tabular_metadata_cache"',
+    "industrial_tabular_value_facets": 'SELECT DISTINCT scope_key FROM "industrial_tabular_value_facets"',
+}
+INDUSTRIAL_RUNTIME_TABLES = frozenset(_INDUSTRIAL_SCOPE_QUERIES)
 INDUSTRIAL_CACHE_SCHEMA_SHA256 = "8078c895d47be6e6c7168163a0d26fa41717dc680a29ab64c34be331b62ab0ad"
 # Baseline _metadata_scope_key(where_sql="", params=()): the unfiltered harness context.
 INDUSTRIAL_CACHE_SCOPE = "1ff81e85e9e4903ffdffc81321dec4cf07361eba66c057533204aad439778069"
@@ -310,8 +312,8 @@ def _industrial_schema_scope(connection, schema):
     if markers != [("industrial_schema_version", "industrial_data_v7"),
                    ("industrial_timestamp_storage_format", "utc_iso8601_microseconds_v1")]:
         raise ValueError("industrial runtime timestamps require the canonical industrial schema context")
-    for table in INDUSTRIAL_RUNTIME_TABLES:
-        scopes = connection.execute("SELECT DISTINCT scope_key FROM " + _identifier(table)).fetchall()
+    for query in _INDUSTRIAL_SCOPE_QUERIES.values():
+        scopes = connection.execute(query).fetchall()
         if scopes != [(INDUSTRIAL_CACHE_SCOPE,)]:
             raise ValueError("industrial runtime timestamps require the unfiltered industrial cache scope")
 

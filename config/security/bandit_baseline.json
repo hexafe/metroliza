@@ -710,8 +710,8 @@
       "test_id": "B608",
       "path": "src/metroliza/reports/report_edit_audit.py",
       "owner": "Security review",
-      "rationale": "Bounded edit audit sample readback. Table and row key names are fixed choices, editable fields resolve through an explicit mapping, and all identifiers are quoted. The record ID and maximum value size are bound. Legacy readback admits only the verified unique INTEGER rowid key. Astra reviewed the exact finding on 2026-11-24 for #954.",
-      "expires_on": "2027-01-24"
+      "rationale": "_read_record_value: record_sample_targets chooses the table/key for the storage flavor and resolves fields through the editable-column mappings. The projection, table and key are double-quote escaped; the record ID and byte limit are bound. The legacy caller skips tables without a proven INTEGER rowid key; missing or ambiguous rows are omitted. Checked against synthetic canonical receipts, bounded samples, and legacy duplicate/missing keys in test_report_edit_audit.py.",
+      "expires_on": "2027-04-30"
     },
     {
       "repository": "metroliza",
@@ -1358,8 +1358,8 @@
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_query_service.py",
       "owner": "STEP3 coordinator (#1151)",
-      "rationale": "prepare_snapshot_partition_source: table_name is quoted by quote_identifier in the explicit TEMP schema. checks is composed only from the fixed REFERENCE/REPORT_ID candidates and literal text/integer storage labels, with quoted fixed column names; no report/file/key value enters this SQL. The sole product caller supplies an owner-generated TEMP snapshot name. Synthetic quoted-identifier and SQL-shaped bound-value controls preserve the main catalog. Reviewed in STEP3 #1151 by the coordinator; independent wave review remains required before push.",
-      "expires_on": "2027-01-24"
+      "rationale": "prepare_snapshot_partition_source: after inspecting the TEMP table, the storage aggregate is built only from the fixed REFERENCE/TEXT and REPORT_ID/INT candidates and their fixed storage labels. The sole product caller creates the owner-managed TEMP name, which is double-quote escaped and TEMP-qualified in this SELECT. Snapshot storage and hidden-rowid collision tests cover admitted and unsupported storage shapes.",
+      "expires_on": "2027-04-30"
     },
     {
       "repository": "metroliza",
@@ -1367,8 +1367,8 @@
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_query_service.py",
       "owner": "STEP3 coordinator (#1151)",
-      "rationale": "_snapshot_partition_query canonical scope: source.table_name is quote_identifier-escaped and TEMP-qualified. The descriptor is created from the immutable owner-managed snapshot and checked against its actual connection, live lifetime token and exact canonical scope before fast execution; noncanonical scopes and unsupported string subclasses use the existing general loader. No raw report/file/key data is interpolated. Reviewed in STEP3 #1151 by the coordinator; independent wave review remains required before push.",
-      "expires_on": "2027-01-24"
+      "rationale": "_snapshot_partition_query canonical scope: the escaped, TEMP-qualified table name is used to build the canonical scope string for exact comparison. The indexed read requires a live generation on the exact owning connection and plain string inputs; projected or filtered scopes retain the general loader. Covered by the snapshot filtered/projected scope, owner identity and string-subclass controls.",
+      "expires_on": "2027-04-30"
     },
     {
       "repository": "metroliza",
@@ -1376,8 +1376,8 @@
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_query_service.py",
       "owner": "STEP3 coordinator (#1151)",
-      "rationale": "_snapshot_partition_query indexed SELECT: table_name and the proven unshadowed rowid alias are quote_identifier-escaped under TEMP; analytical columns and predicate are fixed source-code fragments. REFERENCE and canonical signed-int64 REPORT_ID values are passed separately as bound parameters. Actual owning connection, live generation and exact canonical scope are required; all unsupported inputs retain the original query. SQL-shaped parameter/identifier controls preserve literal rows and the main catalog. Reviewed in STEP3 #1151 by the coordinator; independent wave review remains required before push.",
-      "expires_on": "2027-01-24"
+      "rationale": "_snapshot_partition_query indexed SELECT: the TEMP table and the rowid alias selected from three fixed, unshadowed candidates are double-quote escaped. The analytical projection and two predicates are fixed code; a reference string or canonical signed 64-bit report ID is bound. Admission requires the canonical owner scope and compatible storage. Ordered SQLite row and storage-type comparisons cover the indexed and general paths.",
+      "expires_on": "2027-04-30"
     },
     {
       "repository": "metroliza",
@@ -1466,8 +1466,8 @@
       "test_id": "B608",
       "path": "src/metroliza/industrial/industrial_tabular_bridge.py",
       "owner": "Metroliza maintainers",
-      "rationale": "_profile_value_facets_match: the two profile-facet SELECT arms use only the literal source/source_profile_id members of _BASE_INDUSTRIAL_COLUMNS and existing normalization expressions. where_sql comes from load_industrial_cache_tabular_result's fixed IN-placeholder clauses; profile IDs are normalized to int and aliases to str, with all values bound through (*params, *params, scope_key). The compound comparison uses a constant typed/hex projection and the quoted module-constant facet table. No user-controlled identifier or SQL fragment enters this production call chain; these parameterized internal SELECTs are reviewed B608 false positives. Keep scope/parameter construction unchanged or reassess.",
-      "expires_on": "2027-01-24"
+      "rationale": "_profile_value_facets_match compound query: the UNION joins only the internally built source/profile-ID arms. The typed and hex relation signatures are fixed code and the facet-table constant is double-quote escaped. Both copies of the profile-scope values and the cache scope key are bound in SQL order. Synthetic warm-cache controls check missing/extra/count differences, exact bytes and unchanged-cache reuse.",
+      "expires_on": "2027-04-30"
     },
     {
       "repository": "metroliza",
@@ -1475,17 +1475,8 @@
       "test_id": "B608",
       "path": "src/metroliza/industrial/industrial_tabular_bridge.py",
       "owner": "Metroliza maintainers",
-      "rationale": "_profile_value_facets_match: the two profile-facet SELECT arms use only the literal source/source_profile_id members of _BASE_INDUSTRIAL_COLUMNS and existing normalization expressions. where_sql comes from load_industrial_cache_tabular_result's fixed IN-placeholder clauses; profile IDs are normalized to int and aliases to str, with all values bound through (*params, *params, scope_key). The compound comparison uses a constant typed/hex projection and the quoted module-constant facet table. No user-controlled identifier or SQL fragment enters this production call chain; these parameterized internal SELECTs are reviewed B608 false positives. Keep scope/parameter construction unchanged or reassess.",
-      "expires_on": "2027-01-24"
-    },
-    {
-      "repository": "metroliza",
-      "fingerprint": "7155dc9ea4b80f8f91b71eb1ef3781690dd521a795cb58fed120431de094ff1d",
-      "test_id": "B608",
-      "path": "scripts/compare_export_outputs.py",
-      "owner": "Metroliza maintainers",
-      "rationale": "_industrial_schema_scope: table iterates only the two literal keys of INDUSTRIAL_RUNTIME_TABLES; _identifier quotes that fixed identifier. The SELECT reads distinct scope keys after canonical cache-catalog validation, through the existing read-only comparison snapshot. No filename, database-provided object name, user value or external SQL fragment enters the statement. Scope values are compared in Python, not interpolated. This constant-table SELECT is a reviewed B608 false positive; changes to the enumeration or identifier quoting require reassessment.",
-      "expires_on": "2027-01-24"
+      "rationale": "_profile_value_facets_match SELECT arm: the label and normalized expression come only from the source and source_profile_id entries of _BASE_INDUSTRIAL_COLUMNS. The production loader builds its WHERE from fixed IN predicates and a generated sequence of question marks; normalized IDs and aliases are bound. Synthetic bridge equivalence covers filtered groups, profile rename and orphan or mixed-storage profile data.",
+      "expires_on": "2027-04-30"
     },
     {
       "repository": "metroliza",
@@ -1511,17 +1502,8 @@
       "test_id": "B608",
       "path": "src/metroliza/reports/report_curation.py",
       "owner": "Security review",
-      "rationale": "The detail projection contains only fixed report fields, subset-checked against discovered column names and SQLite-quoted, and qualified expressions from fixed schema-dependent choices. The selected report ID remains bound on the local read-only connection.",
-      "expires_on": "2027-01-24"
-    },
-    {
-      "repository": "metroliza",
-      "fingerprint": "3c26e6ce1588bba21fe238a7a1916d97d53367664d358f574b271595fa7182b4",
-      "test_id": "B608",
-      "path": "src/metroliza/reports/report_edit_service.py",
-      "owner": "Security review",
-      "rationale": "The count query takes a table and column solely from NORMALIZATION_TARGETS for the validated storage flavor. Both identifiers use SQLite double-quote escaping, and the candidate text is bound as a parameter.",
-      "expires_on": "2027-01-24"
+      "rationale": "load_stored_report_context: required and optional overview fields come from a fixed allowlist intersected with the inspected schema; projection aliases are double-quote escaped and optional subqueries are fixed schema-dependent choices. The report ID is bound in a SQLite mode=ro snapshot with database identity checks. Stored-context tests cover report selection, optional projections and older schemas.",
+      "expires_on": "2027-04-30"
     },
     {
       "repository": "metroliza",
@@ -1529,8 +1511,8 @@
       "test_id": "B608",
       "path": "src/metroliza/reports/report_edit_service.py",
       "owner": "Security review",
-      "rationale": "The optimistic guard reuses record_sample_targets. Its tables and keys are fixed choices and supported editable names resolve through explicit field mappings. All identifiers are SQLite-quoted and the record ID is bound.",
-      "expires_on": "2027-01-24"
+      "rationale": "_check_expected_record_values: record_sample_targets maps reviewed fields to known table/key and column choices for each storage flavor. Projection, table and key identifiers are double-quote escaped and the record ID is bound. The optimistic guard requires exactly one row with the original values and rejects incomplete targets. Confirmed edit tests cover stale original values, missing records and transaction rollback.",
+      "expires_on": "2027-04-30"
     }
   ]
 }

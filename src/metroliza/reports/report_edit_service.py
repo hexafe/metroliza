@@ -261,9 +261,9 @@ class ReportEditService:
 
     @staticmethod
     def _check_expected_edits(cursor, flavor, expected, reports, measurements):
+        # The storage flavor and field select a complete SQL statement.
         for field_name, counts in expected.normalization_counts.items():
-            table, column = NORMALIZATION_TARGETS[flavor][field_name]
-            query = f"SELECT count(*) FROM {quote_identifier(table)} WHERE {quote_identifier(column)} = ?"
+            query = _NORMALIZATION_COUNT_SQL[flavor][field_name]
             for text, count in counts.items():
                 if cursor.execute(query, (text,)).fetchone() != (count,):
                     raise ReportEditConflictError(_STALE_EDIT_MESSAGE)
@@ -567,6 +567,20 @@ class ReportEditService:
             repository.update_report_metadata_fields(report_id, fields)
         for measurement_id, fields in normalized_measurement_updates:
             repository.update_measurement_fields(measurement_id, fields)
+
+
+_NORMALIZATION_COUNT_SQL = {
+    "legacy": {
+        "reference": 'SELECT count(*) FROM "REPORTS" WHERE "REFERENCE" = ?',
+        "sample_number": 'SELECT count(*) FROM "REPORTS" WHERE "SAMPLE_NUMBER" = ?',
+        "header": 'SELECT count(*) FROM "MEASUREMENTS" WHERE "HEADER" = ?',
+    },
+    "current": {
+        "reference": 'SELECT count(*) FROM "report_metadata" WHERE "reference" = ?',
+        "sample_number": 'SELECT count(*) FROM "report_metadata" WHERE "sample_number" = ?',
+        "header": 'SELECT count(*) FROM "report_measurements" WHERE "header" = ?',
+    },
+}
 
 
 __all__ = [
