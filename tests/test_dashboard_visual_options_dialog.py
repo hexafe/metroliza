@@ -960,8 +960,15 @@ def test_visual_theme_transfer_keeps_visible_recipes(theme_transfer_dialog, monk
         destination.deleteLater()
 
 
-def test_visual_theme_transfer_keeps_reference_width_precision(theme_transfer_dialog, monkeypatch, tmp_path):
-    from metroliza.charts.dashboard_visual_options import load_dashboard_visual_settings
+@pytest.mark.parametrize(
+    "edit", ("none", "opacity", "dash", "color", "selected-width", "shared-width", "selected-after-shared")
+)
+def test_visual_theme_transfer_keeps_reference_width_precision(
+    theme_transfer_dialog, monkeypatch, tmp_path, edit
+):
+    from PyQt6.QtWidgets import QDialogButtonBox
+
+    import metroliza.charts.dashboard_visual_options as visual_options
 
     dialog_module = theme_transfer_dialog
     path = tmp_path / "precise.json"
@@ -977,12 +984,23 @@ def test_visual_theme_transfer_keeps_reference_width_precision(theme_transfer_di
     def widths(visual_settings):
         return {key: value["width"] for key, value in visual_settings["reference_lines"].items()}
 
+    plotted_widths = {}
+
+    def build_preview(settings, **kwargs):
+        spec = visual_options.build_dashboard_visual_preview_spec(settings, **kwargs)
+        plotted_widths.clear()
+        for trace in visual_options._preview_reference_traces(spec):
+            key = visual_options._preview_reference_key(trace["name"])
+            plotted_widths[key] = trace["line"]["width"]
+        return spec
+
+    monkeypatch.setattr(dialog_module, "build_dashboard_visual_preview_spec", build_preview)
     monkeypatch.setattr(
         dialog_module.QFileDialog, "getSaveFileName", lambda *_args, **_kwargs: (str(path), "")
     )
     monkeypatch.setattr(dialog_module.QFileDialog, "getOpenFileName", lambda *_args: (str(path), ""))
     legacy = dialog_module.DashboardVisualOptionsDialog(
-        settings=load_dashboard_visual_settings(), persist_on_accept=False
+        settings=visual_options.load_dashboard_visual_settings(), persist_on_accept=False
     )
     receiver = dialog_module.DashboardVisualOptionsDialog(settings={"recipe": "print"})
     try:
@@ -994,11 +1012,43 @@ def test_visual_theme_transfer_keeps_reference_width_precision(theme_transfer_di
         assert receiver.reference_width_spin.value() == 1.23
         assert widths(receiver.visual_settings()) == expected
         assert workspace_path.read_bytes() == workspace_before
-        receiver.accept()
-        assert widths(load_dashboard_visual_settings()) == expected
 
-        receiver.reference_width_spin.setValue(2.5)
-        assert widths(receiver.visual_settings()) == dict.fromkeys(expected, 2.5)
+        receiver._refresh_preview()
+        assert plotted_widths == expected
+        selection = receiver.element_combo.findData("reference:usl")
+        assert selection >= 0
+        receiver.element_combo.setCurrentIndex(selection)
+        assert receiver.element_width_spin.value() == 2.35
+
+        if edit == "opacity":
+            receiver.element_opacity_slider.setValue(67)
+            assert receiver.visual_settings()["reference_lines"]["usl"]["opacity"] == 0.67
+        elif edit == "dash":
+            receiver.element_dash_combo.setCurrentIndex(receiver.element_dash_combo.findData("dot"))
+            assert receiver.visual_settings()["reference_lines"]["usl"]["dash"] == "dot"
+        elif edit == "color":
+            monkeypatch.setattr(dialog_module.QColorDialog, "getColor", lambda *_args: QColor("#812345"))
+            receiver.element_color_button.click()
+            assert receiver.visual_settings()["reference_lines"]["usl"]["color"] == "#812345"
+        elif edit in {"shared-width", "selected-after-shared"}:
+            receiver.reference_width_spin.setValue(2.5)
+            expected = dict.fromkeys(expected, 2.5)
+            assert widths(receiver.visual_settings()) == expected
+        if edit in {"selected-width", "selected-after-shared"}:
+            receiver.element_width_spin.setValue(4.0)
+            expected["usl"] = 4.0
+
+        receiver._refresh_preview()
+        assert plotted_widths == expected
+        receiver.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
+        assert widths(visual_options.load_dashboard_visual_settings()) == expected
+
+        reexport = tmp_path / "reexport.json"
+        monkeypatch.setattr(
+            dialog_module.QFileDialog, "getSaveFileName", lambda *_args, **_kwargs: (str(reexport), "")
+        )
+        receiver.export_theme_button.click()
+        assert widths(json.loads(reexport.read_bytes())["settings"]) == expected
     finally:
         legacy.close()
         receiver.close()

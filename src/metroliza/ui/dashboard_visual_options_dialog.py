@@ -533,6 +533,9 @@ class DashboardVisualOptionsDialog(QDialog):
             changed=self._mark_custom_from_element_controls,
         )
         self.element_width_spin = self._line_width_spin()
+        self.element_width_spin.valueChanged.connect(
+            lambda width: self._mark_custom_from_element_controls(edited_width=width)
+        )
         self.element_dash_combo = self._dash_combo()
         self.element_marker_size_spin = QDoubleSpinBox()
         self.element_marker_size_spin.setRange(2.0, 18.0)
@@ -554,7 +557,6 @@ class DashboardVisualOptionsDialog(QDialog):
         self.reset_element_button = QPushButton("Clear selected style")
         self.reset_element_button.clicked.connect(self._reset_selected_element_style)
         for widget in (
-            self.element_width_spin,
             self.element_dash_combo,
             self.element_marker_size_spin,
             self.element_marker_symbol_combo,
@@ -1013,11 +1015,11 @@ class DashboardVisualOptionsDialog(QDialog):
         self.preset_combo.blockSignals(False)
         self._handle_control_changed()
 
-    def _mark_custom_from_element_controls(self) -> None:
+    def _mark_custom_from_element_controls(self, *, edited_width: float | None = None) -> None:
         if self._updating_selection_controls:
             return
         if self._selected_target is not None:
-            self._apply_selected_element_style()
+            self._apply_selected_element_style(edited_width=edited_width)
         else:
             self._switch_to_custom_preserving_effective_style()
 
@@ -1463,7 +1465,7 @@ class DashboardVisualOptionsDialog(QDialog):
         )
         return style
 
-    def _apply_selected_element_style(self) -> None:
+    def _apply_selected_element_style(self, *, edited_width: float | None = None) -> None:
         target = self._selected_target
         if not target:
             return
@@ -1480,12 +1482,9 @@ class DashboardVisualOptionsDialog(QDialog):
         self._switch_to_custom_preserving_effective_style(reload_selection_controls=False)
         if role == "reference":
             key = str(target.get("key") or "").casefold()
-            width = float(style.get("width", self.reference_width_spin.value()))
             dash = str(style.get("dash") or "solid")
             if key in self._reference_opacity_source:
                 self._reference_opacity_source[key] = style["opacity"]
-                self._reference_width_source[key] = width
-                self._reference_width_control_value = width
             if key == "lsl":
                 self._set_button_color(self.lsl_color_button, color)
                 self._set_combo_data(self.lsl_dash_combo, dash)
@@ -1495,7 +1494,14 @@ class DashboardVisualOptionsDialog(QDialog):
             elif key == "nominal":
                 self._set_button_color(self.nominal_color_button, color)
                 self._set_combo_data(self.nominal_dash_combo, dash)
-            self.reference_width_spin.setValue(width)
+            if edited_width is not None and capabilities["line"] and key in self._reference_width_source:
+                shared_width = self.reference_width_spin.value()
+                if shared_width != self._reference_width_control_value:
+                    # Preserve a shared edit on the other lines before setting this line's width.
+                    self._reference_width_source = dict.fromkeys(self._reference_width_source, shared_width)
+                self._reference_width_source[key] = edited_width
+                self._reference_width_control_value = edited_width
+                self.reference_width_spin.setValue(edited_width)
         elif role == "stat":
             if self.element_stat_accent_checkbox.isChecked():
                 self._set_combo_data(self.stat_accent_combo, "accent")
