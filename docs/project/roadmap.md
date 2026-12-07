@@ -643,12 +643,13 @@ Ship a stable, supported product identity and close scope that otherwise remains
 - no P0/release-blocking Issue remains unresolved;
 - every shipped feature claimed for the release has closed acceptance evidence.
 
-## 12. Suggested milestone mapping
+## 12. GitHub milestones and historical phase mapping
 
-The original milestone proposal below preserves the phase-to-Issue mapping at that checkpoint.
-Current milestone creation and configuration is tracked by [#921](https://github.com/hexafe/metroliza/issues/921).
+The [development workflow](development_workflow.md#milestones) lists the six active GitHub milestones
+configured in [#921](https://github.com/hexafe/metroliza/issues/921). The original proposal below
+preserves the historical phase-to-Issue mapping. Use the live milestone links for current assignments.
 
-| Milestone | Included phases/issues |
+| Historical milestone proposal | Included phases/issues at that checkpoint |
 |---|---|
 | **Foundation and branch recovery** | Phase 0: #899, #900, #902, #911, #921, #923, #924, #925 |
 | **Reproducible baseline** | Phase 1: #974, #975–#985, #912, #913, #914, #918, #922, initial #917/#920, #944, initial #952 |
