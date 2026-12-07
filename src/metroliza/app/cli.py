@@ -229,10 +229,12 @@ def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool)
             else:
                 status = result.pop("status")
                 details = result
-                if status == "ready":
-                    message, exit_code = "Reports Group Analysis complete.", 0
-                else:
-                    message, exit_code = "Reports Group Analysis found no comparable metrics.", 2
+                message, exit_code = {
+                    "ready": ("Reports Group Analysis complete.", 0),
+                    "descriptive_only": ("Reports Group Analysis completed with descriptive statistics.", 0),
+                    "skipped": ("Reports Group Analysis found no metrics to describe.", 2),
+                    "numerical_unavailable": ("Numerical overflow prevented a Reports Group Analysis result.", 2),
+                }[status]
     except KeyboardInterrupt:
         status, message, exit_code = "cancelled", "Reports analysis cancelled.", 130
     except Exception:
@@ -244,7 +246,9 @@ def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool)
     if not as_json and details["summary"] is not None:
         summary = details["summary"]
         message += (
-            f" Metrics: {summary['metric_count']}, groups: {summary['group_count']},"
+            f" Descriptive metrics: {summary['descriptive_metric_count']},"
+            f" eligible for pairwise analysis: {summary['pairwise_eligible_metric_count']},"
+            f" groups: {summary['group_count']},"
             f" references: {summary['reference_count']}, warnings: {summary['warning_count']}."
         )
     return _write_result("analyze-reports", status, message, exit_code, as_json=as_json, **details)

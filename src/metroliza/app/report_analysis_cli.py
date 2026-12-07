@@ -114,10 +114,18 @@ def _validate_assignments(assignments, report_ids: set[int]) -> dict[str, int]:
 
 def _statistics(metrics, groups):
     return [
-        {"groups": [
-            {"group_number": groups[row["group"]], "n": row["n"], "mean": row["mean"]}
-            for row in metric["descriptive_stats"]
-        ]}
+        {
+            "pairwise_eligible": metric["pairwise_allowed"],
+            "groups": [
+                {
+                    "group_number": groups[row["group"]],
+                    "n": row["n"],
+                    "mean": row["mean"],
+                    "mean_status": "unavailable" if row["mean"] is None else "available",
+                }
+                for row in metric["descriptive_stats"]
+            ],
+        }
         for metric in metrics
     ]
 
@@ -135,14 +143,25 @@ def analyze_reports_job(path: Path, *, include_statistics: bool) -> dict:
         measurements, prepare_grouping_dataframe(job["assignments"]),
         analysis_level=job["analysis_level"], requested_scope=job["reference_scope"],
     )
-    payload, _ = analyze_report_groups(prepared)
+    try:
+        payload, _ = analyze_report_groups(prepared)
+    except OverflowError:
+        unavailable = {"status": "numerical_unavailable", "summary": None}
+        if include_statistics:
+            unavailable["statistics"] = None
+        return unavailable
     diagnostics = payload["diagnostics"]
     metrics = payload["metric_rows"]
+    pairwise_count = sum(metric["pairwise_allowed"] for metric in metrics)
+    status = "skipped"
+    if metrics:
+        status = "ready" if pairwise_count else "descriptive_only"
     result = {
-        "status": "ready" if metrics else "skipped",
+        "status": status,
         "summary": {
             "effective_scope": payload["effective_scope"],
-            "metric_count": diagnostics["metric_count"],
+            "descriptive_metric_count": diagnostics["metric_count"],
+            "pairwise_eligible_metric_count": pairwise_count,
             "group_count": diagnostics["group_count"],
             "reference_count": diagnostics["reference_count"],
             "warning_count": diagnostics["warning_summary"]["count"],

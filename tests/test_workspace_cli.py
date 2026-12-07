@@ -97,6 +97,71 @@ def _reports_analysis_job():
     }
 
 
+def _run_reports_analysis_module(path, *options):
+    env = {key: value for key, value in os.environ.items()
+           if key not in {"DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM", "QT_QPA_PLATFORMTHEME"}}
+    env["PYTHONPATH"] = str(ROOT / "src")
+    return subprocess.run(
+        [sys.executable, "-B", "-m", "metroliza.app.cli", "analyze-reports", str(path), *options],
+        cwd=path.parent, env=env, text=True, capture_output=True, timeout=30, check=False,
+    )
+
+
+@pytest.mark.parametrize("measurements,nominals,wanted_status,wanted_means", [
+    pytest.param((1e308, -1e308), (None, None), "numerical_unavailable", None, id="singleton-overflow"),
+    pytest.param((1e308, 1e308, -1e308, -1e308), (None, None), "descriptive_only", (None, None),
+                 id="repeated-overflow-means"),
+    pytest.param((8, 10, 11, 12), (None, None), "descriptive_only", (9.0, 11.5), id="available-no-spec-means"),
+    pytest.param((0.0004, -0.0004), (None, None), "descriptive_only", (0.0, 0.0), id="small-rounded-means"),
+    pytest.param((9, 9.5, 10, 10.5, 24, 24.5, 25, 25.5), (10, 25), "descriptive_only", (9.75, 24.75),
+                 id="nominal-mismatch"),
+    pytest.param((9, 9.5, 10, 10.5, 10, 10.5, 11, 11.5), (10, 10), "ready", (9.75, 10.75),
+                 id="pairwise-eligible"),
+])
+def test_analyze_reports_module_distinguishes_numeric_availability_and_pairwise_policy(
+    tmp_path, measurements, nominals, wanted_status, wanted_means,
+):
+    job = _reports_analysis_job()
+    first_group = len(measurements) // 2
+    job["measurements"] = []
+    job["assignments"] = []
+    for index, value in enumerate(measurements):
+        group = int(index >= first_group)
+        nominal = nominals[group]
+        job["measurements"].append({
+            "REPORT_ID": index + 1, "REFERENCE": "private-reference", "HEADER": "private-header",
+            "AX": "X", "MEAS": value, "NOM": nominal,
+            "+TOL": 2 if nominal is not None else None, "-TOL": -2 if nominal is not None else None,
+        })
+        job["assignments"].append({"REPORT_ID": index + 1, "GROUP": f"private-{group}"})
+    path = tmp_path / "private-job.json"
+    path.write_text(json.dumps(job), encoding="utf-8")
+    before = path.read_bytes()
+
+    result = _run_reports_analysis_module(path, "--json", "--include-statistics")
+
+    assert not result.stderr and "private" not in result.stdout
+    assert list(tmp_path.iterdir()) == [path] and path.read_bytes() == before
+    payload = json.loads(result.stdout)
+    assert payload["status"] == wanted_status
+    if wanted_means is None:
+        assert result.returncode == 2
+        assert payload["summary"] is None and payload["statistics"] is None
+    else:
+        assert result.returncode == 0
+        pairwise_eligible = wanted_status == "ready"
+        assert payload["summary"]["descriptive_metric_count"] == 1
+        assert payload["summary"]["pairwise_eligible_metric_count"] == int(pairwise_eligible)
+        assert payload["statistics"] == [{
+            "pairwise_eligible": pairwise_eligible,
+            "groups": [
+                {"group_number": number, "n": first_group, "mean": mean,
+                 "mean_status": "unavailable" if mean is None else "available"}
+                for number, mean in enumerate(wanted_means, 1)
+            ],
+        }]
+
+
 def test_analyze_reports_default_is_headless_read_only_and_redacted(tmp_path):
     job = tmp_path / "private-job.json"
     job.write_text(json.dumps(_reports_analysis_job()), encoding="utf-8")
@@ -119,7 +184,8 @@ def test_analyze_reports_default_is_headless_read_only_and_redacted(tmp_path):
         "status": "ready",
         "summary": {
             "effective_scope": "single_reference",
-            "metric_count": 1,
+            "descriptive_metric_count": 1,
+            "pairwise_eligible_metric_count": 1,
             "group_count": 2,
             "reference_count": 1,
             "warning_count": 0,
@@ -175,14 +241,7 @@ def test_analyze_reports_statistics_matches_the_desktop_worker(tmp_path):
     job_file = tmp_path / "private-job.json"
     job_file.write_text(json.dumps(job), encoding="utf-8")
     before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
-    env = {key: value for key, value in os.environ.items()
-           if key not in {"DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM", "QT_QPA_PLATFORMTHEME"}}
-    env["PYTHONPATH"] = str(ROOT / "src")
-    result = subprocess.run(
-        [sys.executable, "-B", "-m", "metroliza.app.cli", "analyze-reports",
-         str(job_file), "--json", "--include-statistics"],
-        cwd=tmp_path, env=env, text=True, capture_output=True, timeout=30, check=False,
-    )
+    result = _run_reports_analysis_module(job_file, "--json", "--include-statistics")
 
     assert result.returncode == 0, result.stderr or result.stdout
     assert not result.stderr and "private" not in result.stdout
@@ -192,11 +251,14 @@ def test_analyze_reports_statistics_matches_the_desktop_worker(tmp_path):
     assert payload["summary"]["warning_count"] == desktop["diagnostics"]["warning_summary"]["count"]
     cli_metric, = payload["statistics"]
     desktop_metric, = desktop["metric_rows"]
+    assert cli_metric["pairwise_eligible"] is desktop_metric["pairwise_allowed"] is True
     group_numbers = {"private-A": 1, "private-B": 2}
     assert cli_metric["groups"] == [
-        {"group_number": group_numbers[row["group"]], "n": row["n"], "mean": row["mean"]}
+        {"group_number": group_numbers[row["group"]], "n": row["n"], "mean": row["mean"],
+         "mean_status": "available"}
         for row in desktop_metric["descriptive_stats"]
-    ] == [{"group_number": 1, "n": 2, "mean": 9.5}, {"group_number": 2, "n": 2, "mean": 11.5}]
+    ] == [{"group_number": 1, "n": 2, "mean": 9.5, "mean_status": "available"},
+          {"group_number": 2, "n": 2, "mean": 11.5, "mean_status": "available"}]
     assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
 
 
@@ -263,7 +325,7 @@ def test_analyze_reports_skips_a_valid_selection_without_comparable_metrics(tmp_
     assert not stderr and "private" not in stdout
     result = json.loads(stdout)
     assert result["status"] == "skipped"
-    assert result["summary"]["metric_count"] == 0
+    assert result["summary"]["descriptive_metric_count"] == result["summary"]["pairwise_eligible_metric_count"] == 0
     assert result["statistics"] == []
 
 
@@ -274,7 +336,10 @@ def test_analyze_reports_text_summary_omits_input_names_and_statistics(tmp_path,
     assert cli.main(["analyze-reports", str(path)]) == 0
     stdout, stderr = capsys.readouterr()
     assert not stderr
-    assert stdout == "Reports Group Analysis complete. Metrics: 1, groups: 2, references: 1, warnings: 0.\n"
+    assert stdout == (
+        "Reports Group Analysis complete. Descriptive metrics: 1, eligible for pairwise analysis: 1,"
+        " groups: 2, references: 1, warnings: 0.\n"
+    )
 
     with pytest.raises(SystemExit) as failure:
         cli.main(["analyze-reports", str(path), "--include-statistics"])

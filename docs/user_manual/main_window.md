@@ -101,17 +101,27 @@ Names are printable, trimmed strings of up to 160 characters. The job limit is
 1 MiB and 2,000 measurements. All shown fields are required.
 
 JSON uses schema version 1 and reports `command`, `status` and `summary`.
-The summary contains the effective scope and counts of metrics, groups,
-references and warnings. Default output omits paths, names and measurements.
-With `--json --include-statistics`, `statistics` lists each comparable metric in
-analysis order with the canonical `n` and `mean` for each group. `group_number`
-starts at 1 and follows the first occurrence of each group in `assignments`.
-A mean for `n` of 1 represents the single available reading.
+The summary contains the effective scope and counts of descriptive metrics,
+pairwise-eligible metrics, groups, references and warnings. Pairwise eligibility
+follows the Reports specification policy. An eligible metric may still have too
+few samples for a statistical test. Default output omits paths, names and measurements.
 
-- Exit 0 (`ready`) means there is at least one comparable metric. The summary
-  includes the warning count even on success.
+With `--json --include-statistics`, `statistics` lists the descriptive metrics in
+analysis order with a `pairwise_eligible` flag and Reports' `n` and `mean` for each
+group. `group_number` starts at 1 and follows the first occurrence of each group
+in `assignments`. Reports rounds available means to three decimal places, so a
+small nonzero reading in a group with `n` of 1 can have a displayed mean of `0.0`.
+`mean_status` is `unavailable` when `mean` is `null`, and `available` for a
+numeric mean, including `0.0`.
+
+- Exit 0 (`ready`) means there is at least one pairwise-eligible metric.
+  Exit 0 (`descriptive_only`) means the analysis returned descriptive metrics and
+  its specification policy allowed no pairwise comparisons. Both statuses include
+  the warning count.
 - Exit 2 (`invalid`) means the file is unreadable or the job violates the input
-  format. Exit 2 (`skipped`) means the selection yielded no comparable metrics.
+  format. Exit 2 (`skipped`) means the selection yielded no descriptive metrics.
+  Exit 2 (`numerical_unavailable`) means arithmetic overflow interrupted the
+  shared calculation.
 - Exit 1 (`error`) indicates an unexpected failure. Exit 130 (`cancelled`)
   indicates interruption. The job file is opened for reading only.
 
