@@ -16,6 +16,7 @@ import pytest
 
 from metroliza.analytics import group_analysis_service
 from metroliza.charts.export_html_dashboard import _group_analysis_copy_functions
+from metroliza.exporting import report_group_analysis
 from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 from metroliza.exporting.export_data_thread import ExportDataThread
 from metroliza.reports import report_grouping_rules as rules
@@ -303,23 +304,22 @@ def test_report_grouping_rules_save_reopen_and_export_real_outputs(database, sel
         assert export._build_export_request().grouping_df == preview.assignments
 
         worker = ExportDataThread(request)
-        original_join = worker._apply_group_assignments
-        consumed = set()
+        original_analysis = report_group_analysis.analyze_report_groups
+        analyzed_groups = []
 
-        def capture(*args, **kwargs):
-            merged, applied = original_join(*args, **kwargs)
-            if applied:
-                consumed.update(zip(merged["REPORT_ID"], merged["GROUP"]))
-            return merged, applied
+        def capture_analysis(prepared, **kwargs):
+            rows = prepared.measurements
+            analyzed_groups.append(set(zip(rows["REPORT_ID"], rows["GROUP"], strict=True)))
+            return original_analysis(prepared, **kwargs)
 
-        monkeypatch.setattr(worker, "_apply_group_assignments", capture)
+        monkeypatch.setattr(report_group_analysis, "analyze_report_groups", capture_analysis)
         failures = []
         worker.error_occurred.connect(failures.append)
         source_bytes = database.read_bytes()
         worker.run()
         assert not failures
         assert database.read_bytes() == source_bytes
-        assert consumed == {(1, "Reference 001"), (2, "POPULATION")}
+        assert analyzed_groups == [{(1, "Reference 001"), (2, "POPULATION")}]
         workbook = load_workbook(export.excel_file, read_only=True)
         try:
             headings, *rows = workbook["MEASUREMENTS"].values

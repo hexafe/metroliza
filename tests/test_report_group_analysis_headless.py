@@ -9,6 +9,7 @@ import sys
 def test_reports_batch_to_group_analysis_without_qt(tmp_path):
     script = """
 from collections import Counter
+from copy import deepcopy
 import importlib.abc
 import math
 from pathlib import Path
@@ -67,7 +68,7 @@ with sqlite_readonly_connection_scope(database) as connection:
     selected = read_sql_query_result(database, build_measurement_filter_query(ax_values=('X',)), connection=connection)
     rows = build_export_dataframe(selected.rows, selected.columns)
     prepared = prepare_report_group_analysis(rows, assignments, analysis_level='standard', requested_scope='auto')
-    assert prepared.skipped_payload is None
+    assert not prepared.has_unmatched_assignments
     measurements = prepared.measurements
     assert len(measurements) == 5 and set(measurements['AX']) == {'X'}
     finite_by_reference = Counter(
@@ -97,6 +98,16 @@ with sqlite_readonly_connection_scope(database) as connection:
     assert skipped['status'] == 'skipped' and skipped['effective_scope'] == 'single_reference', skipped
     assert skipped['skip_reason']['code'] == 'grouping_not_applied', skipped
     assert warnings == [skipped['skip_reason']['message']], warnings
+
+    expected_skipped = deepcopy(skipped)
+    warning = warnings[0]
+    warnings.append('Changed by a consumer')
+    assert skipped == expected_skipped
+    skipped['skip_reason']['code'] = 'changed_by_consumer'
+    skipped['metric_rows'].append({})
+    repeated, repeated_warnings = analyze_report_groups(unmatched)
+    assert repeated == expected_skipped, repeated
+    assert repeated_warnings == [warning], repeated_warnings
 
     try:
         analyze_report_groups(prepared, should_cancel=lambda: True)

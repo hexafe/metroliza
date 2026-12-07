@@ -6188,7 +6188,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         )
         if analysis_input.duplicate_assignment_keys is not None:
             self._warn_duplicate_group_assignments(grouping, analysis_input.duplicate_assignment_keys)
-        if analysis_input.skipped_payload is not None:
+        if analysis_input.has_unmatched_assignments:
             payload, warnings = analyze_report_groups(analysis_input)
             self.completion_metadata.setdefault('group_analysis_warnings', []).extend(warnings)
             if self.generate_html_dashboard:

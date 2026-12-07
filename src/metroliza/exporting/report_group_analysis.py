@@ -16,7 +16,7 @@ class ReportGroupAnalysisInput:
     analysis_level: str
     default_group_label: str
     duplicate_assignment_keys: list[str] | None
-    skipped_payload: dict | None
+    has_unmatched_assignments: bool
     has_missing_reference: bool
 
 
@@ -55,18 +55,15 @@ def prepare_report_group_analysis(
         group_analysis_mode=True,
         fallback_group_label=default_group_label,
     )
-    skipped_payload = (
-        _unmatched_assignments_payload(analysis_level, requested_scope)
-        if assignments is not None and not applied else None
-    )
+    has_unmatched_assignments = assignments is not None and not applied
     return ReportGroupAnalysisInput(
         measurements=grouped,
         requested_scope=requested_scope,
         analysis_level=analysis_level,
         default_group_label=default_group_label,
         duplicate_assignment_keys=merge_keys if applied and duplicate_count else None,
-        skipped_payload=skipped_payload,
-        has_missing_reference=skipped_payload is None and (
+        has_unmatched_assignments=has_unmatched_assignments,
+        has_missing_reference=not has_unmatched_assignments and (
             'REFERENCE' not in grouped.columns or any(
                 value is None or (isinstance(value, str) and not value.strip()) for value in grouped['REFERENCE']
             )
@@ -79,9 +76,9 @@ def analyze_report_groups(
     group_descriptors=(), progress_callback=None, should_cancel=None,
 ) -> tuple[dict, list[str]]:
     """Build the existing analysis payload and the Reports scope warnings."""
-    if prepared.skipped_payload is not None:
-        payload = prepared.skipped_payload
-        return payload, payload['diagnostics']['warning_summary']['messages']
+    if prepared.has_unmatched_assignments:
+        payload = _unmatched_assignments_payload(prepared.analysis_level, prepared.requested_scope)
+        return payload, [payload['skip_reason']['message']]
 
     from metroliza.analytics.group_analysis_service import (
         LARGE_EXPORT_DISTRIBUTION_FIT_POLICY,
