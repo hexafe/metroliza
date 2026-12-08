@@ -301,16 +301,16 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "13f2596e926070816d176a5b15df5ea9e9c44c08e5bd3aad9b095f6b5b783258",
+      "fingerprint": "4dd0b94cbd518d3222fba799eb14852e20569b5c2ac481854b3c14ba576eba2e",
       "test_id": "B608",
       "path": "src/metroliza/industrial/industrial_export_service.py",
       "owner": "Security review",
-      "rationale": "_cached_query_filter_clause: table_alias is supplied only as the literal ir by every internal export caller (six call sites in this module). Dynamic column is a bound rv_filter.field_name parameter; operators are validated by IndustrialQueryFilter.validated and values remain bound in the enclosing predicate.",
+      "rationale": "_cached_query_filter_clause: table_alias is supplied only as the literal ir by every internal export caller (six call sites in this module). Dynamic column is a bound rv_filter.field_name parameter; operators are validated by IndustrialQueryFilter.validated and values remain bound in the enclosing predicate. The projection is selected from two literal expressions according to the validated nullness operator.",
       "expires_on": "2027-04-30"
     },
     {
       "repository": "metroliza",
-      "fingerprint": "d30147d15e2f23e14a190030ae9872234b92a5860a01332f0bfb556967cb49c4",
+      "fingerprint": "1ba75fa7f86b168e966d0fe5b67eeb8104012d2c239683563f90ce8a4244b80f",
       "test_id": "B608",
       "path": "src/metroliza/industrial/industrial_export_service.py",
       "owner": "Security review",
@@ -328,7 +328,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "f48bbec18e11f18443544e262309acc0775882ade8bbb78bda1337d95cc815cc",
+      "fingerprint": "1726bb175eab11fc8e48a174c7f073784208ece2642d3ecdae80608eb10880a9",
       "test_id": "B608",
       "path": "src/metroliza/industrial/industrial_export_service.py",
       "owner": "Security review",
@@ -355,7 +355,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "f8d65c871adc94d8a22f599e3a29e84269baadbfa19944662425bdd67dd54df5",
+      "fingerprint": "653aa2b2f17bc05f96435e70d657ecdadbeea76eb524fb03461768a56aafdf5a",
       "test_id": "B608",
       "path": "src/metroliza/industrial/industrial_export_service.py",
       "owner": "Security review",
