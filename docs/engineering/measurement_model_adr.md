@@ -94,14 +94,23 @@ regression applies the Reports axis filter to stored rows and checks source stat
 tolerance status and numeric eligibility independently. The stored row and source
 digest provide provenance for the unit. [Profile test](../../tests/test_declarative_parser_profiles.py) [Persistence test](../../tests/test_parse_result_v2_persistence.py)
 
+The [typed Reports measurement selection](../../src/metroliza/reports/report_measurement_selection.py)
+streams one report in stored row order, breaking ties by measurement ID. Use the `MEASUREMENT_ID`
+column of the existing Reports measurement filter on the same connection in the same read transaction.
+For example, the axis X filter selects five rows in the synthetic persistence fixture. The three
+current finite readings, two unavailable source observations and excluded Y row remain distinguishable.
+`outside_selection` means the row did not appear in the filter result. Report and measurement IDs
+are local to that database snapshot. The stored source identity is the file digest for inspected
+imports and a synthesized identity for migrated legacy sources. The sample number and the Reports
+header/axis identify the sample and characteristic in that scope. A stored edit can change the
+current value without changing the imported source state or unit. Tolerance status stays independent.
+
 Resolve the following before approving wider migration under #915.
 
 - Establish authoritative CMM body-column layouts for missing and invalid values
   before adapting the specialized CMM extractor and writer. The characterized
   plain text can hide which source cell was blank. [#912 parser evidence](https://github.com/hexafe/metroliza/issues/912#issuecomment-7289505898)
-- Select how a typed measurement query exposes selection membership and exclusion
-  reason with source, sample and characteristic identity. Confirm whether stored
-  edits and source observations need separate units when edits are allowed.
+- Confirm whether stored edits and source observations need separate units when edits are allowed.
 - Select the persisted analysis configuration identity and schema evolution rules
   for runs. The current presets capture requested settings, and replay also needs
   effective grouping, source revisions, eligible rows and method versions.

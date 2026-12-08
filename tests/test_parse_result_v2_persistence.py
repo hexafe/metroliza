@@ -29,6 +29,8 @@ from metroliza.parsing.source_inspection import (
     SourceChangedAfterInspectionError,
     SourceInspectionContext,
 )
+from metroliza.reports.db import sqlite_readonly_connection_scope
+from metroliza.reports.report_measurement_selection import report_measurement_selection_scope
 from metroliza.reports.report_query_service import build_measurement_filter_query
 from metroliza.reports.report_repository import ReportImportDisposition, ReportRepository
 
@@ -244,6 +246,64 @@ def test_parse_result_v2_persists_distinct_source_states_and_leaves_legacy_null_
         ).fetchone()
     assert corrected[:2] == (3.0, "unknown")
     assert json.loads(corrected[2])["source_value_state"] == "missing"
+
+
+def test_reports_measurement_selection_keeps_exclusion_and_source_evidence_separate(tmp_path):
+    source = tmp_path / "sample.csv"
+    source.write_text("synthetic selection measurements", encoding="utf-8")
+    database = str(tmp_path / "reports.sqlite3")
+    baseline = _persistable_parse_result()
+    block, = baseline.blocks
+    measurement, = block.dimensions
+    dimensions = (
+        replace(measurement, measured=0.0, source_value_state=MeasurementValueState.VALID, source_unit=" µm "),
+        replace(measurement, measured=10.07),
+        replace(measurement, measured=9.94),
+        replace(
+            measurement, measured=None, deviation=None, source_value_state=MeasurementValueState.MISSING,
+            out_of_tolerance=None,
+        ),
+        replace(
+            measurement, measured=None, deviation=None, source_value_state=MeasurementValueState.INVALID,
+            out_of_tolerance=0.2,
+        ),
+        replace(measurement, axis_code="Y", measured=2.0),
+    )
+    parsed = replace(baseline, blocks=(replace(block, dimensions=dimensions),))
+    assert import_parse_result_v2_if_absent(
+        parsed, source_path=source, database=database,
+        source_inspection=SourceInspectionContext.from_path(source, source_format="csv"),
+    ) is ReportImportDisposition.IMPORTED
+
+    def read_selection():
+        with sqlite_readonly_connection_scope(database) as connection:
+            connection.execute("BEGIN")
+            with closing(connection.execute(build_measurement_filter_query(ax_values=("X",)))) as matching:
+                matching.row_factory = sqlite3.Row
+                matches = tuple(matching)
+            report_id, = {row["REPORT_ID"] for row in matches}
+            measurement_ids = {row["MEASUREMENT_ID"] for row in matches}
+            with report_measurement_selection_scope(
+                connection, report_id, selected_measurement_ids=measurement_ids,
+            ) as projection:
+                return tuple(projection), measurement_ids
+
+    rows, selected_ids = read_selection()
+    assert {row.measurement_id for row in rows if row.selected} == selected_ids
+    assert [row.row_order for row in rows] == [1, 2, 3, 4, 5, 6]
+    assert [(row.axis, row.exclusion_reason) for row in rows] == [("X", None)] * 5 + [("Y", "outside_selection")]
+    assert [row.current_value for row in rows if row.selected and row.current_value is not None] == [0.0, 10.07, 9.94]
+    assert rows[-1].current_value == 2.0
+    assert [row.source_value_state for row in rows] == ["valid", None, None, "missing", "invalid", None]
+    assert [row.tolerance_status for row in rows[3:5]] == ["unknown", "nok"]
+    assert rows[0].source_unit == " µm "
+    assert {(row.source_identity, row.sample_number, row.header) for row in rows} == {
+        (hashlib.sha256(source.read_bytes()).hexdigest(), "S1", "Length"),
+    }
+
+    ReportRepository(database).update_measurement_fields(rows[3].measurement_id, {"meas": 3.0})
+    after_edit, _ = read_selection()
+    assert after_edit[3] == replace(rows[3], current_value=3.0)
 
 
 @pytest.mark.parametrize("unit", [17, "", "  ", "m\x00", "m\ud800", "m" * 129])
