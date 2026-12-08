@@ -230,3 +230,90 @@ def test_inaccessible_source_reports_the_source_problem(source, monkeypatch, cap
     assert "Check the source path and permissions." in captured.err
     assert str(source) not in captured.err
     assert set(output.parent.iterdir()) == {source}
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0,
+    reason="Requires POSIX search permissions to deny access to the staging directory",
+)
+def test_export_warns_if_destination_folder_becomes_inaccessible(source, monkeypatch, capsys):
+    destination = source.with_name("destination")
+    destination.mkdir()
+    output = destination / "published.json"
+    publish = legacy_bom_export.atomic_publish_no_replace
+    scratch_found = []
+
+    def publish_then_deny_access(stage, target, *, platform):
+        publish(stage, target, platform=platform)
+        scratch_found.append(stage.parent)
+        destination.chmod(0)
+
+    monkeypatch.setattr(
+        legacy_bom_export, "atomic_publish_no_replace", publish_then_deny_access,
+    )
+    try:
+        assert legacy_bom_export.main([str(source), str(output)]) == 0
+    finally:
+        destination.chmod(0o700)
+
+    captured = capsys.readouterr()
+    assert captured.out == "Legacy BOM export complete.\n"
+    assert scratch_found[0].is_dir()
+    assert captured.err == "Warning: Could not remove temporary BOM export files.\n"
+    assert [row["id"] for row in json.loads(output.read_text(encoding="utf-8"))["rows"]] == [20, 50]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Requires removal of a process's current directory")
+def test_relative_source_with_removed_cwd_reports_source_problem(source):
+    vanished_cwd = source.with_name("removed cwd")
+    vanished_cwd.mkdir()
+    output = source.with_name("unpublished.json")
+    checkout = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [
+            sys.executable, "-B", "-c",
+            "import os, sys; from metroliza.app.legacy_bom_export import main; "
+            "os.chdir(sys.argv[1]); os.rmdir(sys.argv[1]); raise SystemExit(main(sys.argv[2:]))",
+            str(vanished_cwd), f"../{source.name}", str(output),
+        ],
+        cwd=checkout,
+        env={**os.environ, "PYTHONPATH": str(checkout / "src")},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 2, result.stderr
+    assert result.stdout == ""
+    assert "Check the source path and permissions." in result.stderr
+    assert str(source.parent) not in result.stderr
+    assert set(output.parent.iterdir()) == {source}
+
+
+def test_source_changed_to_symlink_loop_has_safe_diagnostic(source, monkeypatch, capsys):
+    selected = source.with_name("private source name.db")
+    try:
+        selected.symlink_to(source)
+    except (NotImplementedError, OSError):
+        pytest.skip("Symbolic link creation is unavailable")
+    output = source.with_name("unpublished.json")
+    is_file = Path.is_file
+
+    def change_source_after_probe(path):
+        result = is_file(path)
+        if path == selected:
+            assert result
+            selected.unlink()
+            selected.symlink_to(selected.name)
+        return result
+
+    monkeypatch.setattr(Path, "is_file", change_source_after_probe)
+
+    assert legacy_bom_export.main([str(selected), str(output)]) == 2
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Check the source path and permissions." in captured.err
+    assert str(selected) not in captured.err
+    assert set(output.parent.iterdir()) == {source, selected}

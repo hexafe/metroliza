@@ -31,7 +31,7 @@ class _ArgumentParser(argparse.ArgumentParser):
 
 def _write_bom_json(source: Path, stream: IO[str]) -> None:
     try:
-        with sqlite_readonly_connection_scope(str(source)) as connection:
+        with sqlite_readonly_connection_scope(str(source), resolve_path=False) as connection:
             connection.execute("BEGIN")
             table = connection.execute(
                 "SELECT 1 FROM sqlite_schema WHERE name = 'bom' COLLATE NOCASE AND type = 'table'"
@@ -59,12 +59,17 @@ def _write_bom_json(source: Path, stream: IO[str]) -> None:
 
 def _cleanup_scratch(scratch: tempfile.TemporaryDirectory[str]) -> None:
     # Cleanup must not change the result of publication or hide an earlier error.
+    path = Path(scratch.name)
     for _ in range(2):
-        try:
+        with suppress(OSError):
             scratch.cleanup()
+        # TemporaryDirectory may skip a path it cannot stat. Only absence is success.
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return
         except OSError:
             continue
-        return
     with suppress(OSError):
         sys.stderr.write("Warning: Could not remove temporary BOM export files.\n")
 
@@ -75,9 +80,11 @@ def _export(source: Path, output: Path) -> None:
     if os.path.lexists(output):
         raise FileExistsError
     try:
+        source = source.absolute()
         if not source.is_file():
             raise LegacyBomExportError("Choose an existing legacy BOM database file.")
-    except OSError as exc:
+        source = source.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
         raise LegacyBomExportError(
             "Could not access the database. Check the source path and permissions."
         ) from exc
