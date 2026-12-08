@@ -30,6 +30,7 @@ from metroliza.parsing.source_inspection import (
     SourceInspectionContext,
 )
 from metroliza.reports.db import sqlite_readonly_connection_scope
+from metroliza.reports.report_edit_service import ReportEditExpectations, ReportEditService
 from metroliza.reports.report_measurement_selection import report_measurement_selection_scope
 from metroliza.reports.report_query_service import build_measurement_filter_query
 from metroliza.reports.report_repository import ReportImportDisposition, ReportRepository
@@ -256,12 +257,15 @@ def test_reports_measurement_selection_keeps_exclusion_and_source_evidence_separ
     block, = baseline.blocks
     measurement, = block.dimensions
     dimensions = (
-        replace(measurement, measured=0.0, source_value_state=MeasurementValueState.VALID, source_unit=" µm "),
+        replace(
+            measurement, measured=0.0, source_value_state=MeasurementValueState.VALID,
+            source_unit=" µm ", raw_tokens=("X", "0.0", "UNIT= µm "), raw_line_refs=(10,),
+        ),
         replace(measurement, measured=10.07),
         replace(measurement, measured=9.94),
         replace(
             measurement, measured=None, deviation=None, source_value_state=MeasurementValueState.MISSING,
-            out_of_tolerance=None,
+            out_of_tolerance=None, raw_tokens=("X", ""), raw_line_refs=(13,),
         ),
         replace(
             measurement, measured=None, deviation=None, source_value_state=MeasurementValueState.INVALID,
@@ -301,9 +305,46 @@ def test_reports_measurement_selection_keeps_exclusion_and_source_evidence_separ
         (hashlib.sha256(source.read_bytes()).hexdigest(), "S1", "Length"),
     }
 
-    ReportRepository(database).update_measurement_fields(rows[3].measurement_id, {"meas": 3.0})
-    after_edit, _ = read_selection()
-    assert after_edit[3] == replace(rows[3], current_value=3.0)
+    finite_id, missing_id = rows[0].measurement_id, rows[3].measurement_id
+
+    def read_edited_row_evidence():
+        with sqlite_readonly_connection_scope(database) as connection:
+            with closing(connection.execute(
+                "SELECT id, raw_measurement_json FROM report_measurements WHERE id IN (?, ?)",
+                (finite_id, missing_id),
+            )) as cursor:
+                return {measurement_id: json.loads(raw) for measurement_id, raw in cursor}
+
+    original_evidence = read_edited_row_evidence()
+    assert original_evidence[finite_id]["raw_tokens"] == ["X", "0.0", "UNIT= µm "]
+    assert original_evidence[missing_id]["raw_tokens"] == ["X", ""]
+
+    ReportEditService(database).apply_changes_with_receipt(
+        storage_flavor="current",
+        normalization_changes={},
+        measurement_updates=((finite_id, {"meas": 0.125}), (missing_id, {"meas": 3.0})),
+        expected_edits=ReportEditExpectations(
+            measurement_values=((finite_id, {"meas": 0.0}), (missing_id, {"meas": None})),
+            measurement_owners=((finite_id, rows[0].report_id), (missing_id, rows[3].report_id)),
+        ),
+    )
+    after_edit, after_edit_ids = read_selection()
+    assert after_edit_ids == selected_ids
+    assert after_edit == (
+        replace(rows[0], current_value=0.125),
+        *rows[1:3],
+        replace(rows[3], current_value=3.0),
+        *rows[4:],
+    )
+
+    edited_evidence = read_edited_row_evidence()
+    for measurement_id, current_value in ((finite_id, 0.125), (missing_id, 3.0)):
+        overrides = edited_evidence[measurement_id].pop("manual_overrides")
+        assert edited_evidence[measurement_id] == original_evidence[measurement_id]
+        assert set(overrides) == {"meas"}
+        override = overrides["meas"]
+        assert override.pop("updated_at").endswith("Z")
+        assert override == {"source": "manual", "value": current_value}
 
 
 @pytest.mark.parametrize("unit", [17, "", "  ", "m\x00", "m\ud800", "m" * 129])

@@ -65,6 +65,15 @@ carries unit provenance through the supported parser write path. The current
 Reports query, workbook, dashboard and statistical calculations continue to use
 the accepted #912 projection.
 
+In the current Reports schema, Modify Database accepts a numeric `MEAS` correction
+in the existing row context. The edit service passes the numeric value to the
+repository, which updates `meas` and records `manual_overrides.meas`. The row retains the
+imported raw tokens, source value state and verbatim `source_unit` as source
+evidence. The edit carries only the numeric value for `MEAS`, including for rows
+whose imported unit is unknown. A correction in a different unit or a conversion
+requires an explicit contract for the edited unit and conversion provenance.
+[Edit service](../../src/metroliza/reports/report_edit_service.py) [Repository](../../src/metroliza/reports/report_repository.py)
+
 Derive identity from the source/report/row provenance and the accepted grouping
 rules. Keep display names as presentation metadata. For compatibility, carry the
 existing row order, numeric tolerances and parser provenance through migration.
@@ -184,15 +193,17 @@ current finite readings, two unavailable source observations and excluded Y row 
 `outside_selection` means the row did not appear in the filter result. Report and measurement IDs
 are local to that database snapshot. The stored source identity is the file digest for inspected
 imports and a synthesized identity for migrated legacy sources. The sample number and the Reports
-header/axis identify the sample and characteristic in that scope. A stored edit can change the
-current value without changing the imported source state or unit. Tolerance status stays independent.
+header/axis identify the sample and characteristic in that scope. The same fixture exercises
+numeric corrections to a finite reading with a declared unit and to a missing reading. After the
+edit batch, the projection retains selection membership, row identity, imported source evidence
+and tolerance status alongside the corrected current value.
 
 Resolve the following before approving wider migration under #915.
 
 - Establish authoritative CMM body-column layouts for missing and invalid values
   before adapting the specialized CMM extractor and writer. The characterized
   plain text can hide which source cell was blank. [#912 parser evidence](https://github.com/hexafe/metroliza/issues/912#issuecomment-7289505898)
-- Confirm whether stored edits and source observations need separate units when edits are allowed.
+- Define the edited unit and conversion provenance before supporting unit changes or cross-unit corrections.
 - Validate the proposed analysis-run identity and version rules before adopting a
   persisted run format.
 - Define report-ready result fields for values, warnings, assumptions, validation
