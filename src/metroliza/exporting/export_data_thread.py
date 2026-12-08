@@ -56,12 +56,10 @@ from metroliza.shared.diagnostic_events import (
     build_export_failure_diagnostic,
 )
 from metroliza.shared.env_utils import env_bool
-from metroliza.shared.output_verification import verify_published_output
-from metroliza.shared.safe_bugreport_context import OutputVerificationKind
 from metroliza.shared.excel_sheet_utils import unique_sheet_name
 from metroliza.exporting.export_backends import ExcelExportBackend, HtmlDashboardExportBackend
 from metroliza.exporting.xlsx_writer_policy import XlsxWorksheetCapacityError
-from metroliza.exporting.execution import ExportStageOutcome, normalize_export_outcome
+from metroliza.exporting.execution import ExportStageOutcome, run_local_export_stage
 from metroliza.exporting.export_outcomes import (
     XLSX_WORKSHEET_CAPACITY_MESSAGE,
     ExportRunStatus,
@@ -5263,17 +5261,13 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 self._active_backend = backend
                 diagnostic.stage(WorkflowStage.OUTPUT_STAGING)
                 self._observe_export_failure_stage(ExportFailureStage.LOCAL_OUTPUT)
-                local_outcome = normalize_export_outcome(backend.run(self))
-                diagnostic_cancelled = not bool(local_outcome)
-                self.completion_metadata["local_export_outcome"] = local_outcome.kind.value
+                local_outcome = run_local_export_stage(
+                    self, backend.run, operation_id=getattr(diagnostic, "operation_id", None),
+                )
                 if not local_outcome:
+                    diagnostic_cancelled = True
                     self._check_canceled()
                     return
-                if self.export_target in {"excel_xlsx", "google_sheets_drive_convert"}:
-                    verify_published_output(
-                        self.excel_file, OutputVerificationKind.REPORT_WORKBOOK,
-                        operation_id=getattr(diagnostic, "operation_id", None),
-                    )
                 diagnostic.stage(WorkflowStage.OUTPUT_PUBLISHED)
 
             if self.export_target == "google_sheets_drive_convert":

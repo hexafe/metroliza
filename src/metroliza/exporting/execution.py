@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Protocol, TypeAlias
+from uuid import UUID
+
+from metroliza.shared.output_verification import verify_published_output
+from metroliza.shared.safe_bugreport_context import OutputVerificationKind
 
 
 class ExportOutcomeKind(str, Enum):
@@ -84,3 +89,25 @@ class ExportExecutionContext(Protocol):
 
     def complete_workbook_close(self, elapsed: float) -> None:
         """Notify the orchestrator that workbook finalization completed."""
+
+
+class _LocalExportExecutionContext(ExportExecutionContext, Protocol):
+    export_target: str
+    completion_metadata: dict[str, Any]
+
+
+def run_local_export_stage(
+    context: _LocalExportExecutionContext,
+    run_backend: Callable[[ExportExecutionContext], ExportOutcomeLike],
+    *,
+    operation_id: UUID | None,
+) -> ExportStageOutcome:
+    """Run the selected backend and verify a completed workbook's final path."""
+    outcome = normalize_export_outcome(run_backend(context))
+    context.completion_metadata["local_export_outcome"] = outcome.kind.value
+    if outcome and context.export_target in {"excel_xlsx", "google_sheets_drive_convert"}:
+        # A successful Save a copy can rebind the workbook path during the backend run.
+        verify_published_output(
+            context.excel_file, OutputVerificationKind.REPORT_WORKBOOK, operation_id=operation_id,
+        )
+    return outcome
