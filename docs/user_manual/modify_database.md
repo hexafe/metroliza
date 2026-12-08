@@ -281,6 +281,26 @@ Run any analysis that used the edited database again to refresh its results.
 
 The dialog contains an internal **Undo** button in code, but it is not part of the active visible layout. Treat **Apply changes** and **Cancel** as the real user actions available in this tool.
 
+## Export a legacy BOM
+
+Follow the [development setup](../../CONTRIBUTING.md#setup), then run the
+export command from the repository root.
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.legacy_bom_export SOURCE OUTPUT
+```
+
+In PowerShell, run these two commands from the same directory.
+
+```powershell
+$env:PYTHONPATH = "src"
+python -B -m metroliza.app.legacy_bom_export SOURCE OUTPUT
+```
+
+Supply the path to the existing SQLite database containing the legacy `bom` table as `SOURCE`. The old default was `bom.db` in the directory where you ran BOM Manager. Supply a new `.json` filename in an existing folder as `OUTPUT`. The command refuses an occupied filename.
+
+The export uses read-only SQLite access and includes committed data from the write-ahead log. The version 1 JSON contains the BOM rows' `id`, `product_reference`, `description`, `part_reference`, `part_description`, and `parent_id` fields. Use the JSON to inspect or transfer those fields. Keep the original BOM database for recovery.
+
 ## Pending edits
 
 Bold cells and their before/after tooltips mark unapplied changes. The footer counts
