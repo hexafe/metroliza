@@ -149,15 +149,17 @@ can be selected and validated again.
 
 These are checks for a future implementation, using synthetic data. The
 [typed selection fixture](../../tests/test_parse_result_v2_persistence.py)
-supplies the six ordered rows for the first two cases.
+supplies six ordered rows from one report for the first two projection and
+request identity checks. Analytical execution cases use separate synthetic
+setups with the populated groups required by Reports Group Analysis.
 
 | Change under test | Expected result |
 | --- | --- |
-| Execute the fixture twice with the same axis X filter, then render with a different palette or output path. | One request identity and distinct execution receipts. Rows 1–5 are selected, with `[0.0, 10.07, 9.94]` entering analysis. Row 6 is `outside_selection`. |
-| Edit row 4 to `3.0` and rerun axis X. Then restore row 4 and select axis Y. | The edit makes a new request with `[0.0, 10.07, 9.94, 3.0]`. Row 4 still records source state `missing` and tolerance status `unknown`. The Y request selects only row 6 and uses `[2.0]`. |
+| Project the same axis X selection twice, varying only the palette or output path in the request settings. | The projected request inputs compare equal. Rows 1–5 are selected, with finite current values `[0.0, 10.07, 9.94]`. Row 6 is `outside_selection`. |
+| Edit row 4 to `3.0` and project axis X again. Then restore row 4 and project axis Y. | Each change produces different request inputs. After the edit the finite selected values are `[0.0, 10.07, 9.94, 3.0]`. Row 4 still records source state `missing` and tolerance status `unknown`. The Y projection selects only row 6, with finite current value `2.0`. |
 | Relink the same approved occurrences with different local IDs, preserving two observations with the same stored row order and current values `[2.0, 3.0]`. Then change only their tie order. | Equivalent after the relink, with both observations present. The order `[3.0, 2.0]` makes a new request. An unverifiable order yields unavailable replay. |
 | Change the approved content or use a different approved profile definition with the same declared plugin version. Then restore the source and add the `S1` sample constraint to axis X. | Each change makes a new request, even when the ordered numerical observations match. |
-| Swap two reports' effective assignments between the same two stable group IDs, preserving group counts and selected rows. Separately change Holm correction to Bonferroni. | Each change makes a new request. An overlap yields no replayable grouping until resolved. |
+| Swap two reports' effective assignments between the same two stable group IDs, preserving group counts and selected rows. Separately change the correction from Holm (`holm`) to Benjamini–Hochberg (`bh`). [Group Analysis service test](../../tests/test_group_analysis_service.py#L820) | Each change makes a new request. An overlap yields no replayable grouping until resolved. |
 | Read equivalent settings through a supported workspace or recipe format adapter, then change the eligibility or method version alone. | Equivalent typed settings under the lossless format adapter keep the request identity. A changed semantic version makes a new request. An unknown version, missing source revision evidence or unavailable snapshot yields unavailable replay. |
 
 ## Acceptance evidence and follow-up
