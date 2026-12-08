@@ -86,4 +86,4 @@ When you open a manual entry, Metroliza asks the default browser to open the Git
 
 If the browser cannot be opened, Metroliza shows a message with the manual link. Copy that link into a browser manually, or send it to support if the machine cannot access GitHub.
 
-If you are offline, the manual page may not load until network access is available.
+In supported PyInstaller onedir packages, choose **Help > Offline user manual…** to read the bundled Markdown guides without a network connection. The viewer shows the build label and source commit. Links to pages outside the bundled guides are unavailable offline. The other manual entries still open the online guides.

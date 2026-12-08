@@ -3,6 +3,7 @@ import importlib
 import importlib.util
 import os
 import sqlite3
+import sys
 from pathlib import Path
 import tempfile
 import threading
@@ -610,6 +611,10 @@ class MainWindow(QMainWindow):
             menu_bar=self.menuBar(),
         )
         self.help_menu.setTitle("&Help")
+        if getattr(sys, "frozen", False):
+            from metroliza.ui.offline_manual_dialog import add_offline_manual_action
+
+            add_offline_manual_action(self, self.help_menu)
         if hasattr(self.help_menu, "addSeparator"):
             self.help_menu.addSeparator()
         self.help_menu.addAction(self.release_notes_action)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -435,6 +436,7 @@ def _exec_onedir_spec(monkeypatch, tmp_path, flavor: str | None):
     import contextlib
     import shutil
 
+    from metroliza.app.build_provenance import BuildProvenance
     from scripts import build_diagnostic_manifest
 
     packaging_dir = ROOT / "packaging"
@@ -447,7 +449,12 @@ def _exec_onedir_spec(monkeypatch, tmp_path, flavor: str | None):
         monkeypatch.delenv("METROLIZA_BUILD_FLAVOR", raising=False)
     else:
         monkeypatch.setenv("METROLIZA_BUILD_FLAVOR", flavor)
-    monkeypatch.setattr(module, "prepare_build_provenance_manifest", lambda _root: Path("prov.json"))
+    provenance = BuildProvenance(
+        common.read_version_label(ROOT), "a" * 40, False, "2026-01-01T00:00:00Z", "pyinstaller", "3.11.0",
+    )
+    provenance_path = tmp_path / "build_provenance.json"
+    provenance_path.write_text(json.dumps(provenance.to_mapping()), encoding="utf-8")
+    monkeypatch.setattr(module, "prepare_build_provenance_manifest", lambda _root: provenance_path)
     monkeypatch.setattr(
         module,
         "collect_required_runtime_assets",
@@ -475,11 +482,18 @@ def _exec_onedir_spec(monkeypatch, tmp_path, flavor: str | None):
             super().__init__(*args, **kwargs)
             collects.append(self)
             assert not manifest_calls, "manifest must be written after COLLECT"
+            manual_root = "metroliza/app/offline_manual"
+            manual_sources = {Path(source).name: Path(source) for source, target in
+                              _FakeAnalysis.created[0].kwargs["datas"] if target == manual_root}
+            assert manual_sources["README.md"].read_bytes() == (ROOT / "docs/user_manual/README.md").read_bytes()
+            staged_manifest = json.loads(manual_sources["manifest.json"].read_text(encoding="utf-8"))
+            assert staged_manifest["build"]["git_sha"] == provenance.git_sha
 
     _FakeAnalysis.created = []
     namespace = {
         "SPECPATH": str(packaging_dir),
         "DISTPATH": str(tmp_path / "dist"),
+        "workpath": str(tmp_path),
         "Analysis": _FakeAnalysis,
         "PYZ": _FakeBuildObject,
         "EXE": _FakeBuildObject,
