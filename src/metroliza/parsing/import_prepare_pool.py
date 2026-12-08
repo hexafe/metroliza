@@ -1,8 +1,8 @@
 """Bounded process pool for the CPU-bound preparation of a large report import (#1125).
 
-Only the parse work (PDF open, tokenising, tolerances, metadata selection, row
-normalisation) runs in worker processes. Parser resolution, source approval, the single
-content verification (inside the write transaction) and all SQLite persistence stay on the
+Workers snapshot and parse the report bytes (PDF open, tokenising, tolerances, metadata
+selection, row normalisation). Parser resolution, source approval, final content
+verification (inside the write transaction) and all SQLite persistence stay on the
 importing thread, which still
 visits the reports in their original deterministic order. A worker that fails, times out
 or dies never decides anything: that report is simply prepared in-process by the existing
@@ -16,8 +16,11 @@ from __future__ import annotations
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from concurrent.futures.process import BrokenProcessPool
+import hashlib
 import logging
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Callable, Mapping, Sequence
 
@@ -39,6 +42,8 @@ DEFAULT_MIN_REPORTS = IMPORT_PREPARE_DEFAULT_MIN_REPORTS
 MAX_AUTO_WORKERS = IMPORT_PREPARE_MAX_AUTO
 INFLIGHT_PER_WORKER = 3
 _RESULT_POLL_SECONDS = 0.2
+# Allow for spawn, queueing and slow inputs before giving up on prefetch.
+_RESULT_WAIT_SECONDS = 120.0
 _SHUTDOWN_GRACE_SECONDS = 1.0
 
 
@@ -72,6 +77,11 @@ def _worker_parser_class():
         from metroliza.parsing.cmm_report_parser import CMMReportParser
 
         class _WorkerCMMReportParser(CMMReportParser):
+            _snapshot_path: Path
+
+            def open_report(self):
+                return CMMReportParser._open_report(self, content_path=self._snapshot_path)
+
             def log_and_exit(self, exception):
                 raise exception
 
@@ -99,26 +109,51 @@ def initialize_prepare_worker() -> None:
 
 
 def prepare_cmm_report_in_worker(
-    task: tuple[str, str, str, ReportMetadataOverride | None],
+    task: tuple[str, str, str, ReportMetadataOverride | None, str],
 ) -> dict[str, object]:
-    """Run the CPU-bound CMM report preparation for one source and return its state."""
+    """Prepare CMM state from a private file and attest to the bytes copied into it."""
 
-    from metroliza.parsing.source_inspection import source_stat_signature
+    from metroliza.parsing.source_inspection import SOURCE_HASH_CHUNK_BYTES, source_stat_signature
 
-    source_path, database_path, metadata_parsing_mode, review_override = task
+    source_path, database_path, metadata_parsing_mode, review_override, snapshot_root = task
     stat_before = source_stat_signature(source_path)
-    parser = _worker_parser_class()(
-        source_path,
-        database_path,
-        connection=None,
-        metadata_parsing_mode=metadata_parsing_mode,
-    )
-    # Apply confirmed values before metadata selection and identity derivation, just
-    # as the importing thread does for in-process preparation.
-    parser.metadata_review_override = review_override
-    parser.prepare_for_two_stage_pipeline()
+    if stat_before is None:
+        raise OSError("CMM snapshot source is unavailable")
+
+    # One exclusive slot per worker also bounds leftovers if worker unlink fails.
+    snapshot_path = Path(snapshot_root) / f"{os.getpid()}.pdf"
+    snapshot = snapshot_path.open("xb")
+    try:
+        digest = hashlib.sha256()
+        remaining = stat_before[0]
+        with snapshot, Path(source_path).open("rb") as source:
+            for chunk in iter(lambda: source.read(SOURCE_HASH_CHUNK_BYTES), b""):
+                remaining -= len(chunk)
+                if remaining < 0:
+                    raise OSError("CMM snapshot source grew during copying")
+                if snapshot.write(chunk) != len(chunk):
+                    raise OSError("Incomplete CMM snapshot write")
+                digest.update(chunk)
+        if remaining:
+            raise OSError("CMM snapshot source shrank during copying")
+
+        parser = _worker_parser_class()(
+            source_path,
+            database_path,
+            connection=None,
+            metadata_parsing_mode=metadata_parsing_mode,
+        )
+        parser._snapshot_path = snapshot_path
+        # Metadata and its identity still use the original path and reviewed values.
+        parser.metadata_review_override = review_override
+        parser.prepare_for_two_stage_pipeline()
+        state = parser.export_prepared_state()
+    finally:
+        snapshot_path.unlink()
+
     return {
-        "state": parser.export_prepared_state(),
+        "state": state,
+        "snapshot_sha256": digest.hexdigest(),
         "stat_before": stat_before,
         "stat_after": source_stat_signature(source_path),
         "metadata_review_override": review_override,
@@ -126,21 +161,26 @@ def prepare_cmm_report_in_worker(
 
 
 def accepted_worker_state(result, inspection, review_override=None) -> dict[str, object] | None:
-    """Return a worker's prepared state only if the file stayed untouched while it was parsed.
-
-    The worker's ``(size, mtime_ns)`` before and after parsing must equal each other and the
-    signature of the importer's own inspection; otherwise the report is parsed again
-    in-process. (The content hash verified right before persistence is the final authority.)
-    The worker must also have applied exactly the parent's reviewed metadata override, so a
-    confirmed correction can never be replaced by auto-extracted values.
-    """
+    """Accept only the selected source's bytes, stat signature and reviewed metadata."""
 
     reviewed = (inspection.file_size_bytes, inspection.file_modified_ns)
-    if not (result["stat_before"] == result["stat_after"] == reviewed):
+    if not (result.get("stat_before") == result.get("stat_after") == reviewed):
         return None
     if result.get("metadata_review_override") != review_override:
         return None
-    return result["state"]
+    # Selection already cached this digest. Persistence rehashes the original source.
+    snapshot_sha256 = result.get("snapshot_sha256")
+    if not snapshot_sha256 or snapshot_sha256 != inspection.sha256:
+        return None
+    return result.get("state")
+
+
+def _create_prepare_snapshot_root():
+    if os.name == "nt":
+        from metroliza.shared.private_temporary_directory import create_private_dashboard_directory
+
+        return create_private_dashboard_directory()
+    return TemporaryDirectory(prefix="metroliza-import-prepare-")
 
 
 def _join_prepare_processes(processes, timeout: float) -> None:
@@ -221,12 +261,19 @@ class ImportPreparePool:
         self._futures: dict[int, object] = {}
         self._next_to_submit = 0
         self._broken = False
-        self._executor = ProcessPoolExecutor(
-            max_workers=int(workers),
-            mp_context=spawn_context(),
-            initializer=initialize_prepare_worker,
-        )
-        self._refill(0)
+        context = spawn_context()
+        self._executor = None
+        self._snapshot_root = _create_prepare_snapshot_root()
+        try:
+            self._executor = ProcessPoolExecutor(
+                max_workers=int(workers),
+                mp_context=context,
+                initializer=initialize_prepare_worker,
+            )
+            self._refill(0)
+        except BaseException:
+            self.close()
+            raise
 
     def _refill(self, position: int) -> None:
         while (
@@ -243,6 +290,7 @@ class ImportPreparePool:
                     (
                         self._paths[index], self._database_path, self._mode,
                         self._metadata_review_overrides.get(self._paths[index]),
+                        self._snapshot_root.name,
                     ),
                 )
             except Exception:  # pool is broken or shut down: stay in-process
@@ -253,13 +301,24 @@ class ImportPreparePool:
             self._futures.pop(index).cancel()
 
     def _result(self, future):
+        deadline = monotonic() + _RESULT_WAIT_SECONDS
         while True:
             if self._should_cancel():
                 raise ImportPreparationCancelled()
+            remaining = max(0.0, deadline - monotonic())
+            if remaining == 0.0 and not future.done():
+                # Retire the pool before the owner can prepare or persist this report.
+                self.close()
+                logger.warning("Import prepare worker timed out; preparing reports in-process")
+                return None
             try:
-                return future.result(timeout=_RESULT_POLL_SECONDS)
-            except FutureTimeoutError:
-                continue
+                if future.done():
+                    # A completed worker can itself have raised TimeoutError.
+                    return future.result()
+                try:
+                    return future.result(timeout=min(_RESULT_POLL_SECONDS, remaining))
+                except FutureTimeoutError:
+                    continue
             except Exception as exc:
                 self._broken = self._broken or isinstance(exc, BrokenProcessPool)
                 logger.debug("Import prepare worker failed: %s", type(exc).__name__)
@@ -280,6 +339,8 @@ class ImportPreparePool:
     def apply_to(self, work_item, prepared) -> bool:
         """Hydrate ``prepared.parser`` from its worker result; False means prepare in-process."""
 
+        if self._executor is None:
+            return False
         position = self._index.get(str(work_item.report_path))
         if position is None:
             return False
@@ -307,10 +368,16 @@ class ImportPreparePool:
         return True
 
     def close(self, *, cancel: bool = False) -> None:
+        """Discard unused prefetch on completion or cancellation, then reap owned workers."""
+
+        self._broken = True
         for future in self._futures.values():
             future.cancel()
         self._futures.clear()
-        if cancel:
+        # A Future dropped from the window can still own a running worker.
+        if self._executor is not None:
             _cancel_prepare_executor(self._executor)
-        else:
-            self._executor.shutdown(wait=True, cancel_futures=True)
+            self._executor = None
+        if self._snapshot_root is not None:
+            self._snapshot_root.cleanup()
+            self._snapshot_root = None

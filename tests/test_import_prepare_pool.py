@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing
 from dataclasses import replace
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,7 +28,11 @@ from metroliza.parsing.import_prepare_pool import (
 from metroliza.parsing.parse_reports_thread import ParseReportsThread
 from metroliza.parsing.pdf_backend import require_pdf_backend
 from metroliza.parsing.preflight import ImportPlan, ParsePreflightService
-from metroliza.parsing.source_inspection import PDF_EMBEDDED_TEXT_CACHE_KEY, SourceInspectionContext
+from metroliza.parsing.source_inspection import (
+    PDF_EMBEDDED_TEXT_CACHE_KEY,
+    SOURCE_HASH_CHUNK_BYTES,
+    SourceInspectionContext,
+)
 from metroliza.reports.report_repository import ReportRepository
 from metroliza.reports.report_metadata_models import MetadataCandidate
 from metroliza.reports.report_metadata_review import (
@@ -537,8 +542,10 @@ def test_a_dying_worker_breaks_the_pool_without_restart_and_the_import_still_mat
 def test_worker_result_is_discarded_when_the_file_moved_while_it_was_parsed():
     class Inspection:
         file_size_bytes, file_modified_ns = 10, 20
+        sha256 = "a" * 64
 
-    steady = {"state": {"k": 1}, "stat_before": (10, 20), "stat_after": (10, 20)}
+    steady = {"state": {"k": 1}, "stat_before": (10, 20), "stat_after": (10, 20),
+              "snapshot_sha256": Inspection.sha256}
     assert accepted_worker_state(steady, Inspection()) == {"k": 1}
     for moved in (
         {**steady, "stat_after": (10, 21)},  # touched during the parse
@@ -553,10 +560,12 @@ def test_worker_result_is_discarded_unless_it_applied_the_parents_review_overrid
 
     class Inspection:
         file_size_bytes, file_modified_ns = 10, 20
+        sha256 = "a" * 64
 
     confirmed = ReportMetadataOverride(occurrence_id="occ-1", fingerprint="fp-1")
     other = ReportMetadataOverride(occurrence_id="occ-2", fingerprint="fp-2")
-    base = {"state": {"k": 1}, "stat_before": (10, 20), "stat_after": (10, 20)}
+    base = {"state": {"k": 1}, "stat_before": (10, 20), "stat_after": (10, 20),
+            "snapshot_sha256": Inspection.sha256}
     applied = {**base, "metadata_review_override": confirmed}
     assert accepted_worker_state(applied, Inspection(), confirmed) == {"k": 1}
     assert accepted_worker_state({**base, "metadata_review_override": None}, Inspection()) == {"k": 1}
@@ -564,6 +573,102 @@ def test_worker_result_is_discarded_unless_it_applied_the_parents_review_overrid
     assert accepted_worker_state({**base, "metadata_review_override": None}, Inspection(), confirmed) is None
     assert accepted_worker_state({**applied, "metadata_review_override": other}, Inspection(), confirmed) is None
     assert accepted_worker_state(applied, Inspection(), None) is None
+
+
+def test_worker_streams_and_opens_snapshot_with_original_report_identity(tmp_path, monkeypatch):
+    report, = _write_synthetic_reports(tmp_path / "reports", 1)
+    database = str(tmp_path / "unused.sqlite3")
+    backend = require_pdf_backend()
+    # Keep the CMM pages small while making the real PDF cross multiple copy chunks.
+    with backend.open(str(report)) as document:
+        document.embfile_add("synthetic.bin", random.Random(9).randbytes(2 * SOURCE_HASH_CHUNK_BYTES + 37))
+        document.saveIncr()
+    assert report.stat().st_size > 2 * SOURCE_HASH_CHUNK_BYTES
+    expected_digest = hashlib.sha256(report.read_bytes()).hexdigest()
+    serial = CMMReportParser(str(report), database, metadata_parsing_mode="light")
+    serial.prepare_for_two_stage_pipeline()
+
+    source_opens, pdf_opens = [], []
+    original_path_open, original_pdf_open = Path.open, backend.open
+
+    def path_open(path, *args, **kwargs):
+        if path == report:
+            source_opens.append(path)
+        return original_path_open(path, *args, **kwargs)
+
+    def pdf_open(path):
+        snapshot = Path(path)
+        pdf_opens.append(snapshot)
+        assert snapshot.parent == root and snapshot != report
+        assert hashlib.sha256(snapshot.read_bytes()).hexdigest() == expected_digest
+        return original_pdf_open(path)
+
+    monkeypatch.setattr(Path, "open", path_open)
+    monkeypatch.setattr(backend, "open", pdf_open)
+    owner = import_prepare_pool._create_prepare_snapshot_root()
+    root = Path(owner.name)
+    try:
+        result = import_prepare_pool.prepare_cmm_report_in_worker(
+            (str(report), database, "light", None, str(root))
+        )
+        assert source_opens == [report] and len(pdf_opens) == 1
+        assert result["snapshot_sha256"] == expected_digest
+        assert not list(root.iterdir())
+        assert not Path(database).exists()
+        for key, value in serial.export_prepared_state().items():
+            if key != "stage_timings_s":
+                assert result["state"][key] == value, key
+    finally:
+        owner.cleanup()
+    assert not root.exists()
+
+
+def test_worker_removes_snapshot_when_parsing_fails(tmp_path, monkeypatch):
+    report, = _write_synthetic_reports(tmp_path / "reports", 1)
+    root = tmp_path / "snapshots"
+    root.mkdir()
+
+    def fail(_parser):
+        assert len(list(root.glob("*.pdf"))) == 1
+        raise OSError("synthetic parse error")
+
+    monkeypatch.setattr(CMMReportParser, "prepare_for_two_stage_pipeline", fail)
+    with pytest.raises(OSError, match="synthetic parse error"):
+        import_prepare_pool.prepare_cmm_report_in_worker(
+            (str(report), "unused", "light", None, str(root))
+        )
+    assert not list(root.iterdir())
+
+
+@pytest.mark.parametrize("snapshot_sha256", [None, "0" * 64], ids=["missing", "wrong"])
+def test_worker_digest_rejection_falls_back_to_serial_database(tmp_path, monkeypatch, snapshot_sha256):
+    source = tmp_path / "reports"
+    _write_synthetic_reports(source, 2)
+    serial_db = tmp_path / "serial.sqlite3"
+    _pool_env(monkeypatch, "0")
+    serial = _run_import(source, serial_db)
+
+    checked_reports = []
+
+    def check_worker_state(result, inspection, review_override):
+        checked_reports.append((result.get("snapshot_sha256"), inspection.sha256))
+        result = dict(result)
+        if snapshot_sha256 is None:
+            result.pop("snapshot_sha256", None)
+        else:
+            result["snapshot_sha256"] = snapshot_sha256
+        return accepted_worker_state(result, inspection, review_override)
+
+    monkeypatch.setattr(import_prepare_pool, "accepted_worker_state", check_worker_state)
+    counts = _count_in_process_work(monkeypatch)
+    _pool_env(monkeypatch, "2")
+    pooled_db = tmp_path / "pooled.sqlite3"
+    pooled = _run_import(source, pooled_db)
+
+    assert counts == {"hydrated": 0, "prepared_in_process": 2}
+    assert len(checked_reports) == 2 and all(digest == expected for digest, expected in checked_reports)
+    assert pooled.last_parse_result == serial.last_parse_result
+    assert _dump_database(pooled_db) == _dump_database(serial_db)
 
 
 def test_worker_count_policy(monkeypatch):
@@ -696,24 +801,83 @@ def test_cancel_during_unresolved_future_never_prepares_serially(tmp_path, monke
     assert shutdown and shutdown[0]["cancel_futures"] is True
 
 
+def test_needed_prepare_timeout_retires_pool_and_imports_serially(tmp_path, monkeypatch):
+    from concurrent.futures import Future
+
+    source = tmp_path / "reports"
+    _write_synthetic_reports(source, 8)
+    serial_db = tmp_path / "serial.sqlite3"
+    _pool_env(monkeypatch, "0")
+    serial = _run_import(source, serial_db)
+
+    _pool_env(monkeypatch, "2")
+    now = 0.0
+    polls = []
+    submitted = []
+    shutdown = []
+
+    class UnresolvedFuture(Future):
+        def result(self, timeout=None):
+            nonlocal now
+            polls.append(timeout)
+            now += timeout
+            if len(polls) > 3:
+                # The old unbounded loop can fail this test without hanging it.
+                raise RuntimeError("too many polls")
+            raise TimeoutError()
+
+    class UnresolvedExecutor:
+        def __init__(self, **kwargs):
+            pass
+
+        def submit(self, *args):
+            future = UnresolvedFuture()
+            submitted.append(future)
+            return future
+
+        def shutdown(self, **kwargs):
+            shutdown.append(kwargs)
+
+    monkeypatch.setattr(import_prepare_pool, "ProcessPoolExecutor", UnresolvedExecutor)
+    monkeypatch.setattr(import_prepare_pool, "monotonic", lambda: now)
+    monkeypatch.setattr(import_prepare_pool, "_RESULT_WAIT_SECONDS", 0.45, raising=False)
+    counts = _count_in_process_work(monkeypatch)
+    pooled_db = tmp_path / "pooled.sqlite3"
+    pooled = _run_import(source, pooled_db)
+
+    assert polls == pytest.approx([0.2, 0.2, 0.05])
+    assert len(submitted) == 2 * import_prepare_pool.INFLIGHT_PER_WORKER
+    assert all(future.cancelled() for future in submitted[1:])
+    assert shutdown == [{"wait": True, "cancel_futures": True}]
+    assert not pooled.parsing_canceled
+    assert counts == {"hydrated": 0, "prepared_in_process": 8}
+    assert pooled.last_parse_result == serial.last_parse_result
+    assert _dump_database(pooled_db) == _dump_database(serial_db)
+
+
 def _blocked_prepare_worker(task):
     """A deliberately stuck, core-dump-free worker for the shutdown regression."""
     import signal
     import time
 
-    marker, _database, mode, *_review_override = task
+    marker, _database, mode, _review_override, snapshot_root = task
     if mode == "ignore_terminate" and sys.platform != "win32":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    Path(marker).write_text(str(os.getpid()))
-    while True:
-        time.sleep(60)
+    with (Path(snapshot_root) / f"{os.getpid()}.pdf").open("xb") as snapshot:
+        snapshot.write(b"synthetic snapshot")
+        snapshot.flush()
+        Path(marker).write_text(str(os.getpid()))
+        while True:
+            time.sleep(60)
 
 
 @pytest.mark.parametrize("mode", ["light", "ignore_terminate"])
-def test_cancel_reaps_blocked_workers_and_manager_with_bounded_shutdown(tmp_path, monkeypatch, mode):
+@pytest.mark.parametrize("cancel", [False, True])
+def test_close_reaps_blocked_workers_and_manager_with_bounded_shutdown(tmp_path, monkeypatch, mode, cancel):
     import time
 
     monkeypatch.setattr(import_prepare_pool, "prepare_cmm_report_in_worker", _blocked_prepare_worker)
+    monkeypatch.setattr(import_prepare_pool, "_RESULT_WAIT_SECONDS", 0.02)
     for cycle in range(2):
         markers = [tmp_path / f"{mode}-{cycle}-{index}.started" for index in range(2)]
         pool = ImportPreparePool(
@@ -724,17 +888,38 @@ def test_cancel_reaps_blocked_workers_and_manager_with_bounded_shutdown(tmp_path
         executor = pool._executor
         children = list(executor._processes.values())
         manager = executor._executor_manager_thread
+        owner = pool._snapshot_root
+        root = Path(owner.name)
+        cleanup = owner.cleanup
+
+        def cleanup_after_reaping():
+            assert all(not child.is_alive() and child.exitcode is not None for child in children)
+            assert not manager.is_alive()
+            cleanup()
+
+        monkeypatch.setattr(owner, "cleanup", cleanup_after_reaping)
         try:
             deadline = time.monotonic() + 10
             while not all(marker.exists() for marker in markers) and time.monotonic() < deadline:
                 time.sleep(0.01)
             assert all(marker.exists() for marker in markers), "both blocked workers must be running"
+            assert len(list(root.glob("*.pdf"))) == 2
+            force_wait = not cancel and cycle == 1
+            if not cancel and not force_wait:
+                # Skipped prefetch can still run after its Future leaves the window.
+                pool._drop_before(len(markers))
+                assert not pool._futures
             started = time.monotonic()
-            pool.close(cancel=True)
+            if force_wait:
+                assert pool._result(pool._futures[0]) is None
+                assert not root.exists()
+            pool.close(cancel=cancel)
+            pool.close(cancel=cancel)
             assert time.monotonic() - started < 5
             assert all(not child.is_alive() and child.exitcode is not None for child in children)
             assert not manager.is_alive()
             assert not pool._futures
+            assert not root.exists()
         finally:
             # Also reap on the deliberately failing pre-fix run; never leak test children.
             for child in children:
@@ -760,6 +945,34 @@ def test_owner_retains_pool_if_bounded_shutdown_fails(tmp_path, monkeypatch):
         thread._close_prepare_pool()
     assert thread._prepare_pool is pool
     thread._prepare_pool = None
+
+
+def test_prepare_pool_retries_cleanup_with_the_same_owned_executor(monkeypatch):
+    executor, attempts = object(), []
+    monkeypatch.setattr(import_prepare_pool, "ProcessPoolExecutor", lambda **kwargs: executor)
+    pool = ImportPreparePool(
+        [], database_path="unused", metadata_parsing_mode="light", workers=2,
+        parser_plugin_id="builtin",
+    )
+    root = Path(pool._snapshot_root.name)
+    leftover = root / "synthetic.pdf"
+    leftover.write_bytes(b"synthetic snapshot")
+
+    def stop(owned):
+        attempts.append(owned)
+        assert leftover.exists()
+        if len(attempts) == 1:
+            raise RuntimeError("shutdown deadline")
+
+    monkeypatch.setattr(import_prepare_pool, "_cancel_prepare_executor", stop)
+    with pytest.raises(RuntimeError, match="shutdown deadline"):
+        pool.close()
+    assert pool._executor is executor
+    assert leftover.exists()
+    pool.close()
+    pool.close()
+    assert attempts == [executor, executor]
+    assert not root.exists()
 
 
 def test_packaged_windows_build_uses_separate_defaults_and_explicit_override(monkeypatch):
@@ -793,8 +1006,11 @@ def test_prepare_executor_uses_shared_compute_context(monkeypatch):
     monkeypatch.setattr(import_prepare_pool, 'ProcessPoolExecutor', Executor)
     pool = ImportPreparePool([], database_path='unused', metadata_parsing_mode='light',
                              workers=2, parser_plugin_id='builtin')
+    root = Path(pool._snapshot_root.name)
+    assert root.is_dir()
     pool.close()
     assert calls[0]['mp_context'] is context
+    assert not root.exists()
 
 
 def _partially_transmitted_prepare_worker(task):
