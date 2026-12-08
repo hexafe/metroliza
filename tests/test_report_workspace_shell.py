@@ -1048,7 +1048,8 @@ def test_file_menu_recent_acceptance_guards_and_clear(window, tmp_path, monkeypa
     assert [action.text() for action in window.file_menu.actions()] == [
         "Open database…", "Back up Reports database…", "Restore database copy…", "Choose report folder…",
         "Save workspace…", "Open workspace…",
-        "Analysis history…", "Record analysis history", "Recent databases", "Recent report folders",
+        "Analysis history…", "Verify results bundle…", "Record analysis history",
+        "Recent databases", "Recent report folders",
         "Clear recent lists", "", "Exit",
     ]
     database = tmp_path / "accepted.sqlite"
