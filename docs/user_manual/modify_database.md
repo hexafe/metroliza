@@ -283,15 +283,15 @@ The dialog contains an internal **Undo** button in code, but it is not part of t
 
 ## Export a legacy BOM
 
-The legacy BOM Manager database is separate from the Reports database described above. This is a source/Python CLI, not an app menu command. Install this Metroliza checkout in your Python environment, or add its `src` directory to `PYTHONPATH`, then run the command from the repository root:
+Use the Python command below to export a legacy BOM Manager database. Install this Metroliza checkout in your Python environment or add its `src` directory to `PYTHONPATH`.
 
 ```bash
 python -m metroliza.app.legacy_bom_export SOURCE OUTPUT
 ```
 
-Replace `SOURCE` with the path to the existing SQLite database that contains the legacy `bom` table. If you used the old default filename, it may be `bom.db` in the directory where you ran BOM Manager; Metroliza does not search for it automatically. Replace `OUTPUT` with a new `.json` filename in a folder that already exists. The command will not overwrite an existing file.
+Supply the path to the existing SQLite database containing the legacy `bom` table as `SOURCE`. The old default was `bom.db` in the directory where you ran BOM Manager. Supply a new `.json` filename in an existing folder as `OUTPUT`. The command refuses an occupied filename.
 
-The export reads the database without changing it, including committed data in its SQLite write-ahead log. The version 1 JSON contains the BOM rows' `id`, `product_reference`, `description`, `part_reference`, `part_description`, and `parent_id` fields. It is an export of those fields, not a full SQLite backup, and Metroliza does not provide an import or restore workflow for this JSON file. This command is separate from the app's Reports backup and restore workflow.
+The export uses read-only SQLite access and includes committed data from the write-ahead log. The version 1 JSON contains the BOM rows' `id`, `product_reference`, `description`, `part_reference`, `part_description`, and `parent_id` fields. Use the JSON to inspect or transfer those fields. Keep the original BOM database for recovery.
 
 ## Pending edits
 
