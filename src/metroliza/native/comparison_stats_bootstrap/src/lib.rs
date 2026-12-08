@@ -6,6 +6,9 @@ use statrs::distribution::{ContinuousCDF, Normal, StudentsT};
 
 mod bootstrap;
 
+#[cfg(test)]
+mod pairwise_kernel_benchmark;
+
 fn cohen_d(sample_a: &[f64], sample_b: &[f64]) -> Option<f64> {
     if sample_a.len() < 2 || sample_b.len() < 2 {
         return None;

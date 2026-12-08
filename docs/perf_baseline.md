@@ -272,8 +272,33 @@ Repeat with the same environment and options for a timing comparison.
 The marshaling scenario measures Python-side bridge input normalization on the
 same groups and reports seconds per call for lists and contiguous NumPy arrays.
 The flow timings cover the entire service call, including assumptions, bridge
-work and result assembly. A standalone Rust kernel measurement and an
-end-to-end application profile require separate instrumentation and fixtures.
+work and result assembly.
+
+The opt-in Rust microbenchmark calls only the existing Cohen's d and asymptotic
+Mann–Whitney kernels. Its synthetic fixture `pairwise-grid-v1` uses two fixed
+permutations of the integer grid `0..159`, with the second shifted by `16.25`.
+The harness checks the analytical effect size and a SciPy reference p-value
+before timing. It prints the first measured batch after those checks and seven
+raw warm batches per kernel, each in nanoseconds for 1,000 calls. The warm
+batches follow 1,000 untimed warmup calls.
+
+```bash
+crate=src/metroliza/native/comparison_stats_bootstrap
+git rev-parse HEAD HEAD^{tree}
+rustc -Vv
+cargo --version
+uname -srm
+sha256sum "$crate/Cargo.lock"
+cargo test --locked --release --manifest-path "$crate/Cargo.toml" --lib \
+  pairwise_kernel_benchmark::benchmark_pairwise_rust_kernels -- \
+  --exact --ignored --nocapture --test-threads=1
+```
+
+Record the CPU and host conditions alongside the raw batches. The kernel run
+excludes PyO3 argument conversion, NumPy-based bootstrap and report generation.
+Keep its samples separate from the Python normalization and compiled service
+timings above. End-to-end application timing requires a separate workflow and
+fixture.
 
 ## Baseline Snapshot
 
