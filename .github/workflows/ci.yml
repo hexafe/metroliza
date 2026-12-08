@@ -431,6 +431,23 @@ jobs:
           PIP_CONSTRAINT: ${{ github.workspace }}/packaging/windows-rc-constraints.txt
         run: .\build_windows_exe.ps1 -Clean -WithNative -Mode onedir
 
+      - name: Verify the packaged native component receipt
+        shell: pwsh
+        env:
+          PYTHONPATH: src;.
+        run: |
+          $package = @(Get-ChildItem -LiteralPath dist -Directory -Filter '*_onedir')
+          if ($package.Count -ne 1) { throw 'Expected exactly one candidate package' }
+          $onedir = $package[0].FullName
+          & .\.venv-build\Scripts\python.exe -m scripts.build_native_component_receipt --verify --onedir $onedir
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate native component receipt verification failed' }
+          $receipts = Join-Path $env:RUNNER_TEMP 'metroliza-candidate-acceptance'
+          if (Test-Path -LiteralPath $receipts) { throw 'Candidate receipt root must be new' }
+          New-Item -Path $receipts -ItemType Directory | Out-Null
+          Copy-Item -LiteralPath (Join-Path $onedir '_internal/metroliza/app/native_component_receipt.json') -Destination $receipts
+          "CANDIDATE_PACKAGE=$onedir" >> $env:GITHUB_ENV
+          "CANDIDATE_RECEIPTS=$receipts" >> $env:GITHUB_ENV
+
       - name: Setup Rust toolchain for the native launcher
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
         with:
@@ -463,14 +480,7 @@ jobs:
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
           $browser = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
           if (-not (Test-Path -LiteralPath $browser -PathType Leaf)) { throw 'Installed Windows Edge is required' }
-          $package = @(Get-ChildItem -LiteralPath dist -Directory -Filter '*_onedir')
-          if ($package.Count -ne 1) { throw 'Expected exactly one candidate package' }
-          $receipts = Join-Path $env:RUNNER_TEMP 'metroliza-candidate-acceptance'
-          if (Test-Path -LiteralPath $receipts) { throw 'Candidate receipt root must be new' }
-          New-Item -Path $receipts -ItemType Directory | Out-Null
           "CANDIDATE_BROWSER=$browser" >> $env:GITHUB_ENV
-          "CANDIDATE_PACKAGE=$($package[0].FullName)" >> $env:GITHUB_ENV
-          "CANDIDATE_RECEIPTS=$receipts" >> $env:GITHUB_ENV
 
       - name: Record the candidate onedir content before acceptance
         id: onedir-content

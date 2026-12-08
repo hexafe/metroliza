@@ -157,6 +157,7 @@ def test_combined_candidate_packs_the_qualified_onedir_into_one_verified_user_zi
         return matches[0]
 
     build = index("build_windows_exe.ps1 -Clean -WithNative -Mode onedir")
+    native_receipt = index("-m scripts.build_native_component_receipt --verify")
     inventory = index("scripts/verify_third_party_inventory.py")
     host = index("requirements-windows-candidate-host.txt")
     before = index('"CANDIDATE_CONTENT_SHA256=')
@@ -169,7 +170,14 @@ def test_combined_candidate_packs_the_qualified_onedir_into_one_verified_user_zi
     enforce = index("Third-party inventory does not match this build")
     clean = index("dirty after packing")
     # Inventory evidence comes from the frozen build venv, before host packages are installed into it.
-    assert build < inventory < host < before < diagnostics < final < unchanged < pack < smoke < zip_gate < enforce < clean
+    assert build + 1 == native_receipt < inventory < host
+    native_check = steps[native_receipt]["run"]
+    assert "--verify --onedir $onedir" in native_check and "--module" not in native_check
+    assert native_check.index("Candidate native component receipt verification failed") < native_check.index("Copy-Item")
+    assert "Join-Path $onedir '_internal/metroliza/app/native_component_receipt.json'" in native_check
+    assert "CANDIDATE_PACKAGE=$onedir" in native_check
+    assert "CANDIDATE_RECEIPTS=$receipts" in native_check
+    assert host < before < diagnostics < final < unchanged < pack < smoke < zip_gate < enforce < clean
     assert steps[enforce]["if"] == "${{ !cancelled() && env.INVENTORY_EVIDENCE != '' }}"
     assert "exit 0" in steps[inventory]["run"] and "INVENTORY_EXIT=$code" in steps[inventory]["run"]
 

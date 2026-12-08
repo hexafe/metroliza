@@ -908,6 +908,9 @@ fn persist_measurement_rows(database: String, rows: &Bound<'_, PyAny>) -> PyResu
 
 #[pymodule]
 fn _metroliza_cmm_native(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+    if let Some(version) = option_env!("METROLIZA_NATIVE_PRODUCT_VERSION") {
+        m.add("METROLIZA_PRODUCT_VERSION", version)?;
+    }
     m.add_function(wrap_pyfunction!(parse_blocks, m)?)?;
     m.add_function(wrap_pyfunction!(normalize_measurement_rows, m)?)?;
     m.add_function(wrap_pyfunction!(persist_measurement_rows, m)?)?;
