@@ -7,6 +7,9 @@ from metroliza.exporting.export_grouping_utils import apply_group_assignments, g
 from metroliza.exporting.export_query_service import ensure_sample_number_column
 
 
+_PREVIEW_LABEL_LIMIT = 80  # Keep the full label length supported by Reports grouping presets.
+
+
 @dataclass(frozen=True, slots=True)
 class ReportGroupAnalysisInput:
     """The selected rows after matching report-group assignments."""
@@ -18,6 +21,61 @@ class ReportGroupAnalysisInput:
     duplicate_assignment_keys: list[str] | None
     has_unmatched_assignments: bool
     has_missing_reference: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ReportGroupAnalysisPreview:
+    """One desktop comparison and the worksheet containing its evidence, if any."""
+
+    text: str
+    workbook_sheet_name: str | None
+
+
+def _preview_label(value):
+    text = str(value or "Unavailable")
+    if len(text) > _PREVIEW_LABEL_LIMIT:
+        prefix = (_PREVIEW_LABEL_LIMIT - 1) // 2
+        suffix = _PREVIEW_LABEL_LIMIT - prefix - 1
+        text = f"{text[:prefix]}…{text[-suffix:]}"
+    return text.replace("\r", "↵").replace("\n", "↵")
+
+
+def _preview_group(label, sample_size):
+    return f"{label} (N={sample_size if sample_size is not None else 'unavailable'})"
+
+
+def _preview_outcome(pair):
+    status = pair.get("difference_label")
+    if pair.get("adjusted_p_value") is None:
+        takeaway = pair.get("takeaway") or "Comparison unresolved"
+        status = takeaway.partition(". ")[0].rstrip(".")
+    outcome = _preview_label(status)
+    warning = pair.get("flags")
+    return f"{outcome} · {_preview_label(warning)}" if warning and warning != "none" else outcome
+
+
+def project_report_group_analysis_preview(payload, *, workbook_sheet_name):
+    """Show the first comparison if each displayed group is unambiguous in its characteristic."""
+    for metric in payload.get("metric_rows", ()):
+        pairs = metric.get("pairwise_rows")
+        if not pairs:
+            continue
+        pair = pairs[0]
+        pair_names = (pair.get("group_a"), pair.get("group_b"))
+        label_a, label_b = map(_preview_label, pair_names)
+        if label_a == label_b or any(
+            _preview_label(row["group"]) in (label_a, label_b)
+            for row in metric.get("descriptive_stats", ())
+            if row["group"] not in pair_names
+        ):
+            return None
+        group_a = _preview_group(label_a, pair.get("n_a"))
+        group_b = _preview_group(label_b, pair.get("n_b"))
+        outcome = _preview_outcome(pair)
+        characteristic = _preview_label(metric.get("metric"))
+        text = f"Group Analysis preview · one pair\n{characteristic}\n{group_a} vs {group_b}\n{outcome}"
+        return ReportGroupAnalysisPreview(text, workbook_sheet_name)
+    return None
 
 
 def _unmatched_assignments_payload(mode, requested_scope):
@@ -96,6 +154,7 @@ def analyze_report_groups(
         progress_callback=progress_callback,
         should_cancel=should_cancel,
         include_chart_payloads=(prepared.analysis_level == 'standard'),
+        include_pooled_descriptive_stats=True,
         group_descriptors=group_descriptors,
     )
     warnings = []

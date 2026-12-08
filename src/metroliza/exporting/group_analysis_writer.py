@@ -1761,22 +1761,48 @@ def _write_descriptive_stats_block(worksheet, row, metric_row):
     return row + SECTION_GAP
 
 
+def _write_pooled_descriptive_stats_block(worksheet, row, metric_row):
+    stats = metric_row.get('pooled_descriptive_stats')
+    if not stats or not stats.get('n'):
+        return row
+
+    formats = _build_formats(worksheet)
+    _merge_row(worksheet, row, 0, TITLE_LAST_COL, 'Combined sample', formats.get('section_fmt'))
+    _set_row_height(worksheet, row, 22, formats.get('section_fmt'))
+    fields = (('N', 'n'), ('Mean', 'mean'), ('Sample SD', 'std'), ('Min', 'min'), ('Max', 'max'))
+    for col, (label, key) in enumerate(fields):
+        worksheet.write(row + 1, col, label, formats.get('header_fmt'))
+        value_format = formats.get('table_center_fmt' if key == 'n' else 'num_fmt')
+        worksheet.write(row + 2, col, stats.get(key), value_format)
+    _set_row_height(worksheet, row + 1, 24, formats.get('header_fmt'))
+    _set_row_height(worksheet, row + 2, 24)
+    _merge_row(
+        worksheet, row + 2, len(fields), TITLE_LAST_COL,
+        'Each eligible measurement contributes once. Sample SD includes variation within and between groups.',
+        formats.get('detail_note_fmt'),
+    )
+    return row + 3 + SECTION_GAP
+
+
 def _write_pairwise_evidence_row(worksheet, row, entry, formats):
     label_format = formats.get('detail_label_fmt')
     value_format = formats.get('detail_value_fmt')
-    write_id = getattr(_get_native_worksheet(worksheet), 'write_string', worksheet.write)
-    for label, key, first, last in (
-        ('Group A ID', 'group_a_id', 1, 4),
-        ('Group B ID', 'group_b_id', 9, 12),
-    ):
-        _merge_row(worksheet, row, first - 1, first - 1, label, label_format)
-        _merge_row(worksheet, row, first, last, '', value_format)
-        if entry.get(key) is not None:
-            write_id(row, first, entry[key], value_format)
-    worksheet.write(row, 5, 'N A', label_format)
-    worksheet.write(row, 6, entry.get('n_a'), value_format)
-    worksheet.write(row, 13, 'N B', label_format)
-    worksheet.write(row, 14, entry.get('n_b'), value_format)
+    has_group_ids = entry.get('group_a_id') is not None or entry.get('group_b_id') is not None
+    if has_group_ids:
+        write_id = getattr(_get_native_worksheet(worksheet), 'write_string', worksheet.write)
+        for label, key, first, last in (
+            ('Group A ID', 'group_a_id', 1, 4),
+            ('Group B ID', 'group_b_id', 9, 12),
+        ):
+            _merge_row(worksheet, row, first - 1, first - 1, label, label_format)
+            _merge_row(worksheet, row, first, last, '', value_format)
+            if entry.get(key) is not None:
+                write_id(row, first, entry[key], value_format)
+
+    count_columns = (5, 13) if has_group_ids else (0, 2)
+    for (label, key), col in zip((('N A', 'n_a'), ('N B', 'n_b')), count_columns):
+        worksheet.write(row, col, label, label_format)
+        worksheet.write(row, col + 1, entry.get(key), value_format)
     _set_row_height(worksheet, row, 22, value_format)
 
 
@@ -1821,7 +1847,10 @@ def _write_pairwise_comparisons_block(worksheet, row, metric_row):
         return row + 1 + SECTION_GAP
 
     first_data_row = row
-    include_evidence = any('group_a_id' in entry for entry in pairwise_rows)
+    include_evidence = any(
+        entry.get(key) is not None
+        for entry in pairwise_rows for key in ('group_a_id', 'group_b_id', 'n_a', 'n_b')
+    )
     include_interval = any('effect_size_ci' in entry for entry in pairwise_rows)
     row_stride = 1 + include_evidence + include_interval
     for index, entry in enumerate(pairwise_rows):
@@ -1987,6 +2016,7 @@ def _write_metric_section_dashboard(worksheet, row, metric_row, *, plot_assets=N
     row = _write_metric_snapshot(worksheet, row, metric_row, capability_summary_text, compact=compact_metric)
     detail_start_row = snapshot_row + 1 if compact_metric else row
     row = _write_descriptive_stats_block(worksheet, row, metric_row)
+    row = _write_pooled_descriptive_stats_block(worksheet, row, metric_row)
     row = _write_pairwise_comparisons_block(worksheet, row, metric_row)
 
     takeaway = str(metric_row.get('metric_takeaway') or '').strip()

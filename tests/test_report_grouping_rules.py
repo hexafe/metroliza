@@ -338,16 +338,20 @@ def test_report_grouping_rules_save_reopen_and_export_real_outputs(database, sel
         export.close()
 
 
-@pytest.mark.parametrize(("level", "ci_level"), [("light", None), ("standard", None), ("light", 0.9)])
+@pytest.mark.parametrize(("level", "ci_level", "reference"), [
+    ("light", None, "Group Analysis"), ("standard", None, "001"), ("light", 0.9, "001"),
+])
 def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_and_html(
-    level, ci_level, tmp_path, monkeypatch,
+    level, ci_level, reference, tmp_path, monkeypatch,
 ):
+    from metroliza.ui.export_dialog import _group_preview_text
+
     database = tmp_path / "one-reference.sqlite"
     ensure_report_schema(str(database))
     repository = ReportRepository(str(database))
     samples = ("001", "1", "other") * 3 + ("1", "1", "001", "001")
     for number, sample in enumerate(samples, start=1):
-        _persist_report(repository, tmp_path, number=number, reference="001", sample_number=sample,
+        _persist_report(repository, tmp_path, number=number, reference=reference, sample_number=sample,
                         header="Width", meas=9.9 + number / 100)
     with closing(sqlite3.connect(database)) as connection, connection:
         connection.executemany(
@@ -377,7 +381,10 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
     output = tmp_path / f"analysis-{level}.xlsx"
     request = ExportRequest(
         AppPaths(str(database), str(output)),
-        ExportOptions(group_analysis_level=level, generate_html_dashboard=True, chart_worker_count=1),
+        ExportOptions(
+            group_analysis_level=level, generate_html_dashboard=True, chart_worker_count=1,
+            allow_non_essential_chart_skipping=reference == "Group Analysis",
+        ),
         grouping_df=preview.assignments, grouping_rule_source=preview.source,
     )
     worker = ExportDataThread(request)
@@ -436,10 +443,15 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
     if ci_level is not None:
         assert any(text != "Unavailable" for text in expected_intervals.values())
 
+    analysis_sheet_name = "Group Analysis_1" if reference == "Group Analysis" else "Group Analysis"
     workbook = load_workbook(output)
     try:
         assert "Group Analysis Plots" not in workbook.sheetnames
-        rows = list(workbook["Group Analysis"].values)
+        assert "Group Analysis" in workbook.sheetnames
+        if analysis_sheet_name != "Group Analysis":
+            assert all(row[0] != "Pairwise comparisons" for row in workbook["Group Analysis"].values)
+        sheet = workbook[analysis_sheet_name]
+        rows = list(sheet.values)
         definitions_row = next(index for index, row in enumerate(rows) if row[0] == "Group definitions")
         description_row = next(index for index, row in enumerate(rows) if row[0] == "Descriptive stats")
         assert [tuple(row[column] for column in (0, 5, 10, 13))
@@ -447,7 +459,6 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
             (descriptor.label, descriptor.group_id, descriptor.role, descriptor.color) for descriptor in descriptors
         ]
         assert [row[0] for row in rows[description_row + 2:description_row + 5]] == expected_labels
-        sheet = workbook["Group Analysis"]
         for row_number in (definitions_row + 4, description_row + 4):
             label_cell = sheet.cell(row=row_number, column=1)
             assert (label_cell.value, label_cell.data_type) == ("{=1+1}", "s")
@@ -521,6 +532,15 @@ def test_rule_group_analysis_shares_definitions_and_pairwise_evidence_in_xlsx_an
         assert "LOW N" in row["Flags"]
         assert row["Test Used"] == pairs[row["Group A"], row["Group B"]]["test_used"]
         assert row["Effect size CI"] == expected_intervals[row["Group A"], row["Group B"]]
+    first_pair = pairwise_html_rows[0]
+    workbook_preview = _group_preview_text(worker._report_group_analysis_preview, (output,))
+    assert f"{first_pair['Group A']} (N={first_pair['N A']}) vs {first_pair['Group B']} (N={first_pair['N B']})" in workbook_preview
+    assert f"Open workbook and go to {analysis_sheet_name} for full evidence." in workbook_preview
+    assert workbook_preview.count(" (N=") == 2  # Show one of the three analyzed pairs.
+    dashboard_preview = _group_preview_text(
+        worker._report_group_analysis_preview, (output, Path(worker.html_dashboard_file)),
+    )
+    assert "Open dashboard and choose Group comparison for full evidence." in dashboard_preview
 
     if level == "light":
         standalone_html = tmp_path / "standalone.html"

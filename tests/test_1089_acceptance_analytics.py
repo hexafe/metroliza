@@ -281,6 +281,7 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
             assert (result["REF-SHARED"]["B4"].value, result["REF-SHARED"]["B5"].value) == ("=(B1+B2)", "=(B1+B3)")
             assert sum(bool(result[sheet]._charts) for sheet in result.sheetnames) >= 2
             assert any(name.endswith("_summary") for name in result.sheetnames)
+            assert "Group Analysis" not in result.sheetnames  # Manual companion analysis is in HTML.
             scope_rows = tuple(result["REPORT SCOPE"].values)
             scope = dict(scope_rows)
             warnings = tuple(value for label, value in scope_rows if label == "Warning")
@@ -314,6 +315,17 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         assert (comparison["Group A"], comparison["Group B"]) == ("Batch A", "Batch B")
         assert comparison["Test Used"] == "insufficient_n"
         assert comparison["P Value"] is None and "LOW N" in comparison["Flags"]
+        preview = export.last_result_row.summary.text()
+        assert "Group Analysis preview · one pair" in preview
+        assert "SMOKE FEATURE - X" in preview
+        assert f"Batch A (N={comparison['N A']}) vs Batch B (N={comparison['N B']})" in preview
+        assert "LOW N" in preview
+        assert "Open dashboard and choose Group comparison for full evidence." in preview
+        assert export.last_result_row.summary.textFormat() == Qt.TextFormat.PlainText
+        assert export.last_result_row.summary.accessibleName() == "Last export summary"
+        accessible_preview = export.last_result_row.summary.accessibleDescription()
+        assert accessible_preview.startswith("Group Analysis preview · one pair")
+        assert preview.endswith(accessible_preview)
         measurement_structure = _assert_published_measurement_parity(workbook, content, unreferenced_report)
         assert len(completion) == 1
         gui_scope = completion[0]["report_scope_text"]
@@ -573,6 +585,86 @@ def test_grouping_can_select_and_apply_two_named_groups_to_export(tmp_path, monk
     finally:
         dialog.close()
         parent.close()
+
+
+def _equal_measurement_group_rows(groups, references=("REF-A",)):
+    return [
+        {"REFERENCE": reference, "HEADER - AX": "Width - X", "GROUP": group,
+         "MEAS": 10.05, "NOMINAL": 10.0, "USL": 10.5, "LSL": 9.5}
+        for reference in references
+        for group in groups
+        for _ in range(5)
+    ]
+
+
+def test_group_preview_keeps_supported_labels_and_characteristic_with_long_reference():
+    from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
+
+    groups = ("Same group prefix " + "A" * 58 + "East", "Same group prefix " + "A" * 58 + "West")
+    assert len(groups[0]) == len(groups[1]) == 80
+    payload = build_group_analysis_payload(_equal_measurement_group_rows(groups, ("A" * 105, "Z")))
+    preview = project_report_group_analysis_preview(payload, workbook_sheet_name=None)
+    assert all(f"{name} (N=5)" in preview.text for name in groups)
+    assert "Width - X" in preview.text
+
+
+def test_group_preview_hides_ambiguous_shortened_manual_labels():
+    from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
+
+    groups = ("L" * 80 + "East" + "R" * 80, "L" * 80 + "West" + "R" * 80)
+    payload = build_group_analysis_payload(_equal_measurement_group_rows(groups))
+    assert len(payload["metric_rows"][0]["pairwise_rows"]) == 1
+    assert project_report_group_analysis_preview(payload, workbook_sheet_name=None) is None
+
+
+@pytest.mark.parametrize("west_suffix", ["Z", "Y"])
+def test_group_preview_checks_shortened_labels_against_the_third_group(west_suffix):
+    from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
+
+    prefix = "A" * 39
+    east = prefix + "East" + "Z" * 40
+    north = prefix + "North"
+    west = prefix + "West" + west_suffix * 40
+    rows = _equal_measurement_group_rows((east, north, west))
+    for row in rows:
+        row["MEAS"] = 9.9 if row["GROUP"] == east else 10.1
+    payload = build_group_analysis_payload(rows, analysis_level="light")
+    metric, = payload["metric_rows"]
+    first, _, third = metric["pairwise_rows"]
+    assert (first["group_a"], first["group_b"], first["difference_label"]) == (east, north, "DIFFERENCE")
+    assert (third["group_a"], third["group_b"], third["difference_label"]) == (north, west, "NO DIFFERENCE")
+    preview = project_report_group_analysis_preview(payload, workbook_sheet_name=None)
+    if west_suffix == "Z":
+        assert preview is None
+    else:
+        assert f"{prefix}…{'Z' * 40} (N=5) vs {north} (N=5)" in preview.text
+        assert preview.text.splitlines()[-1] == "DIFFERENCE"
+
+
+def test_group_preview_does_not_conclude_no_difference_when_dunn_is_unavailable():
+    from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
+
+    payload = build_group_analysis_payload(_equal_measurement_group_rows(("Alpha", "Beta", "Gamma")))
+    metric, = payload["metric_rows"]
+    pair = metric["pairwise_rows"][0]
+    assert pair["p_value"] is None and pair["flags"] == "none"
+    assert "dunn_unavailable" in pair["warnings"]
+    preview = project_report_group_analysis_preview(payload, workbook_sheet_name=None)
+    assert "treat this pair as unresolved" in preview.text
+    assert "NO DIFFERENCE" not in preview.text
+
+
+def test_group_preview_keeps_the_canonical_outcome_when_the_comparison_is_available():
+    from metroliza.exporting.report_group_analysis import project_report_group_analysis_preview
+
+    rows = _equal_measurement_group_rows(("Alpha", "Beta"))
+    for row, value in zip(rows, (9.9, 9.91, 9.92, 9.93, 9.94, 10.1, 10.11, 10.12, 10.13, 10.14), strict=True):
+        row["MEAS"] = value
+    payload = build_group_analysis_payload(rows)
+    pair, = payload["metric_rows"][0]["pairwise_rows"]
+    assert pair["adjusted_p_value"] is not None
+    preview = project_report_group_analysis_preview(payload, workbook_sheet_name=None)
+    assert preview.text.splitlines()[-1] == pair["difference_label"]
 
 
 @pytest.mark.parametrize('missing_reference', [None, '', '   '])

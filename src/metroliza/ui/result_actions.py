@@ -163,6 +163,7 @@ class LastResultRow(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
         self.summary.clear()
+        self.summary.setAccessibleDescription("")
         self.hide()
 
     def mark_source_changed(self):
@@ -171,7 +172,7 @@ class LastResultRow(QWidget):
         if current and not current.endswith(notice):
             self.summary.setText(current + notice)
 
-    def set_result(self, outcome, paths=(), *, counts="", validate=None):
+    def set_result(self, outcome, paths=(), *, counts="", validate=None, accessible_description=""):
         self.clear()
         paths = existing_result_files(paths)
         parts = [self.label, outcome, datetime.now().strftime("%H:%M")]
@@ -179,6 +180,7 @@ class LastResultRow(QWidget):
         if counts:
             parts.append(counts)
         self.summary.setText(" · ".join(parts))
+        self.summary.setAccessibleDescription(accessible_description)
         self.summary.setToolTip("\n".join(str(path) for path in paths))
 
         def add_button(label):

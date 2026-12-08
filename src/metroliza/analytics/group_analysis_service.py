@@ -1,8 +1,13 @@
 """Helpers for workbook-level Group Analysis payload construction.
 
 Metric payload rows emitted by :func:`build_group_analysis_payload` include an
-optional ``chart_payload`` object intended for worksheet writers that render
-embedded chart images.
+optional ``pooled_descriptive_stats`` object with the count, mean, sample
+standard deviation, minimum, and maximum of the finite measurements across
+the populated groups. The combined sample has no group identity. Sample standard
+deviation uses N - 1 and needs at least two measurements.
+
+Metric rows also include an optional ``chart_payload`` object intended for
+worksheet writers that render embedded chart images.
 
 ``chart_payload`` keys:
 * ``groups``: ordered list of ``{'group': str, 'values': list[float]}``
@@ -17,6 +22,8 @@ These fields are additive and optional so existing consumers can ignore them.
 from __future__ import annotations
 
 import math
+import statistics
+from itertools import chain
 
 import numpy as np
 
@@ -1732,6 +1739,30 @@ def _build_metric_descriptive_stage(*, metric_partition):
     }
 
 
+def _pooled_descriptive_stats(grouped_values):
+    """Stream the metric's already-normalized finite measurements across groups."""
+    groups = tuple(values for values in grouped_values.values() if values.size)
+    if not groups:
+        return {'n': 0, 'mean': None, 'std': None, 'min': None, 'max': None}
+
+    total_n = sum(values.size for values in groups)
+    sample_mean = statistics.mean(map(float, chain.from_iterable(groups)))
+    sample_sd = None
+    if total_n > 1:
+        try:
+            sample_sd = statistics.stdev(map(float, chain.from_iterable(groups)))
+        except OverflowError:
+            # The sample SD can exceed the float range even for finite inputs.
+            pass
+    return {
+        'n': total_n,
+        'mean': sample_mean,
+        'std': sample_sd,
+        'min': float(min(values.min() for values in groups)),
+        'max': float(max(values.max() for values in groups)),
+    }
+
+
 def _build_metric_pairwise_stage(*, metric_partition, alpha, correction_method):
     policy = metric_partition['analysis_policy']
     pairwise_rows = (
@@ -1785,6 +1816,7 @@ def _assemble_metric_payload(
     distribution_stage,
     normalized_level,
     include_chart_payloads=True,
+    include_pooled_descriptive_stats=False,
     group_index=None,
 ):
     descriptive_stats = descriptive_stage['descriptive_stats']
@@ -1902,6 +1934,10 @@ def _assemble_metric_payload(
     if group_index:
         _identify_descriptive_groups(descriptive_stats, group_index)
         _identify_pairwise_groups(pairwise_rows, group_index)
+    if include_pooled_descriptive_stats:
+        metric_payload['pooled_descriptive_stats'] = _pooled_descriptive_stats(
+            metric_partition['grouped_values'],
+        )
     return metric_payload
 
 
@@ -1931,6 +1967,7 @@ def build_group_analysis_payload(
     should_cancel=None,
     cancel_check=None,
     include_chart_payloads=True,
+    include_pooled_descriptive_stats=False,
     group_descriptors: tuple[GroupDescriptor, ...] = (),
 ):
     """Assemble Group Analysis, reusing the supplied connection for alias reads when provided."""
@@ -2103,6 +2140,7 @@ def build_group_analysis_payload(
                 distribution_stage=distribution_stage,
                 normalized_level=normalized_level,
                 include_chart_payloads=include_chart_payloads,
+                include_pooled_descriptive_stats=include_pooled_descriptive_stats,
                 group_index=group_index,
             )
         )

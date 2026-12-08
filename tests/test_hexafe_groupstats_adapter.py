@@ -3,6 +3,14 @@ import pytest
 from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric
 
 
+def test_groupstats_adapter_preserves_legacy_capability_fallback_overflow() -> None:
+    with pytest.raises(OverflowError):
+        analyze_group_metric(
+            'Width', {'A': [-1e155], 'B': [1e155]},
+            spec_records=[], backend='python', distribution_diagnostics=False,
+        )
+
+
 def test_groupstats_adapter_exposes_rc3_summary_and_row_adapters() -> None:
     payload = analyze_group_metric(
         "Length",
@@ -17,6 +25,7 @@ def test_groupstats_adapter_exposes_rc3_summary_and_row_adapters() -> None:
     )
 
     assert payload["metric_summary"]["metric"] == "Length"
+    assert "pooled_descriptive_stats" not in payload
     assert payload["correction_method"] == "Holm"
     assert payload["correction_policy"]
     assert payload["backend_requested"] == "python"

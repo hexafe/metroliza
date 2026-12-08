@@ -5196,6 +5196,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             May update UI state, database rows, or in-memory export context.
         """
 
+        self._report_group_analysis_preview = None
         emit_completed_after_cleanup = False
         from metroliza.shared.diagnostic_events import WorkflowOperation, WorkflowStage
         from metroliza.shared.workflow_diagnostics import start_workflow_trace
@@ -6169,9 +6170,14 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         workbook_tables_only = companion_dashboard and bool(group_descriptors)
         backend = self._active_backend or self.get_export_backend()
         workbook = None if dashboard_only_group_analysis else backend.get_workbook(excel_writer)
-        used_sheet_names = set() if dashboard_only_group_analysis else backend.list_sheet_names(excel_writer)
+        used_sheet_names = (
+            set() if dashboard_only_group_analysis
+            else backend.list_sheet_names(excel_writer).union(self._build_expected_sheet_names())
+        )
 
-        from metroliza.exporting.report_group_analysis import analyze_report_groups, prepare_report_group_analysis
+        from metroliza.exporting.report_group_analysis import (
+            analyze_report_groups, prepare_report_group_analysis, project_report_group_analysis_preview,
+        )
 
         measurements = self._build_export_filtered_dataframe()
         grouping = self.prepared_grouping_df
@@ -6230,8 +6236,15 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             return
         finally:
             self._record_stage_timing('group_analysis_payload', time.perf_counter() - payload_start)
+        group_sheet_name = (
+            None if dashboard_only_group_analysis else unique_sheet_name('Group Analysis', used_sheet_names)
+        )
         if payload.get("status") == "ready":
             self._effective_group_scope = payload.get("effective_scope")
+            self._report_group_analysis_preview = project_report_group_analysis_preview(
+                payload,
+                workbook_sheet_name=group_sheet_name if self.export_target != "html_dashboard" else None,
+            )
         if warnings:
             self.completion_metadata.setdefault('group_analysis_warnings', []).extend(warnings)
         if self.generate_html_dashboard:
@@ -6246,7 +6259,6 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 )
             return
 
-        group_sheet_name = unique_sheet_name('Group Analysis', used_sheet_names)
         group_worksheet = workbook.add_worksheet(group_sheet_name)
         self._record_exported_sheet_name(group_sheet_name)
 

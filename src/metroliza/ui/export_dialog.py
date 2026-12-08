@@ -313,6 +313,17 @@ def _completed_report_message_kwargs(metadata, run_result, terminal_failure):
     return {"report_scope_text": scope.completion_text()} if isinstance(scope, ReportExportScope) else {}
 
 
+def _group_preview_text(preview, paths):
+    if preview is None:
+        return ""
+    suffixes = {path.suffix.lower() for path in paths}
+    if suffixes.intersection({".html", ".htm"}):
+        return f"{preview.text}\nOpen dashboard and choose Group comparison for full evidence."
+    if preview.workbook_sheet_name and ".xlsx" in suffixes:
+        return f"{preview.text}\nOpen workbook and go to {preview.workbook_sheet_name} for full evidence."
+    return ""
+
+
 def show_export_result_message(
     parent,
     level,
@@ -2380,12 +2391,16 @@ class ExportDialog(QDialog):
             result.status.value, result.status.value
         )
         paths = export_result_files(result)
-        self.last_result_row.set_result(outcome, paths)
+        completed = result.status.value in {"complete", "complete_with_omissions"}
+        preview = ""
+        if completed and not (outcome_kwargs.get("terminal_failure") or outcome_kwargs.get("cancelled")):
+            preview = _group_preview_text(getattr(self.export_thread, "_report_group_analysis_preview", None), paths)
+        self.last_result_row.set_result(outcome, paths, counts=preview, accessible_description=preview)
         request = getattr(self, "_submitted_export_request", None)
         source_stamp = getattr(self, "_submitted_source_stamp", None)
         self._submitted_export_request = None
         self._submitted_source_stamp = None
-        if request is not None and paths and result.status.value in {"complete", "complete_with_omissions"}:
+        if request is not None and paths and completed:
             self._record_completed_analysis(
                 request, paths, outcome_kwargs.get("completion_metadata") or {}, source_stamp=source_stamp,
             )
