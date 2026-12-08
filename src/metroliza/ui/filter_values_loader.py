@@ -35,12 +35,13 @@ class FilterValuesLoader(QThread):
     values_ready = pyqtSignal(int, object)
     load_failed = pyqtSignal(int, object)
 
-    def __init__(self, request_id, database, filter_query, specs):
+    def __init__(self, request_id, database, filter_query, specs, *, source=None):
         super().__init__()
         self.request_id = request_id
         self.database = database
         self.filter_query = filter_query
         self.specs = specs
+        self.source = source
         self.finished.connect(partial(_retire_loader, self))
 
     def start(self):
@@ -59,7 +60,7 @@ class FilterValuesLoader(QThread):
     def _load(self):
         return load_filter_values(
             self.database, self.filter_query, specs=self.specs,
-            cancelled=self.isInterruptionRequested,
+            cancelled=self.isInterruptionRequested, source=self.source,
         )
 
 

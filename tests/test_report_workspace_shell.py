@@ -1462,6 +1462,109 @@ def _link_test_database(alias, database):
         raise
 
 
+def test_workspace_filter_cancel_preserves_only_nok_export(window, app, tmp_path, monkeypatch):
+    from openpyxl import load_workbook
+    from metroliza.reports.report_repository import ReportRepository
+    from metroliza.shared.filter_state import FilterState
+    from metroliza.ui.filter_values_loader import _RUNNING_LOADERS
+
+    database = _create_workspace_reports(tmp_path, "saved.sqlite", ("OK", "NOK"))
+    ReportRepository(str(database)).update_measurement_fields(2, {"outtol": 0.2})
+    _open_workspace_menu(window, app, monkeypatch, _saved_nok_workspace(tmp_path, database))
+    export = window.export_dialog
+    source = export.workspace_filter_source
+    source.require(database)
+
+    export.open_filter_window()
+    filters = export.filter_window
+    wait_until(app, lambda: not filters._values_loading)
+    assert not filters._values_error
+    assert [filters.reference_list.item(index).text() for index in range(filters.reference_list.count())] == [
+        "SELECT ALL", "NOK",
+    ]
+    filters.cancel_button.click()
+    wait_until(app, lambda: not filters.isVisible() and not _RUNNING_LOADERS)
+    assert export.filter_state == FilterState(status_code_values=("nok",))
+    assert export.workspace_filter_source is source
+    source.require(database)
+
+    output = tmp_path / "after-cancel.xlsx"
+    worker = _submit_workspace_export(export, output, monkeypatch)
+    errors = []
+    worker.error_occurred.connect(errors.append)
+    worker.run()
+    assert errors == []
+    with closing(load_workbook(output, read_only=True)) as workbook:
+        headers, *rows = tuple(workbook["MEASUREMENTS"].values)
+    assert [row[headers.index("REFERENCE")] for row in rows] == ["NOK"]
+
+
+@pytest.mark.parametrize("failure", ("stale_workspace", "unrelated_error", "unbound_source_changed"))
+def test_workspace_filter_choice_failure_shows_recovery(
+    window, app, tmp_path, monkeypatch, caplog, failure,
+):
+    from metroliza.reports.db import DatabaseSourceChanged
+    from metroliza.reports.report_repository import ReportRepository
+    from metroliza.shared.filter_state import FilterState
+    from metroliza.ui import filter_values_loader
+
+    database = _create_workspace_reports(tmp_path, "saved.sqlite", ("OK", "NOK"))
+    ReportRepository(str(database)).update_measurement_fields(2, {"outtol": 0.2})
+    saved = _saved_nok_workspace(tmp_path, database)
+    _open_workspace_menu(window, app, monkeypatch, saved)
+    export = window.export_dialog
+    assert export.filter_state == FilterState(status_code_values=("nok",))
+    assert export.workspace_filter_source is not None
+    export.workspace_filter_source.require(database)
+    if failure == "unbound_source_changed":
+        export.clear_filters()
+        assert export.workspace_filter_source is None
+    source = export.workspace_filter_source
+    query = export.get_filter_query()
+    state = export.filter_state
+
+    if failure == "stale_workspace":
+        replacement = tmp_path / "replacement.sqlite"
+        shutil.copyfile(database, replacement)
+        replacement.replace(database)
+        expected = "The saved filter's database changed. Reopen the workspace to retry."
+    else:
+        error = DatabaseSourceChanged if failure == "unbound_source_changed" else RuntimeError
+
+        def fail(*_args, **_kwargs):
+            raise error(f"Synthetic choice load failure for {database}")
+
+        monkeypatch.setattr(filter_values_loader, "load_filter_values", fail)
+        expected = "Unable to load filter values. Reopen the dialog to retry."
+
+    export.open_filter_window()
+    filters = export.filter_window
+    wait_until(app, lambda: not filters._values_loading and not filter_values_loader._RUNNING_LOADERS)
+    message = filters.filter_summary_label.text()
+    assert not filters.apply_button.isEnabled()
+    assert "saved.sqlite" not in message
+    assert any(record.name == "metroliza.ui.filter_dialog" for record in caplog.records)
+    filters.cancel_button.click()
+    assert not filters.isVisible()
+    assert export.get_filter_query() == query
+    assert export.filter_state == state
+    assert export.workspace_filter_source is source
+    assert message == expected
+
+    if failure == "stale_workspace":
+        _open_workspace_menu(window, app, monkeypatch, saved)
+        export = window.export_dialog
+        recovered_source = export.workspace_filter_source
+        assert recovered_source is not None and recovered_source is not source
+        recovered_source.require(database)
+        export.open_filter_window()
+        filters = export.filter_window
+        wait_until(app, lambda: not filters._values_loading and not filter_values_loader._RUNNING_LOADERS)
+        assert filters.apply_button.isEnabled()
+        assert filters.reference_list.findItems("NOK", Qt.MatchFlag.MatchExactly)
+        filters.cancel_button.click()
+
+
 @pytest.mark.parametrize("alias_mode", ("saved_absolute", "picked_alias", "retarget_pinned"))
 def test_workspace_bound_worker_resolves_verified_database_alias(window, app, tmp_path, monkeypatch, alias_mode):
     from openpyxl import load_workbook

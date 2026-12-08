@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from threading import Lock
 
-from metroliza.reports.db import sqlite_readonly_connection_scope
+from metroliza.reports.db import SQLiteSnapshotBinding, sqlite_readonly_connection_scope
 from metroliza.reports.report_query_service import build_distinct_value_query
 from metroliza.reports.report_schema import ensure_report_schema
 
@@ -105,29 +105,43 @@ def _query_values(connection, filter_query, specs, cancelled):
     return values
 
 
-def load_filter_values(database, filter_query=None, *, specs=FILTER_VALUE_SPECS, cancelled=lambda: False):
+def load_filter_values(
+    database, filter_query=None, *, specs=FILTER_VALUE_SPECS, cancelled=lambda: False,
+    source: SQLiteSnapshotBinding | None = None,
+):
     """Load immutable ordered choices; own all SQLite connections in the caller thread.
 
     A changed file/WAL invalidates all scopes. Only an unchanged read snapshot is
     cached, so a writer racing the load cannot publish an old snapshot as current.
     No connection or Qt object is kept in the process-wide LRU.
+    A bound workspace reads its verified revision without initializing the schema.
     """
     if cancelled():
         raise InterruptedError("Filter loading cancelled")
-    if not str(database or "").strip():
+    if source is not None:
+        source.require(database)
+        path = source.path
+    elif not str(database or "").strip():
         return {attribute: () for attribute, _, _ in specs}
-    path = Path(database).resolve()
+    else:
+        path = Path(database).resolve()
     key = (str(path), filter_query or "", tuple(specs))
     signature = _database_signature(path)
-    cached = _cached_values(key, signature)
-    if cached is not None:
-        return cached
-    ensure_report_schema(str(path))
-    signature = _database_signature(path)
-    with sqlite_readonly_connection_scope(str(path)) as connection:
-        connection.set_progress_handler(lambda: int(cancelled()), 1000)
-        connection.execute("BEGIN")
-        values = _query_values(connection, filter_query, specs, cancelled)
-    if not cancelled() and _database_signature(path) == signature:
+    values = _cached_values(key, signature)
+    cache_miss = values is None
+    if cache_miss:
+        if source is None:
+            ensure_report_schema(str(path))
+            signature = _database_signature(path)
+        with sqlite_readonly_connection_scope(
+            str(path), existing_identity=source.identity if source is not None else None,
+            resolve_path=source is None,
+        ) as connection:
+            connection.set_progress_handler(lambda: int(cancelled()), 1000)
+            connection.execute("BEGIN")
+            values = _query_values(connection, filter_query, specs, cancelled)
+    if source is not None:
+        source.require(database)
+    if cache_miss and not cancelled() and _database_signature(path) == signature:
         _remember_values(key, signature, values)
     return values

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from metroliza.reports import filter_values
+from metroliza.reports.db import DatabaseSourceChanged, SQLiteFileBinding, SQLiteSnapshotBinding
 from metroliza.reports.filter_values import FILTER_VALUE_SPECS, load_filter_values
 from metroliza.reports.report_query_service import (
     build_distinct_value_query, build_measurement_export_query, build_measurement_filter_query,
@@ -276,6 +277,28 @@ def test_cache_invalidates_replacement_and_is_bounded(choices_db, tmp_path):
     for number in range(12):
         load_filter_values(choices_db, build_measurement_filter_query(reference_values=[f"missing-{number}"]))
     assert len(filter_values._CACHE) <= filter_values._CACHE_LIMIT
+
+
+@pytest.mark.parametrize("cached", (False, True), ids=("query", "cache_hit"))
+def test_bound_choices_reject_a_wal_commit_before_return(choices_db, monkeypatch, cached):
+    with closing(sqlite3.connect(choices_db)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        source = SQLiteSnapshotBinding.from_binding(SQLiteFileBinding.capture(choices_db))
+        if cached:
+            assert load_filter_values(choices_db, source=source)["ax_list"] == (" a ", "X", "y")
+        method = "_cached_values" if cached else "_query_values"
+        original = getattr(filter_values, method)
+
+        def choices_then_commit(*args):
+            choices = original(*args)
+            assert choices["ax_list"] == (" a ", "X", "y")
+            writer.execute("UPDATE report_measurements SET ax = 'CHANGED' WHERE report_id = 1")
+            writer.commit()
+            return choices
+
+        monkeypatch.setattr(filter_values, method, choices_then_commit)
+        with pytest.raises(DatabaseSourceChanged, match="The selected database changed"):
+            load_filter_values(choices_db, source=source)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="chmod changes inode ctime only on POSIX")
