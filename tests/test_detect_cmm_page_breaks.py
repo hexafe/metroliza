@@ -1,6 +1,7 @@
 """Synthetic persisted RC1 structure, source identity and read-only guarantees."""
 
 from contextlib import closing
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -78,11 +79,18 @@ def test_detect_cmm_page_breaks_persisted_structure_and_unchanged_database(store
 def test_missing_and_changed_same_name_sources(stored):
     source, pdf, database = stored
     _persist(pdf, database)
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("UPDATE parsed_reports SET parser_version=?", ("1.0.0",))
+        db.commit()
     pdf.write_bytes(pdf.read_bytes() + b"\n% changed synthetic content\n")
     result, = detector.compare_database(database, [source])
     assert result.verdict == "SOURCE_NOT_FOUND"
+    assert result.stored_parser_version == "1.0.0"
+    assert result.stored_parse_backend in ("python", "native")
     pdf.unlink()
-    assert detector.compare_database(database, [source])[0].verdict == "SOURCE_NOT_FOUND"
+    result, = detector.compare_database(database, [source])
+    assert result.verdict == "SOURCE_NOT_FOUND"
+    assert result.reparsed_backend is None
 
 
 @pytest.mark.parametrize("kind", ["zip", "tar"])
@@ -136,8 +144,9 @@ def test_filename_fallback_is_ambiguous_with_multiple_candidates(stored):
 
 
 @pytest.mark.parametrize("extension", ["json", "csv"])
-def test_cli_local_output_and_stdout_privacy(stored, extension, capsys):
+def test_cli_local_output_and_stdout_privacy(stored, extension, capsys, monkeypatch):
     source, pdf, database = stored
+    monkeypatch.setenv("METROLIZA_CMM_PARSER_BACKEND", "python")
     _persist(pdf, database)
     capsys.readouterr()
     output = database.parent / f"comparison.{extension}"
@@ -147,6 +156,10 @@ def test_cli_local_output_and_stdout_privacy(stored, extension, capsys):
     content = output.read_text()
     assert "MATCH" in content and pdf.name in content
     assert "ABC01107" not in content and str(source) not in content
+    row, = json.loads(content) if extension == "json" else csv.DictReader(content.splitlines())
+    assert row["stored_parser_version"] == CMMReportParser.manifest.version
+    assert row["stored_parse_backend"] == "python"
+    assert row["reparsed_backend"] == "python"
     assert detector.main([str(database), str(source), "--output", str(output)]) == 2
 
 
@@ -185,9 +198,10 @@ def test_parser_failure_discloses_no_content(stored, monkeypatch, capsys):
     def fail(*args):
         raise ValueError("sensitive synthetic report text")
 
-    monkeypatch.setattr(detector, "reparse_counts", fail)
+    monkeypatch.setattr(detector._DetectorCMMParser, "parse_measurements", fail)
     result, = detector.compare_database(database, [source])
     assert (result.verdict, result.reason) == ("OTHER_DIFF", "PARSE_FAILED")
+    assert result.reparsed_backend is None
     assert "sensitive" not in repr(result) + capsys.readouterr().out
 
 
@@ -210,6 +224,10 @@ def test_malformed_pdf_cli_is_headless_and_reports_failure(stored):
     pdf.write_bytes(b"synthetic malformed PDF with private marker")
     with closing(sqlite3.connect(database)) as db:
         db.execute("UPDATE source_files SET sha256=?", (hashlib.sha256(pdf.read_bytes()).hexdigest(),))
+        db.execute("UPDATE parsed_reports SET parser_version=?, raw_report_json=?", (
+            "private version marker",
+            json.dumps({"measurement_blocks": 6, "parse_backend": {"unexpected": "private backend marker"}}),
+        ))
         db.commit()
     output = database.parent / "malformed.json"
     before = database.read_bytes(), database.stat().st_mtime_ns
@@ -220,7 +238,14 @@ def test_malformed_pdf_cli_is_headless_and_reports_failure(stored):
          "--output", str(output)], capture_output=True, text=True, timeout=30, check=False,
     )
     assert result.returncode == 0, result.stderr
-    row, = json.loads(output.read_text())
+    content = output.read_text()
+    row, = json.loads(content)
     assert (row["verdict"], row["reason"]) == ("OTHER_DIFF", "PARSE_FAILED")
-    assert "private marker" not in result.stdout + result.stderr + output.read_text()
+    assert row["stored_parser_version"] is None
+    assert row["stored_parse_backend"] is None
+    assert row["reparsed_backend"] is None
+    outward_text = result.stdout + result.stderr + content
+    assert "private marker" not in outward_text
+    assert "private version marker" not in outward_text
+    assert "private backend marker" not in outward_text
     assert (database.read_bytes(), database.stat().st_mtime_ns) == before

@@ -23,7 +23,9 @@ EXTRA_BLOCKS_SUSPECTED is a count heuristic, not proof of RC1 causation. MATCH
 compares counts only, not measurement values. Single-page PDFs are also counted;
 Matched non-CMM reports and parse failures yield OTHER_DIFF with a reason code.
 ZIP/TAR sources use the existing bounded safe extractor in temporary directories.
-Only filenames, IDs, counts, identity method and reason codes leave the detector.
+Output includes filenames, IDs, counts, identity method, reason codes and known
+CMM parser provenance. Unavailable or unrecognized provenance is null in JSON
+and blank in CSV.
 """
 
 from __future__ import annotations
@@ -47,6 +49,9 @@ from metroliza.parsing.preflight import is_supported_report_archive, safe_unpack
 from metroliza.reports.report_metadata_profiles import DEFAULT_CMM_PDF_HEADER_BOX_PROFILE
 
 
+_CMM_PARSER_VERSIONS = frozenset(("1.0.0", "1.1.0", CMMReportParser.manifest.version))
+
+
 @dataclass
 class Comparison:
     report_id: int
@@ -58,6 +63,9 @@ class Comparison:
     reparsed_measurements: int | None
     verdict: str
     reason: str
+    stored_parser_version: str | None = None
+    stored_parse_backend: str | None = None
+    reparsed_backend: str | None = None
 
 
 class _DetectorCMMParser(CMMReportParser):
@@ -82,7 +90,11 @@ def _quiet_parser():
         logging.disable(previous)
 
 
-def reparse_counts(source: Path) -> tuple[int, int]:
+def _known_backend(value: object) -> str | None:
+    return value if isinstance(value, str) and value in ("python", "native") else None
+
+
+def _reparse(source: Path) -> tuple[int, int, str | None]:
     """Run only parser operations in memory, with no repository/DB connection."""
     with _quiet_parser():
         parser = _DetectorCMMParser(str(source), ":memory:", metadata_parsing_mode="light")
@@ -91,7 +103,13 @@ def reparse_counts(source: Path) -> tuple[int, int]:
             raise ValueError("PDF_TEXT_UNAVAILABLE")
         parser.split_text_to_blocks()
         parser.add_tolerances()
-        return len(parser.blocks_text), len(parser.parse_measurements())
+        return len(parser.blocks_text), len(parser.parse_measurements()), _known_backend(parser.parse_backend_used)
+
+
+def reparse_counts(source: Path) -> tuple[int, int]:
+    """Return the block and measurement counts from an in-memory reparse."""
+    blocks, measurements, _backend = _reparse(source)
+    return blocks, measurements
 
 
 def _source_index(sources: list[Path], stack: ExitStack, temp_dir: Path | None):
@@ -140,7 +158,7 @@ def _classify(result, parser_id, digest, candidates) -> None:
         result.verdict, result.reason = "OTHER_DIFF", "UNSUPPORTED_PARSER"
         return
     try:
-        result.reparsed_blocks, result.reparsed_measurements = reparse_counts(candidates[0])
+        result.reparsed_blocks, result.reparsed_measurements, result.reparsed_backend = _reparse(candidates[0])
     except Exception:  # Parser errors must not disclose document text.
         result.verdict, result.reason = "OTHER_DIFF", "PARSE_FAILED"
         return
@@ -161,7 +179,7 @@ def compare_database(database: Path, sources: list[Path], *, temp_dir: Path | No
         # Fixed SQL only: report schema APIs intentionally are not used, because
         # those can ensure/migrate tables even when called by a read workflow.
         reports = db.execute("""
-            SELECT p.id, p.parser_id, p.raw_report_json, s.sha256,
+            SELECT p.id, p.parser_id, p.parser_version, p.raw_report_json, s.sha256,
                    (SELECT l.file_name FROM source_file_locations l
                     WHERE l.source_file_id=p.source_file_id
                     ORDER BY l.is_active DESC, l.id DESC LIMIT 1) AS file_name,
@@ -174,9 +192,11 @@ def compare_database(database: Path, sources: list[Path], *, temp_dir: Path | No
         for report in reports:
             try:
                 raw = json.loads(report["raw_report_json"] or "{}")
-                blocks = raw.get("measurement_blocks") if isinstance(raw, dict) else None
-            except (ValueError, TypeError):
-                blocks = None
+            except (ValueError, TypeError, RecursionError):
+                raw = {}
+            if not isinstance(raw, dict):
+                raw = {}
+            blocks = raw.get("measurement_blocks")
             if type(blocks) is not int or blocks < 0:
                 blocks = None
             name = _basename(report["file_name"] or "")
@@ -185,6 +205,10 @@ def compare_database(database: Path, sources: list[Path], *, temp_dir: Path | No
             candidates = by_hash.get(digest, []) if digest else by_name.get(name, [])
             result = Comparison(report["id"], name, identity, blocks, None,
                                 report["measurement_count"], None, "SOURCE_NOT_FOUND", "NO_SOURCE")
+            if report["parser_id"] == DEFAULT_CMM_PDF_HEADER_BOX_PROFILE.parser_id:
+                version = report["parser_version"]
+                result.stored_parser_version = version if version in _CMM_PARSER_VERSIONS else None
+                result.stored_parse_backend = _known_backend(raw.get("parse_backend"))
             if not candidates:
                 comparisons.append(result)
                 continue
