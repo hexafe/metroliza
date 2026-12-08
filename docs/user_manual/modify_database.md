@@ -283,10 +283,18 @@ The dialog contains an internal **Undo** button in code, but it is not part of t
 
 ## Export a legacy BOM
 
-Use the Python command below to export a legacy BOM Manager database. Install this Metroliza checkout in your Python environment or add its `src` directory to `PYTHONPATH`.
+Follow the [development setup](../../CONTRIBUTING.md#setup), then run the
+export command from the repository root.
 
-```bash
-python -m metroliza.app.legacy_bom_export SOURCE OUTPUT
+```sh
+PYTHONPATH=src python -B -m metroliza.app.legacy_bom_export SOURCE OUTPUT
+```
+
+In PowerShell, run these two commands from the same directory.
+
+```powershell
+$env:PYTHONPATH = "src"
+python -B -m metroliza.app.legacy_bom_export SOURCE OUTPUT
 ```
 
 Supply the path to the existing SQLite database containing the legacy `bom` table as `SOURCE`. The old default was `bom.db` in the directory where you ran BOM Manager. Supply a new `.json` filename in an existing folder as `OUTPUT`. The command refuses an occupied filename.
