@@ -1143,18 +1143,18 @@ def _convert_static_population_layer(
         color=color,
         bounds=image_bounds,
     )
-    traces.pop(population_index)
-    traces.insert(
-        population_index,
-        _static_population_layer_proxy_trace(
-            label=group_label,
-            color=color,
-            image_index=image_index,
-            render_strategy=render_strategy,
-            view_bounds=view_bounds,
-            image_bounds=image_bounds,
-        ),
+    proxy_trace = _static_population_layer_proxy_trace(
+        label=group_label,
+        color=color,
+        image_index=image_index,
+        render_strategy=render_strategy,
+        view_bounds=view_bounds,
+        image_bounds=image_bounds,
     )
+    trace_meta = population_trace.get("meta")
+    if isinstance(trace_meta, dict) and trace_meta.get("dashboard_visual_preserve_color") is True:
+        proxy_trace["meta"]["dashboard_visual_preserve_color"] = True
+    traces[population_index] = proxy_trace
     _apply_static_population_axis_ranges(layout, view_bounds)
     note = (
         f"{group_label} layer rendered as a static image; hover and point selection are unavailable "

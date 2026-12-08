@@ -1905,6 +1905,55 @@ def test_static_group_layer_uses_resolved_dashboard_visual_color(
     assert image["metroliza_static_group_layer_color"] == "#123456"
 
 
+def test_offline_static_group_legend_preserves_only_explicit_group_color(tmp_path) -> None:
+    from PIL import Image
+
+    from metroliza.industrial.industrial_analytics_workflow import run_tabular_file_analytics
+    from metroliza.shared.grouping_contracts import GroupingAssignment
+
+    input_file = tmp_path / "measurements.csv"
+    pd.DataFrame({
+        "Time Stamp": pd.date_range("2026-03-01", periods=8, freq="h"),
+        "Length mm": list(range(10, 18)),
+    }).to_csv(input_file, index=False)
+    grouping = tuple(
+        GroupingAssignment(group=label, report_id=row_id, group_color=color)
+        for row_id, (label, color) in enumerate(
+            [("Assigned", "#d55e00")] * 4 + [("Ordinary", None)] * 4, start=1,
+        )
+    )
+
+    for mode in ("interactive", "static"):
+        output_file = tmp_path / f"{mode}.html"
+        run_tabular_file_analytics(
+            input_file=str(input_file),
+            output_dashboard_file=str(output_file),
+            metric_selection=(ProductionMetricSelection("length_mm"),),
+            grouping_df=grouping,
+            chart_selection=ProductionChartSelection(
+                time_series=True, histogram=False, violin=False, box=False, groupstats=False,
+            ),
+            dashboard_interactivity_options={"large_group_layer_mode": mode},
+        )
+        chart = _embedded_dashboard_charts(output_file.read_text(encoding="utf-8"))[0]
+        spec = chart["plotly_spec"]
+        suffix = " static layer" if mode == "static" else ""
+        traces = {trace["name"]: trace for trace in spec["data"]}
+        assigned = traces[f"Assigned{suffix}"]
+        ordinary = traces[f"Ordinary{suffix}"]
+        assert assigned["marker"]["color"] == "#d55e00"
+        assert ordinary["marker"]["color"].lower() == "#d55e00"
+        assert "dashboard_visual_preserve_color" not in ordinary["meta"]
+        if mode == "static":
+            image = spec["layout"]["images"][assigned["metroliza_static_group_layer_index"]]
+            assert image["metroliza_static_group_layer_color"] == assigned["marker"]["color"]
+            payload = image["source"].removeprefix("data:image/png;base64,")
+            with Image.open(BytesIO(base64.b64decode(payload))) as png:
+                colors = png.convert("RGBA").getcolors(png.width * png.height)
+            assert any(rgba[:3] == (213, 94, 0) and rgba[3] for _count, rgba in colors)
+        assert assigned["meta"].get("dashboard_visual_preserve_color") is True
+
+
 def test_sampled_raw_image_layer_uses_resolved_dashboard_visual_color(
     tmp_path,
     monkeypatch,
