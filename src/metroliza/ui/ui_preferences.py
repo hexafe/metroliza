@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from contextlib import contextmanager
 from typing import Iterator, TypeVar
@@ -12,6 +13,7 @@ from PyQt6.QtCore import QByteArray, QSettings
 T = TypeVar("T")
 _UI_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$")
 _ALLOWED_ROOTS = frozenset({"windows", "theme", "accessibility", "presentation"})
+_FORMAT_ERROR_STORES: set[str] = set()
 _SENSITIVE_SEGMENTS = frozenset(
     {
         "credential",
@@ -56,13 +58,14 @@ class UiPreferences:
         if not str(group or "").strip():
             raise ValueError("UI preference group must not be empty.")
         self._settings = settings
+        self._store_id = _settings_store_id(settings)
         self._schema_version = int(schema_version)
         self._group = str(group).strip()
         self._stored_schema_version: int | None = None
         self._schema_healthy = False
         self._corrupt_keys: set[str] = set()
         self._last_error = ""
-        self._inspect_schema()
+        self._refresh_schema(initialize=True)
 
     @property
     def schema_version(self) -> int:
@@ -102,9 +105,10 @@ class UiPreferences:
             return default
         with self._in_group():
             payload_key = self._payload_key(normalized_key)
-            if not self._settings.contains(payload_key):
-                return default
-            value = self._settings.value(payload_key)
+            present = self._settings.contains(payload_key)
+            value = self._settings.value(payload_key) if present else None
+        if not self._settings_ok() or not present:
+            return default
         effective_type = expected_type
         if effective_type is None and default is not None:
             effective_type = type(default)
@@ -136,7 +140,7 @@ class UiPreferences:
 
     def remove(self, key: str) -> bool:
         normalized_key = _validate_ui_key(key)
-        if not self._schema_healthy:
+        if not self._refresh_schema() or not self._schema_healthy:
             return False
         with self._in_group():
             self._settings.remove(self._payload_key(normalized_key))
@@ -144,56 +148,81 @@ class UiPreferences:
         return self.sync()
 
     def reset(self) -> bool:
-        """Remove this UI group only and initialize a clean current schema."""
+        """Clear the current version's UI preferences after checking the stored schema."""
 
-        if self.schema_is_newer:
+        if not self._refresh_schema() or self.schema_is_newer:
             return False
-        with self._in_group():
-            self._settings.remove("")
-            self._settings.setValue(self.VERSION_KEY, self._schema_version)
-        self._stored_schema_version = self._schema_version
-        self._schema_healthy = True
-        self._corrupt_keys.clear()
-        self._last_error = ""
-        return self.sync()
+        return self._clear_current_schema()
 
     def sync(self) -> bool:
+        if not self._settings_ok():
+            return False
         self._settings.sync()
-        status = self._settings.status()
+        return self._settings_ok()
+
+    def _settings_ok(self, settings: QSettings | None = None) -> bool:
+        settings = self._settings if settings is None else settings
+        status = settings.status()
+        if status is QSettings.Status.FormatError and not settings.organizationName():
+            # Only explicit-path views attribute errors to one store. Qt can reuse
+            # their parsed INI cache without the error status in another view.
+            _FORMAT_ERROR_STORES.add(self._store_id)
         if status is QSettings.Status.NoError:
-            return True
+            if self._store_id not in _FORMAT_ERROR_STORES:
+                return True
+            status = QSettings.Status.FormatError
         self._schema_healthy = False
         self._last_error = f"QSettings status is {status.name}."
         return False
 
-    def _inspect_schema(self) -> None:
-        if self._settings.status() is not QSettings.Status.NoError:
-            self._last_error = f"QSettings status is {self._settings.status().name}."
-            return
-        with self._in_group():
-            if not self._settings.contains(self.VERSION_KEY):
-                self._settings.setValue(self.VERSION_KEY, self._schema_version)
-                raw_version: object = self._schema_version
-            else:
-                raw_version = self._settings.value(self.VERSION_KEY)
-        parsed_version = _strict_positive_int(raw_version)
-        self._stored_schema_version = parsed_version
-        if self.schema_is_newer:
-            self._last_error = "UI preference schema is newer than this application version."
-            return
-        if parsed_version != self._schema_version:
-            self._last_error = "UI preference schema is invalid or incompatible."
-            return
-        self._schema_healthy = self.sync()
+    def _backing_store_ok(self) -> bool:
+        if not self._settings_ok():
+            return False
+        settings = QSettings(self._settings.fileName(), self._settings.format())
+        settings.setFallbacksEnabled(False)
+        # Qt parses INI sections lazily and rewrites the whole file when saving.
+        settings.allKeys()
+        return self._settings_ok(settings)
 
-    def _ensure_current_schema(self) -> bool:
-        if self._schema_healthy:
-            return True
-        if self.schema_is_newer or self._settings.status() is not QSettings.Status.NoError:
+    def _refresh_schema(self, *, initialize: bool = False) -> bool:
+        """Import the stored marker before a mutation and update schema diagnostics."""
+
+        if not self._backing_store_ok() or not self.sync():
             return False
         with self._in_group():
+            initialize_marker = initialize and not self._settings.contains(self.VERSION_KEY)
+            if not self._settings_ok():
+                return False
+            if initialize_marker:
+                self._settings.setValue(self.VERSION_KEY, self._schema_version)
+                if not self.sync():
+                    return False
+                raw_version = self._schema_version
+            else:
+                raw_version = self._settings.value(self.VERSION_KEY)
+                if not self._settings_ok():
+                    return False
+        self._stored_schema_version = _strict_positive_int(raw_version)
+        was_healthy = self._schema_healthy
+        self._schema_healthy = self._stored_schema_version == self._schema_version
+        if self.schema_is_newer:
+            self._last_error = "UI preference schema is newer than this application version."
+        elif not self._schema_healthy:
+            self._last_error = "UI preference schema is invalid or incompatible."
+        elif not was_healthy:
+            self._last_error = ""
+        return True
+
+    def _ensure_current_schema(self) -> bool:
+        if not self._refresh_schema() or self.schema_is_newer:
+            return False
+        return self._schema_healthy or self._clear_current_schema()
+
+    def _clear_current_schema(self) -> bool:
+        with self._in_group():
             self._settings.remove(f"v{self._schema_version}")
-            self._settings.setValue(self.VERSION_KEY, self._schema_version)
+            if not self._schema_healthy:
+                self._settings.setValue(self.VERSION_KEY, self._schema_version)
         self._stored_schema_version = self._schema_version
         self._schema_healthy = True
         self._corrupt_keys.clear()
@@ -210,6 +239,15 @@ class UiPreferences:
             yield
         finally:
             self._settings.endGroup()
+
+
+def _settings_store_id(settings: QSettings) -> str:
+    name = settings.fileName()
+    if os.name == "nt":
+        registry_key = os.path.normcase(name).lstrip("\\")
+        if registry_key.startswith("hkey_"):
+            return f"{settings.format().name}:{registry_key}"
+    return os.path.normcase(os.path.realpath(name))
 
 
 def _validate_ui_key(key: str) -> str:

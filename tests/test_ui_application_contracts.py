@@ -303,6 +303,206 @@ def test_ui_preferences_protect_a_newer_schema_from_write_remove_and_reset(tmp_p
     assert settings_path.read_bytes() == before
 
 
+@pytest.mark.parametrize(("operation", "args"), [
+    ("set", ("theme/mode", "system")),
+    ("remove", ("theme/mode",)),
+    ("reset", ()),
+])
+def test_ui_preferences_recheck_schema_after_another_instance_upgrades(tmp_path, operation, args):
+    settings_path = tmp_path / "upgraded.ini"
+    older = UiPreferences(_settings(settings_path), schema_version=1)
+    assert older.set("theme/mode", "light")
+    newer = UiPreferences(_settings(settings_path), schema_version=2)
+    assert newer.set("theme/mode", "dark")
+    before = settings_path.read_bytes()
+
+    assert not getattr(older, operation)(*args)
+    assert older.schema_is_newer and not older.schema_healthy
+    assert older.stored_schema_version == 2
+    assert "newer" in older.last_error
+    assert older.get("theme/mode", "system") == "system"
+    assert settings_path.read_bytes() == before
+    assert UiPreferences(_settings(settings_path), schema_version=2).get("theme/mode", "system") == "dark"
+
+
+def test_ui_preferences_reset_clears_only_the_current_schema(tmp_path):
+    settings_path = tmp_path / "reset-ui.ini"
+    older = UiPreferences(_settings(settings_path), schema_version=1)
+    assert older.set("theme/mode", "light")
+    settings = _settings(settings_path)
+    settings.setValue("domain/value", "preserve-me")
+    settings.sync()
+    preferences = UiPreferences(_settings(settings_path), schema_version=2)
+    assert preferences.set("theme/mode", "dark")
+
+    assert preferences.reset()
+    assert preferences.schema_healthy
+    assert preferences.get("theme/mode", "system") == "system"
+    reopened = _settings(settings_path)
+    assert reopened.value("metroliza_ui/_schema_version", type=int) == 2
+    assert reopened.value("metroliza_ui/v1/theme/mode") == "light"
+    assert reopened.value("domain/value") == "preserve-me"
+
+
+_MALFORMED_RECENT_SECTION = b"[metroliza_recent]\n_schema_version=1\ninvalid entry\n"
+
+
+@pytest.mark.parametrize("outer_group", ["", "session"], ids=["root", "grouped"])
+def test_ui_preferences_leaves_marker_absent_in_file_with_malformed_sibling_section(tmp_path, outer_group):
+    settings_path = tmp_path / "malformed-recent.ini"
+    settings_path.write_bytes(_MALFORMED_RECENT_SECTION)
+    settings = _settings(settings_path)
+    if outer_group:
+        settings.beginGroup(outer_group)
+
+    preferences = UiPreferences(settings)
+
+    assert settings.group() == outer_group
+    assert settings_path.read_bytes() == _MALFORMED_RECENT_SECTION
+    assert not preferences.schema_healthy
+    assert preferences.stored_schema_version is None
+    assert "FormatError" in preferences.last_error
+
+
+@pytest.mark.parametrize(("operation", "args"), [
+    ("set", ("theme/mode", "system")),
+    ("remove", ("theme/mode",)),
+    ("reset", ()),
+])
+def test_ui_preferences_preserves_a_malformed_sibling_section_on_mutation(tmp_path, operation, args):
+    settings_path = tmp_path / "malformed-recent.ini"
+    preferences = UiPreferences(_settings(settings_path))
+    assert preferences.set("theme/mode", "dark")
+    original = settings_path.read_bytes() + b"\n" + _MALFORMED_RECENT_SECTION
+    settings_path.write_bytes(original)
+
+    changed = getattr(preferences, operation)(*args)
+
+    assert settings_path.read_bytes() == original
+    assert not changed
+    assert not preferences.schema_healthy
+    assert "FormatError" in preferences.last_error
+    assert preferences.get("theme/mode", "system") == "system"
+
+
+def test_ui_preferences_remembers_grouped_format_error_on_retry(tmp_path):
+    settings_path = tmp_path / "malformed-retry.ini"
+    settings = _settings(settings_path)
+    settings.beginGroup("session")
+    preferences = UiPreferences(settings)
+    assert preferences.set("theme/mode", "dark")
+    original = settings_path.read_bytes() + b"\n" + _MALFORMED_RECENT_SECTION
+    settings_path.write_bytes(original)
+
+    for _ in range(2):
+        assert not preferences.set("theme/mode", "light")
+        assert preferences.last_error == "QSettings status is FormatError."
+        assert settings_path.read_bytes() == original
+
+
+@pytest.mark.parametrize("outer_group", ["", "session"], ids=["root", "grouped"])
+def test_ui_preferences_remembers_format_error_in_fresh_store_owner(tmp_path, outer_group):
+    settings_path = tmp_path / "malformed-reopened.ini"
+    original = b"[metroliza_ui]\n_schema_version=1\nv1\\theme\\mode=dark\n\n" + _MALFORMED_RECENT_SECTION
+    settings_path.write_bytes(original)
+    first = UiPreferences(_settings(settings_path))
+    assert first.last_error == "QSettings status is FormatError."
+    alias_parent = tmp_path / "folder"
+    alias_parent.mkdir()
+    settings = _settings(alias_parent / ".." / settings_path.name)
+    if outer_group:
+        settings.beginGroup(outer_group)
+
+    reopened = UiPreferences(settings)
+
+    assert settings_path.read_bytes() == original
+    assert not reopened.set("theme/mode", "light")
+    assert not reopened.remove("theme/mode")
+    assert not reopened.reset()
+    assert not reopened.schema_healthy
+    assert reopened.last_error == "QSettings status is FormatError."
+    assert reopened.get("theme/mode", "system") == "system"
+    assert settings_path.read_bytes() == original
+
+    other_store = UiPreferences(_settings(tmp_path / "healthy.ini"))
+    assert other_store.set("theme/mode", "dark")
+    assert other_store.get("theme/mode", "system") == "dark"
+
+
+@pytest.mark.parametrize("owner_already_observed_error", [False, True], ids=["isolated-scan", "owner-error"])
+def test_ui_preferences_attributes_fallback_format_error_to_the_right_store(tmp_path, owner_already_observed_error):
+    settings_format = QSettings.Format.IniFormat
+    scope = QSettings.Scope.UserScope
+    organization = tmp_path.name
+    settings = QSettings(settings_format, scope, organization, "Metroliza")
+    primary_path = Path(settings.fileName())
+    fallback_path = Path(QSettings(settings_format, scope, organization, "").fileName())
+    primary_path.parent.mkdir(parents=True, exist_ok=True)
+    primary_path.write_bytes(b"[metroliza_ui]\n_schema_version=1\nv1\\theme\\mode=dark\n")
+    fallback_contents = b"[metroliza_ui]\nv1\\theme\\contrast=high\n\n" + _MALFORMED_RECENT_SECTION
+    fallback_path.write_bytes(fallback_contents)
+    if owner_already_observed_error:
+        settings.sync()
+        settings.allKeys()
+        assert settings.status() is QSettings.Status.FormatError
+
+    preferences = UiPreferences(settings)
+
+    if owner_already_observed_error:
+        assert not preferences.set("theme/mode", "light")
+        assert preferences.last_error == "QSettings status is FormatError."
+    else:
+        assert preferences.get("theme/mode", "system") == "dark"
+        assert preferences.get("theme/contrast", "standard") == "high"
+        assert preferences.set("theme/mode", "light")
+
+    explicit_primary = _settings(primary_path)
+    explicit_primary.setFallbacksEnabled(False)
+    primary = UiPreferences(explicit_primary)
+    assert primary.get("theme/mode", "system") == ("dark" if owner_already_observed_error else "light")
+    assert primary.set("theme/mode", "system")
+    assert fallback_path.read_bytes() == fallback_contents
+
+    if not owner_already_observed_error:
+        fallback = UiPreferences(_settings(fallback_path))
+        for _ in range(2):
+            assert not fallback.set("theme/mode", "dark")
+            assert fallback.last_error == "QSettings status is FormatError."
+            assert fallback_path.read_bytes() == fallback_contents
+
+
+@pytest.mark.parametrize("marker", [b"_schema_version=1\n", b""], ids=["valid-marker", "missing-marker"])
+def test_main_window_keeps_malformed_preferences_on_disk(tmp_path, qapplication_session, marker):
+    from metroliza.ui.main_window import MainWindow
+
+    settings_path = tmp_path / "malformed.ini"
+    original = b"[metroliza_ui]\n" + marker + b"v1\\theme\\mode=dark\ninvalid entry\n"
+    settings_path.write_bytes(original)
+    preferences = UiPreferences(_settings(settings_path))
+
+    assert settings_path.read_bytes() == original
+    assert not preferences.schema_healthy
+    assert "FormatError" in preferences.last_error
+    assert preferences.get("theme/mode", "system") == "system"
+    assert not preferences.set("theme/mode", "light")
+    assert not preferences.remove("theme/mode")
+    assert not preferences.reset()
+
+    window = MainWindow("synthetic", None, ui_preferences=preferences)
+    try:
+        window.show()
+        qapplication_session.processEvents()
+        assert window.workspace_notice_label.isVisible()
+        assert "could not be restored" in window.workspace_notice_label.text()
+        assert window.theme_actions["system"].isChecked()
+        assert window.close()
+        assert settings_path.read_bytes() == original
+    finally:
+        window.close()
+        window.deleteLater()
+        _flush_deferred_deletes(qapplication_session)
+
+
 @pytest.mark.parametrize(("schema_marker", "notice"), [
     ("²", "could not be restored"), ("8" * 4500, "could not be restored"), (9, "newer version"),
 ], ids=["superscript", "oversized", "newer"])
