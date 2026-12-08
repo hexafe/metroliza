@@ -1321,6 +1321,94 @@ def test_sqlite_shared_filter_specs_match_pandas_and_escape_like_wildcards(tmp_p
         cleanup_tabular_load_result(result)
 
 
+@pytest.mark.parametrize(
+    ("grouping_filter", "expected_params", "expected_ids"),
+    [
+        (TextFilterSpec("label", "equals", "sAMPLE"), ("sample",), [1, 2]),
+        (TextFilterSpec("label", "equals", "Sample", case_sensitive=True), ("Sample",), [1]),
+        (TextFilterSpec("label", "not_equals", "sAMPLE"), ("sample",), [3, 4, 5, 6, 7]),
+        (TextFilterSpec("label", "contains", r"\_%"), (r"%\\\_\%%",), [5]),
+        (MembershipFilterSpec("label", ("other", "Sample*_%")), ("other", r"sample%\_\%"), [3, 5, 6]),
+        (
+            MembershipFilterSpec("label", ("other", "Sample*_%"), negate=True),
+            ("other", r"sample%\_\%"), [1, 2, 4, 7],
+        ),
+        ('label = "sAMPLE" OR label IN ("Other")', ("sample", "other"), [1, 2, 6]),
+    ],
+)
+def test_public_sqlite_grouping_filter_runs_on_plain_connection(grouping_filter, expected_params, expected_ids):
+    labels = ["Sample", "sample", "Sample_%", "Samplexx", r"Sample\_%", "Other", None]
+    compiled = compile_tabular_sqlite_grouping_filter(("label",), grouping_filter)
+    assert compiled.params == expected_params
+    assert compiled.columns == ("label",)
+
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.execute("CREATE TABLE probe (label TEXT)")
+        conn.executemany("INSERT INTO probe VALUES (?)", [(label,) for label in labels])
+        rows = conn.execute(
+            f"SELECT rowid FROM probe WHERE {compiled.clause} ORDER BY rowid", compiled.params,
+        ).fetchall()
+    assert [row_id for (row_id,) in rows] == expected_ids
+
+
+def test_tabular_unicode_text_filters_select_same_rows_in_both_backends(tmp_path) -> None:
+    labels = ["Straße", "STRASSE", "strasse", "xStraße_%", "Straße_%", "_%Straße",
+              "ŁÓDŹ", "LODZ", None]
+    input_file = tmp_path / "unicode_filters.csv"
+    pd.DataFrame({"Label": labels, "Metric": range(len(labels))}).to_csv(input_file, index=False)
+    memory = TabularAnalyticsLoadResult(
+        dataframe=pd.DataFrame({"label": labels, "source_row_number": range(1, len(labels) + 1)}),
+        metric_candidates=(),
+        column_mapping={"Label": "label"},
+    )
+    cached = load_tabular_analytics_file(input_file, force_sqlite=True)
+    try:
+        assert memory.storage_mode == "dataframe" and memory.sqlite_store is None
+        assert cached.storage_mode == "sqlite" and cached.sqlite_store is not None
+        for expression, expected in (
+            ('Label = "strasse"', [1, 2, 3]),
+            ('Label != "strasse"', [4, 5, 6, 7, 8, 9]),
+            ('Label = "łódź"', [7]),
+            ('Label = "strasse*"', [1, 2, 3, 5]),
+            ('Label IN ("strasse", "łódź")', [1, 2, 3, 7]),
+            ('Label NOT IN ("strasse*", "łódź")', [4, 6, 8, 9]),
+            ('Label = "strasse" OR Label IN ("łódź")', [1, 2, 3, 7]),
+        ):
+            for loaded in (memory, cached):
+                result = materialize_tabular_dataframe(
+                    loaded, row_filter_expression=expression, required_columns=("source_row_number",),
+                )
+                assert result.dataframe["source_row_number"].tolist() == expected, (
+                    loaded.storage_mode, expression
+                )
+
+        for spec, expected in (
+            (TextFilterSpec("label", "contains", "strasse_%"), [4, 5]),
+            (TextFilterSpec("label", "not_contains", "strasse_%"), [1, 2, 3, 6, 7, 8, 9]),
+            (TextFilterSpec("label", "starts_with", "strasse"), [1, 2, 3, 5]),
+            (TextFilterSpec("label", "ends_with", "strasse"), [1, 2, 3, 6]),
+            (TextFilterSpec("label", "equals", "Straße", case_sensitive=True), [1]),
+            (TextFilterSpec("label", "is_blank"), [9]),
+            (MembershipFilterSpec("label", ("strasse", "łódź")), [1, 2, 3, 7]),
+        ):
+            assert memory.dataframe.loc[spec.mask(memory.dataframe), "source_row_number"].tolist() == expected
+            assert cached.sqlite_store.row_ids(grouping_filter=(spec,)) == expected, spec
+
+        expression = 'Label = "strasse" OR Label IN ("łódź")'
+        assert cached.sqlite_store.row_ids(grouping_filter=expression) == [1, 2, 3, 7]
+        compiled = compile_tabular_sqlite_grouping_filter(
+            cached.sqlite_store.columns, expression, unicode_casefold=True,
+        )
+        assert cached.sqlite_store.row_ids(grouping_filter=compiled) == [1, 2, 3, 7]
+
+        scope = {"grouping_filter_expression": 'Label = "strasse"', "columns": ("source_row_number",)}
+        assert sorted(cached.sqlite_store.read_query_result(**scope).column("source_row_number")) == [1, 2, 3]
+        batches = cached.sqlite_store.iter_row_batches(batch_size=2, **scope)
+        assert sorted(row_id for batch in batches for (row_id,) in batch.rows) == [1, 2, 3]
+    finally:
+        cleanup_tabular_load_result(cached)
+
+
 def test_sqlite_grouping_filter_rejects_unknown_columns_before_execution(tmp_path) -> None:
     input_file = tmp_path / "sqlite_unknown_filter_column.csv"
     pd.DataFrame({"Station": ["A", "B"], "Length mm": [10.0, 10.1]}).to_csv(
