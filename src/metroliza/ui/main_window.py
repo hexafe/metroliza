@@ -543,6 +543,7 @@ class MainWindow(QMainWindow):
         self.save_workspace_action = self.file_menu.addAction("Save workspace…", self._save_workspace_file)
         self.open_workspace_action = self.file_menu.addAction("Open workspace…", self._open_workspace_file)
         self.file_menu.addAction("Analysis history…", self._open_analysis_history)
+        self.verify_bundle_action = self.file_menu.addAction(self.tr("Verify results bundle…"), self._verify_bundle)
         self.record_analysis_history_action = self.file_menu.addAction(self.tr("Record analysis history"))
         self.record_analysis_history_action.setCheckable(True)
         self.record_analysis_history_action.triggered.connect(self._set_history_recording)
@@ -867,6 +868,35 @@ class MainWindow(QMainWindow):
             "analysis_history", lambda _snapshot: AnalysisHistoryDialog(self), context_fields=frozenset(),
         )
         dialog.reload()
+
+    def _verify_bundle(self):
+        if not self.verify_bundle_action.isEnabled():
+            return
+        window_id = "results_bundle_verification"
+        if self.window_coordinator.get(window_id) is not None:
+            self.window_coordinator.open_modeless(window_id)
+            return
+
+        self.verify_bundle_action.setEnabled(False)
+        path, _ = QFileDialog.getOpenFileName(
+            self, self.tr("Verify results bundle"), "", self.tr("ZIP archives (*.zip)"),
+        )
+        if not path:
+            self.verify_bundle_action.setEnabled(True)
+            return
+
+        from metroliza.ui.bundle_verification_dialog import BundleVerificationDialog
+
+        dialog = self._open_coordinated_window(
+            window_id, lambda _snapshot: BundleVerificationDialog(self), context_fields=frozenset(),
+        )
+        dialog.verify(path, self, MainWindow._bundle_verification_finished)
+
+    def _bundle_verification_finished(self, task):
+        from metroliza.ui.detached_threads import run_when_finished
+
+        self.verify_bundle_action.setEnabled(True)
+        run_when_finished((task,), task.deleteLater)
 
     def _record_analysis(self, receipt):
         from metroliza.app.analysis_history import record_analysis

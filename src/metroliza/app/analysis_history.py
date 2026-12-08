@@ -57,6 +57,7 @@ class BundleVerification(StrEnum):
     UNSUPPORTED = "unsupported"
     MEMBER_MISMATCH = "member_mismatch"
     HASH_MISMATCH = "hash_mismatch"
+    CANCELLED = "cancelled"
 
 
 def _history_directory():
@@ -424,7 +425,18 @@ def _read_bundle_manifest(archive, member):
     return document
 
 
-def _verify_bundle_contents(archive):
+def _bundle_member_checksum(archive, member, cancelled):
+    digest = hashlib.sha256()
+    with archive.open(member) as stream:
+        while cancelled is None or not cancelled():
+            block = stream.read(_BUNDLE_CHUNK_BYTES)
+            if not block:
+                return digest.hexdigest()
+            digest.update(block)
+    return None
+
+
+def _verify_bundle_contents(archive, cancelled):
     entries = _bundle_members(archive)
     manifest = entries.pop(_BUNDLE_MANIFEST_NAME, None)
     if manifest is None:
@@ -439,23 +451,24 @@ def _verify_bundle_contents(archive):
     if entries.keys() != digests.keys():
         return BundleVerification.MEMBER_MISMATCH
     for name, member in entries.items():
-        digest = hashlib.sha256()
-        with archive.open(member) as stream:
-            for block in iter(lambda: stream.read(_BUNDLE_CHUNK_BYTES), b""):
-                digest.update(block)
-        if digest.hexdigest() != digests[name]:
+        checksum = _bundle_member_checksum(archive, member, cancelled)
+        if checksum is None:
+            return BundleVerification.CANCELLED
+        if checksum != digests[name]:
             return BundleVerification.HASH_MISMATCH
     return BundleVerification.VERIFIED
 
 
-def verify_results_bundle(path) -> BundleVerification:
-    """Read and hash members of a results ZIP without extracting or opening them as outputs."""
+def verify_results_bundle(path, *, cancelled=None) -> BundleVerification:
+    """Verify a ZIP without extraction, with optional cancellation between reads."""
+    if cancelled is not None and cancelled():
+        return BundleVerification.CANCELLED
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         with _BundleArchiveReader(os.fdopen(os.open(path, flags), "rb", buffering=0)) as source:
             if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
                 return BundleVerification.INVALID
             with ZipFile(source) as archive:
-                return _verify_bundle_contents(archive)
+                return _verify_bundle_contents(archive, cancelled)
     except (BadZipFile, EOFError, OSError, RecursionError, RuntimeError, ValueError, ZlibError):
         return BundleVerification.INVALID
