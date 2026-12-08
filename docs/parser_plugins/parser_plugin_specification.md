@@ -98,7 +98,8 @@ Required package files:
 
 - `handoff_manifest.json` with `schema_version`, `package_type`, `plugin_id`,
   `display_name`, `source_format`, `allowed_outputs`, validation commands,
-  prompt order, and runtime persistence boundary.
+  prompt order, and runtime persistence boundary. The manifest's `schema_version`
+  must be the JSON integer `1`.
 - `contracts/00_read_this_first.md` with the package target and hard
   boundaries.
 - `contracts/01_parser_api_contract.md` with the API snippets for
@@ -206,7 +207,8 @@ that:
 
 Required top-level sections:
 
-- `schema_version`
+- `schema_version` must be the YAML integer `1` (base profile) or `2` (supports
+  a declared `source_unit` capture).
 - `plugin`
 - `probe`
 - `extraction`
