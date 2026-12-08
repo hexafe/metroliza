@@ -24,15 +24,15 @@ TEST_LEGACY_REFERENCE_BUDGET_BY_AREA = {
     "analytics": 0,
     "app": 5,
     "charts": 20,
-    "exporting": 128,
+    "exporting": 114,
     "industrial": 75,
     "native_bridges": 0,
     "parsing": 84,
     "reports": 3,
-    "resources": 2,
-    "shared": 122,
+    "resources": 0,
+    "shared": 114,
     "tabular": 14,
-    "ui": 215,
+    "ui": 141,
 }
 CYCLIC_CANONICAL_PACKAGE_BUDGET = 4
 TEST_LEGACY_REFERENCE_EXCLUDED_FILES = {

@@ -7,8 +7,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
-from modules.contracts import validate_export_options
-from modules.export_preset_utils import (
+from metroliza.shared.contracts import validate_export_options
+from metroliza.exporting.export_preset_utils import (
     EXPORT_PRESET_DEFAULT,
     EXPORT_PRESET_FAST_DIAGNOSTICS,
     EXPORT_PRESET_FULL_REPORT,
@@ -47,7 +47,7 @@ class TestExportPresetSerialization(unittest.TestCase):
             config_path.parent.mkdir(parents=True, exist_ok=True)
             config_path.write_text('{"selected_preset":', encoding='utf-8')
 
-            with patch('modules.export_preset_utils.logger.warning') as warning_mock:
+            with patch('metroliza.exporting.export_preset_utils.logger.warning') as warning_mock:
                 loaded = load_export_dialog_config(config_path)
 
             self.assertEqual({}, loaded)
@@ -63,7 +63,7 @@ class TestExportPresetSerialization(unittest.TestCase):
             config_path.write_text('{}', encoding='utf-8')
 
             with patch('pathlib.Path.open', side_effect=OSError('permission denied')):
-                with patch('modules.export_preset_utils.logger.warning') as warning_mock:
+                with patch('metroliza.exporting.export_preset_utils.logger.warning') as warning_mock:
                     loaded = load_export_dialog_config(config_path)
 
             self.assertEqual({}, loaded)
@@ -88,7 +88,7 @@ class TestExportPresetOptionMapping(unittest.TestCase):
 
 
     def test_preset_labels_match_export_dialog_copy(self):
-        from modules.export_preset_utils import get_export_preset_label
+        from metroliza.exporting.export_preset_utils import get_export_preset_label
 
         self.assertEqual(get_export_preset_label(EXPORT_PRESET_FAST_DIAGNOSTICS), 'Main plots')
         self.assertEqual(get_export_preset_label(EXPORT_PRESET_FULL_REPORT), 'Extended plots')
@@ -132,17 +132,13 @@ class _ExportPresetFlowStubCase(unittest.TestCase):
                 'PyQt6.QtCore',
                 'PyQt6.QtGui',
                 'PyQt6.QtWidgets',
-                'modules.base64_encoded_files',
-                'modules.export_data_thread',
-                'modules.filter_dialog',
-                'modules.data_grouping',
-                'modules.custom_logger',
-                'modules.export_dialog',
+                'metroliza.resources.base64_encoded_files',
                 'metroliza.exporting.export_data_thread',
                 'metroliza.ui.filter_dialog',
                 'metroliza.ui.data_grouping',
                 'metroliza.shared.custom_logger',
                 'metroliza.ui.export_dialog',
+                'modules.export_dialog',
             ]
         }
         # Imports also bind children on their parent packages. Restoring only
@@ -153,10 +149,6 @@ class _ExportPresetFlowStubCase(unittest.TestCase):
             for name in cls._saved_modules
         }
         cls._saved_module_attrs = {
-            ('modules.export_data_thread', 'ExportDataThread'): getattr(sys.modules.get('modules.export_data_thread'), 'ExportDataThread', cls._missing),
-            ('modules.filter_dialog', 'FilterDialog'): getattr(sys.modules.get('modules.filter_dialog'), 'FilterDialog', cls._missing),
-            ('modules.data_grouping', 'DataGrouping'): getattr(sys.modules.get('modules.data_grouping'), 'DataGrouping', cls._missing),
-            ('modules.custom_logger', 'CustomLogger'): getattr(sys.modules.get('modules.custom_logger'), 'CustomLogger', cls._missing),
             ('metroliza.exporting.export_data_thread', 'ExportDataThread'): getattr(sys.modules.get('metroliza.exporting.export_data_thread'), 'ExportDataThread', cls._missing),
             ('metroliza.ui.filter_dialog', 'FilterDialog'): getattr(sys.modules.get('metroliza.ui.filter_dialog'), 'FilterDialog', cls._missing),
             ('metroliza.ui.data_grouping', 'DataGrouping'): getattr(sys.modules.get('metroliza.ui.data_grouping'), 'DataGrouping', cls._missing),
@@ -221,11 +213,7 @@ class _ExportPresetFlowStubCase(unittest.TestCase):
         sys.modules['PyQt6.QtWidgets'] = qtwidgets_stub
 
         for module_name in [
-            'modules.base64_encoded_files',
-            'modules.export_data_thread',
-            'modules.filter_dialog',
-            'modules.data_grouping',
-            'modules.custom_logger',
+            'metroliza.resources.base64_encoded_files',
             'metroliza.exporting.export_data_thread',
             'metroliza.ui.filter_dialog',
             'metroliza.ui.data_grouping',
@@ -234,10 +222,6 @@ class _ExportPresetFlowStubCase(unittest.TestCase):
             if module_name not in sys.modules:
                 sys.modules[module_name] = types.ModuleType(module_name)
 
-        sys.modules['modules.export_data_thread'].ExportDataThread = object
-        sys.modules['modules.filter_dialog'].FilterDialog = object
-        sys.modules['modules.data_grouping'].DataGrouping = object
-        sys.modules['modules.custom_logger'].CustomLogger = object
         sys.modules['metroliza.exporting.export_data_thread'].ExportDataThread = object
         sys.modules['metroliza.ui.filter_dialog'].FilterDialog = object
         sys.modules['metroliza.ui.data_grouping'].DataGrouping = object
@@ -337,7 +321,7 @@ def test_export_preset_stub_cleanup_restores_import_state(monkeypatch, preloaded
 
 class TestExportPresetFlowIntegration(_ExportPresetFlowStubCase):
     def test_selected_preset_changes_payload_deterministically(self):
-        from modules.export_dialog import build_export_options_payload
+        from metroliza.ui.export_dialog import build_export_options_payload
 
         fast_payload = validate_export_options(
             build_export_options_payload(
@@ -370,7 +354,7 @@ class TestExportPresetFlowIntegration(_ExportPresetFlowStubCase):
 
 class TestExportDialogPresetApplication(_ExportPresetFlowStubCase):
     def test_apply_selected_preset_updates_only_preset_owned_controls(self):
-        from modules.export_dialog import ExportDialog
+        from metroliza.ui.export_dialog import ExportDialog
 
         class _FakeCombo:
             def __init__(self, value):
@@ -428,7 +412,7 @@ class TestExportDialogPresetApplication(_ExportPresetFlowStubCase):
 
 class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
     def test_google_success_includes_local_output_and_google_sheet_url(self):
-        from modules.export_dialog import build_export_completion_message
+        from metroliza.ui.export_dialog import build_export_completion_message
 
         metadata = {
             'converted_url': 'https://docs.google.com/spreadsheets/d/abc/edit',
@@ -450,7 +434,7 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
         self.assertNotIn('file://', message)
 
     def test_google_fallback_promotes_warning_dialog(self):
-        from modules.export_dialog import build_export_completion_message
+        from metroliza.ui.export_dialog import build_export_completion_message
 
         metadata = {
             'fallback_message': 'Google export failed; using local .xlsx fallback: out.xlsx',
@@ -472,7 +456,7 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
         self.assertNotIn('file://', message)
 
     def test_google_fallback_only_shows_conversion_partial_message(self):
-        from modules.export_dialog import build_export_completion_message
+        from metroliza.ui.export_dialog import build_export_completion_message
 
         metadata = {
             'fallback_message': 'Google export failed; using local .xlsx fallback: out.xlsx',
@@ -492,7 +476,7 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
         self.assertIn('Google Sheets conversion was not completed', message)
 
     def test_google_empty_metadata_defaults_to_standard_success_message(self):
-        from modules.export_dialog import build_export_completion_message
+        from metroliza.ui.export_dialog import build_export_completion_message
 
         level, title, message = build_export_completion_message(
             excel_file='out.xlsx',
@@ -507,7 +491,7 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
 
 
     def test_link_formatting_converts_google_urls_to_anchors(self):
-        from modules.export_dialog import format_message_with_clickable_links
+        from metroliza.ui.export_dialog import format_message_with_clickable_links
 
         formatted = format_message_with_clickable_links(
             'Google Sheet: https://docs.google.com/spreadsheets/d/abc/edit'
@@ -517,7 +501,7 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
         self.assertNotIn('drive.google.com/file/d/abc/view', formatted)
 
     def test_link_formatting_escapes_html_before_linking(self):
-        from modules.export_dialog import format_message_with_clickable_links
+        from metroliza.ui.export_dialog import format_message_with_clickable_links
 
         formatted = format_message_with_clickable_links('Result <ok> https://example.com')
 
@@ -525,27 +509,27 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
         self.assertIn('<a href="https://example.com">https://example.com</a>', formatted)
 
     def test_link_formatting_also_converts_file_urls_to_anchors(self):
-        from modules.export_dialog import format_message_with_clickable_links
+        from metroliza.ui.export_dialog import format_message_with_clickable_links
 
         formatted = format_message_with_clickable_links('Export file: file:///tmp/out.xlsx')
 
         self.assertIn('<a href="file:///tmp/out.xlsx" title="file:///tmp/out.xlsx">out.xlsx</a>', formatted)
 
     def test_build_export_directory_link_line_points_to_file(self):
-        from modules.export_dialog import build_export_directory_link_line
+        from metroliza.ui.export_dialog import build_export_directory_link_line
 
         expected_file_uri = Path('out.xlsx').resolve().as_uri()
         self.assertEqual(build_export_directory_link_line('out.xlsx'), f'Export file: {expected_file_uri}')
 
 
     def test_build_export_folder_link_line_points_to_parent_directory(self):
-        from modules.export_dialog import build_export_folder_link_line
+        from metroliza.ui.export_dialog import build_export_folder_link_line
 
         expected_folder_uri = Path('out.xlsx').resolve().parent.as_uri()
         self.assertEqual(build_export_folder_link_line('out.xlsx'), f'Export folder: {expected_folder_uri}')
 
     def test_google_fallback_still_includes_google_url_when_available(self):
-        from modules.export_dialog import build_export_completion_message
+        from metroliza.ui.export_dialog import build_export_completion_message
 
         metadata = {
             'fallback_message': 'Google conversion completed with warnings; local xlsx remains fallback.',
@@ -565,7 +549,7 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
         self.assertIn('Google Sheet: https://docs.google.com/spreadsheets/d/abc/edit', message)
 
     def test_excel_target_message_uses_standard_success_copy_even_with_google_metadata(self):
-        from modules.export_dialog import build_export_completion_message
+        from metroliza.ui.export_dialog import build_export_completion_message
 
         metadata = {
             'converted_url': 'https://docs.google.com/spreadsheets/d/abc/edit',
@@ -605,7 +589,7 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
         self.assertIn('Show Details', message)
 
     def test_completion_message_ignores_backend_diagnostics_when_present(self):
-        from modules.export_dialog import build_export_completion_message
+        from metroliza.ui.export_dialog import build_export_completion_message
 
         metadata = {
             'backend_diagnostics_lines': [
@@ -625,7 +609,7 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
         self.assertNotIn('file://', message)
 
     def test_completion_message_includes_html_dashboard_link_without_assets(self):
-        from modules.export_dialog import build_export_completion_message
+        from metroliza.ui.export_dialog import build_export_completion_message
 
         metadata = {
             'html_dashboard_path': 'out_dashboard.html',
@@ -642,7 +626,7 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
         self.assertNotIn('file://', message)
 
     def test_completion_message_for_html_only_uses_dashboard_link_only(self):
-        from modules.export_dialog import build_export_completion_message
+        from metroliza.ui.export_dialog import build_export_completion_message
 
         metadata = {
             'html_dashboard_path': 'dashboard.html',
@@ -661,7 +645,7 @@ class TestExportCompletionMessaging(_ExportPresetFlowStubCase):
 
 class TestExportTargetSelection(_ExportPresetFlowStubCase):
     def test_selected_export_target_defaults_to_excel(self):
-        from modules.export_dialog import ExportDialog
+        from metroliza.ui.export_dialog import ExportDialog
 
         dialog = ExportDialog.__new__(ExportDialog)
 
@@ -679,7 +663,7 @@ class TestExportTargetSelection(_ExportPresetFlowStubCase):
         self.assertEqual(dialog._selected_export_target(), 'google_sheets_drive_convert')
 
     def test_selected_export_target_prefers_html_only(self):
-        from modules.export_dialog import ExportDialog
+        from metroliza.ui.export_dialog import ExportDialog
 
         dialog = ExportDialog.__new__(ExportDialog)
 
@@ -701,18 +685,18 @@ class TestExportTargetSelection(_ExportPresetFlowStubCase):
 
 class TestRevealFileInExplorer(_ExportPresetFlowStubCase):
     def test_reveal_file_in_explorer_raises_for_missing_file(self):
-        from modules.export_dialog import reveal_file_in_explorer
+        from metroliza.ui.export_dialog import reveal_file_in_explorer
 
         with self.assertRaises(FileNotFoundError):
             reveal_file_in_explorer('does-not-exist.xlsx')
 
     def test_reveal_file_in_explorer_windows_uses_select(self):
-        from modules.export_dialog import reveal_file_in_explorer
+        from metroliza.ui.export_dialog import reveal_file_in_explorer
 
         with tempfile.TemporaryDirectory() as tmpdir:
             file_path = Path(tmpdir) / 'out.xlsx'
             file_path.write_text('content', encoding='utf-8')
-            with patch('modules.export_dialog.sys.platform', 'win32'), patch('modules.export_dialog.subprocess.run') as run_mock:
+            with patch('metroliza.ui.export_dialog.sys.platform', 'win32'), patch('metroliza.ui.export_dialog.subprocess.run') as run_mock:
                 run_mock.return_value.returncode = 1
                 reveal_file_in_explorer(file_path)
             run_mock.assert_called_once_with(['explorer', '/select,', str(file_path)], check=False)
@@ -720,41 +704,41 @@ class TestRevealFileInExplorer(_ExportPresetFlowStubCase):
 
 class TestShowExportResultMessage(_ExportPresetFlowStubCase):
     def test_handle_export_result_link_opens_named_file_for_export_link(self):
-        from modules.export_dialog import handle_export_result_link
+        from metroliza.ui.export_dialog import handle_export_result_link
 
         with tempfile.TemporaryDirectory() as tmpdir:
             file_path = Path(tmpdir) / 'out.xlsx'
             file_path.write_text('content', encoding='utf-8')
 
-            with patch('modules.export_dialog.reveal_file_in_explorer') as reveal_mock, patch('modules.export_dialog.open_local_link') as open_file_mock:
+            with patch('metroliza.ui.export_dialog.reveal_file_in_explorer') as reveal_mock, patch('metroliza.ui.export_dialog.open_local_link') as open_file_mock:
                 handle_export_result_link(parent=None, url=file_path.resolve().as_uri(), excel_file=str(file_path))
 
         reveal_mock.assert_not_called()
         open_file_mock.assert_called_once_with(None, str(file_path))
 
     def test_handle_export_result_link_opens_non_matching_urls_normally(self):
-        from modules.export_dialog import handle_export_result_link
+        from metroliza.ui.export_dialog import handle_export_result_link
 
-        with patch('modules.export_dialog.QDesktopServices.openUrl') as open_url_mock:
+        with patch('metroliza.ui.export_dialog.QDesktopServices.openUrl') as open_url_mock:
             handle_export_result_link(parent=None, url='https://example.com', excel_file='out.xlsx')
 
         open_url_mock.assert_called_once()
 
     def test_handle_export_result_link_opens_dashboard_file_normally_without_reveal_target(self):
-        from modules.export_dialog import handle_export_result_link
+        from metroliza.ui.export_dialog import handle_export_result_link
 
         with tempfile.TemporaryDirectory() as tmpdir:
             file_path = Path(tmpdir) / 'dashboard.html'
             file_path.write_text('<html></html>', encoding='utf-8')
 
-            with patch('modules.export_dialog.reveal_file_in_explorer') as reveal_mock, patch('modules.export_dialog.open_local_link') as open_file_mock:
+            with patch('metroliza.ui.export_dialog.reveal_file_in_explorer') as reveal_mock, patch('metroliza.ui.export_dialog.open_local_link') as open_file_mock:
                 handle_export_result_link(parent=None, url=file_path.resolve().as_uri(), excel_file='')
 
         reveal_mock.assert_not_called()
         open_file_mock.assert_called_once_with(None, str(file_path))
 
     def test_open_export_result_link_surfaces_failure_warning(self):
-        from modules.export_dialog import _open_export_result_link
+        from metroliza.ui.export_dialog import _open_export_result_link
 
         class FakeMessageBox:
             warning_calls = []
@@ -763,7 +747,7 @@ class TestShowExportResultMessage(_ExportPresetFlowStubCase):
             def warning(parent, title, text):
                 FakeMessageBox.warning_calls.append((parent, title, text))
 
-        with patch('modules.export_dialog.QMessageBox', FakeMessageBox), patch('modules.export_dialog.handle_export_result_link', side_effect=RuntimeError('boom')):
+        with patch('metroliza.ui.export_dialog.QMessageBox', FakeMessageBox), patch('metroliza.ui.export_dialog.handle_export_result_link', side_effect=RuntimeError('boom')):
             _open_export_result_link(parent=None, link='file:///tmp/out.xlsx', excel_file='out.xlsx')
 
         self.assertEqual(len(FakeMessageBox.warning_calls), 1)
@@ -774,10 +758,10 @@ class TestShowExportResultMessage(_ExportPresetFlowStubCase):
         self.assertNotIn('boom', warning_text)
 
     def test_open_export_result_link_reraises_unexpected_exception_after_logging(self):
-        from modules.export_dialog import _open_export_result_link
+        from metroliza.ui.export_dialog import _open_export_result_link
 
-        with patch('modules.export_dialog._log_exception') as log_exception_mock, \
-             patch('modules.export_dialog.handle_export_result_link', side_effect=KeyError('unexpected')):
+        with patch('metroliza.ui.export_dialog._log_exception') as log_exception_mock, \
+             patch('metroliza.ui.export_dialog.handle_export_result_link', side_effect=KeyError('unexpected')):
             with self.assertRaises(KeyError):
                 _open_export_result_link(parent=None, link='file:///tmp/out.xlsx', excel_file='out.xlsx')
 
@@ -786,7 +770,7 @@ class TestShowExportResultMessage(_ExportPresetFlowStubCase):
 
 class TestExportDialogCompletionFlow(_ExportPresetFlowStubCase):
     def test_on_export_finished_success_keeps_dialog_open_and_closes_progress(self):
-        from modules.export_dialog import ExportDialog
+        from metroliza.ui.export_dialog import ExportDialog
 
         class _LoadingDialog:
             def __init__(self):
@@ -816,9 +800,9 @@ class TestExportDialogCompletionFlow(_ExportPresetFlowStubCase):
         dialog.accept_called = False
         dialog.accept = lambda: setattr(dialog, 'accept_called', True)
 
-        with patch('modules.export_dialog.sip.isdeleted', return_value=False), \
-             patch('modules.export_dialog.build_export_completion_message', return_value=('info', 'Export successful', 'ok')) as build_mock, \
-             patch('modules.export_dialog.show_export_result_message') as show_mock:
+        with patch('metroliza.ui.export_dialog.sip.isdeleted', return_value=False), \
+             patch('metroliza.ui.export_dialog.build_export_completion_message', return_value=('info', 'Export successful', 'ok')) as build_mock, \
+             patch('metroliza.ui.export_dialog.show_export_result_message') as show_mock:
             dialog.on_export_finished()
 
         build_mock.assert_called_once()
@@ -831,7 +815,7 @@ class TestExportDialogCompletionFlow(_ExportPresetFlowStubCase):
         self.assertIsNone(dialog.export_error_message)
 
     def test_on_export_finished_falls_back_to_plain_message_when_rich_message_fails(self):
-        from modules.export_dialog import ExportDialog
+        from metroliza.ui.export_dialog import ExportDialog
 
         class _LoadingDialog:
             def __init__(self):
@@ -868,10 +852,10 @@ class TestExportDialogCompletionFlow(_ExportPresetFlowStubCase):
             def information(parent, title, text):
                 _InfoMessageBox.information_calls.append((parent, title, text))
 
-        with patch('modules.export_dialog.sip.isdeleted', return_value=False), \
-             patch('modules.export_dialog.build_export_completion_message', return_value=('info', 'Export successful', 'ok')) as build_mock, \
-             patch('modules.export_dialog.show_export_result_message', side_effect=RuntimeError('boom')) as show_mock, \
-             patch('modules.export_dialog.QMessageBox', _InfoMessageBox):
+        with patch('metroliza.ui.export_dialog.sip.isdeleted', return_value=False), \
+             patch('metroliza.ui.export_dialog.build_export_completion_message', return_value=('info', 'Export successful', 'ok')) as build_mock, \
+             patch('metroliza.ui.export_dialog.show_export_result_message', side_effect=RuntimeError('boom')) as show_mock, \
+             patch('metroliza.ui.export_dialog.QMessageBox', _InfoMessageBox):
             dialog.on_export_finished()
 
         build_mock.assert_called_once()
@@ -885,7 +869,7 @@ class TestExportDialogCompletionFlow(_ExportPresetFlowStubCase):
 
 class TestExportDialogServiceRequestAssembly(unittest.TestCase):
     def test_build_validated_export_request_matches_existing_coercion_contract(self):
-        from modules.export_dialog_service import build_export_options_payload, build_validated_export_request
+        from metroliza.exporting.export_dialog_service import build_export_options_payload, build_validated_export_request
 
         request = build_validated_export_request(
             db_file='input.db',
@@ -932,7 +916,7 @@ class TestExportDialogServiceRequestAssembly(unittest.TestCase):
         self.assertTrue(request.options.include_industrial_context)
 
     def test_build_validated_export_request_falls_back_for_invalid_advanced_numbers(self):
-        from modules.export_dialog_service import build_validated_export_request
+        from metroliza.exporting.export_dialog_service import build_validated_export_request
 
         request = build_validated_export_request(
             db_file='input.db',
@@ -952,7 +936,7 @@ class TestExportDialogServiceRequestAssembly(unittest.TestCase):
         self.assertEqual(request.options.summary_plot_scale, 0)
 
     def test_build_validated_export_request_appends_xlsx_for_extensionless_path(self):
-        from modules.export_dialog_service import build_validated_export_request
+        from metroliza.exporting.export_dialog_service import build_validated_export_request
 
         request = build_validated_export_request(
             db_file='input.db',
@@ -971,7 +955,7 @@ class TestExportDialogServiceRequestAssembly(unittest.TestCase):
         self.assertEqual(request.paths.excel_file, 'out.xlsx')
 
     def test_build_validated_export_request_uses_html_dashboard_path_for_html_only(self):
-        from modules.export_dialog_service import build_validated_export_request
+        from metroliza.exporting.export_dialog_service import build_validated_export_request
 
         request = build_validated_export_request(
             db_file='input.db',
@@ -995,7 +979,7 @@ class TestExportDialogServiceRequestAssembly(unittest.TestCase):
         self.assertTrue(request.options.generate_html_dashboard)
 
     def test_build_validated_export_request_rejects_non_xlsx_extension(self):
-        from modules.export_dialog_service import build_validated_export_request
+        from metroliza.exporting.export_dialog_service import build_validated_export_request
 
         with self.assertRaisesRegex(ValueError, r'\.xlsx extension'):
             build_validated_export_request(
@@ -1033,7 +1017,7 @@ class TestExportDialogThreadStartupContract(_ExportPresetFlowStubCase):
         dialog.log_and_exit = lambda error: self.fail(f"Unexpected export startup error: {error}")
 
     def test_show_loading_screen_starts_thread_with_validated_export_request_keyword(self):
-        from modules.export_dialog import ExportDialog
+        from metroliza.ui.export_dialog import ExportDialog
 
         class _Signal:
             def __init__(self):
@@ -1126,10 +1110,10 @@ class TestExportDialogThreadStartupContract(_ExportPresetFlowStubCase):
         dialog.on_export_canceled = lambda: None
         self._complete_startup_presentation(dialog, _FakeCheckbox)
 
-        with patch('modules.export_dialog.create_worker_progress_dialog', return_value=(_FakeDialog(), _FakeLabel(), _FakeBar(), object())), \
-             patch('modules.export_dialog.save_export_dialog_config'), \
+        with patch('metroliza.ui.export_dialog.create_worker_progress_dialog', return_value=(_FakeDialog(), _FakeLabel(), _FakeBar(), object())), \
+             patch('metroliza.ui.export_dialog.save_export_dialog_config'), \
              patch(
-                 'modules.export_dialog.create_export_data_thread',
+                 'metroliza.ui.export_dialog.create_export_data_thread',
                  side_effect=lambda export_request: _FakeThread(export_request=export_request),
              ):
             dialog.show_loading_screen()
@@ -1148,7 +1132,7 @@ class TestExportDialogThreadStartupContract(_ExportPresetFlowStubCase):
         self.assertTrue(request.options.generate_html_dashboard)
 
     def test_show_loading_screen_validation_failure_warns_without_progress_or_thread(self):
-        from modules.export_dialog import ExportDialog
+        from metroliza.ui.export_dialog import ExportDialog
 
         class _FakeButton:
             def __init__(self):
@@ -1207,10 +1191,10 @@ class TestExportDialogThreadStartupContract(_ExportPresetFlowStubCase):
         dialog.config_path = Path('/tmp/nonexistent-export-config.json')
 
         self._complete_startup_presentation(dialog, _FakeCheckbox)
-        with patch('modules.export_dialog.QMessageBox', _FakeMessageBox), \
-             patch('modules.export_dialog.create_worker_progress_dialog') as progress_mock, \
-             patch('modules.export_dialog.save_export_dialog_config') as save_mock, \
-             patch('modules.export_dialog.create_export_data_thread') as thread_mock:
+        with patch('metroliza.ui.export_dialog.QMessageBox', _FakeMessageBox), \
+             patch('metroliza.ui.export_dialog.create_worker_progress_dialog') as progress_mock, \
+             patch('metroliza.ui.export_dialog.save_export_dialog_config') as save_mock, \
+             patch('metroliza.ui.export_dialog.create_export_data_thread') as thread_mock:
             dialog.show_loading_screen()
 
         self.assertEqual(len(_FakeMessageBox.warning_calls), 1)
@@ -1222,7 +1206,7 @@ class TestExportDialogThreadStartupContract(_ExportPresetFlowStubCase):
         self.assertFalse(hasattr(dialog, 'loading_dialog'))
 
     def test_show_loading_screen_refreshes_enrichment_notice_before_worker_starts(self):
-        from modules.export_dialog import ExportDialog
+        from metroliza.ui.export_dialog import ExportDialog
 
         class _Signal:
             def connect(self, _slot):
@@ -1319,10 +1303,10 @@ class TestExportDialogThreadStartupContract(_ExportPresetFlowStubCase):
             self.assertEqual(dialog.metadata_enrichment_notice_label.visible_states, [True])
             return _FakeDialog(), _FakeLabel(), _FakeBar(), object()
 
-        with patch('modules.export_dialog.create_worker_progress_dialog', side_effect=_create_progress_dialog) as progress_mock, \
-             patch('modules.export_dialog.save_export_dialog_config'), \
+        with patch('metroliza.ui.export_dialog.create_worker_progress_dialog', side_effect=_create_progress_dialog) as progress_mock, \
+             patch('metroliza.ui.export_dialog.save_export_dialog_config'), \
              patch(
-                 'modules.export_dialog.create_export_data_thread',
+                 'metroliza.ui.export_dialog.create_export_data_thread',
                  side_effect=lambda export_request: _FakeThread(export_request=export_request),
              ) as thread_mock:
             dialog.show_loading_screen()
@@ -1334,7 +1318,7 @@ class TestExportDialogThreadStartupContract(_ExportPresetFlowStubCase):
 
 class TestExportDialogDatabaseSwitchContext(_ExportPresetFlowStubCase):
     def test_select_db_file_resets_filter_and_grouping_context(self):
-        from modules.export_dialog import DEFAULT_FILTER_QUERY, ExportDialog
+        from metroliza.ui.export_dialog import DEFAULT_FILTER_QUERY, ExportDialog
 
         class _FakeButton:
             def __init__(self):
@@ -1387,7 +1371,7 @@ class TestExportDialogDatabaseSwitchContext(_ExportPresetFlowStubCase):
         dialog.set_grouping_applied = lambda applied: setattr(dialog, '_grouping_applied', applied)
 
         fake_file_dialog = type('FakeFileDialog', (), {'getOpenFileName': staticmethod(lambda *_args, **_kwargs: ('/tmp/next.db', 'SQLite database (*.db)'))})
-        with patch('modules.export_dialog.QFileDialog', fake_file_dialog):
+        with patch('metroliza.ui.export_dialog.QFileDialog', fake_file_dialog):
             dialog.select_db_file()
 
         self.assertEqual(dialog.db_file, '/tmp/next.db')
@@ -1403,7 +1387,7 @@ class TestExportDialogDatabaseSwitchContext(_ExportPresetFlowStubCase):
 
 class TestExportDialogGroupingAnalysisDefaults(_ExportPresetFlowStubCase):
     def test_grouping_applied_infers_standard_group_analysis(self):
-        from modules.export_dialog import ExportDialog
+        from metroliza.ui.export_dialog import ExportDialog
 
         class _FakeLabel:
             def __init__(self):
@@ -1423,8 +1407,8 @@ class TestExportDialogGroupingAnalysisDefaults(_ExportPresetFlowStubCase):
 
 class TestExportDialogFilterStateSummary(_ExportPresetFlowStubCase):
     def test_clear_filters_resets_query_and_label(self):
-        from modules.export_dialog import DEFAULT_FILTER_QUERY, ExportDialog
-        from modules.filter_state import FilterState
+        from metroliza.ui.export_dialog import DEFAULT_FILTER_QUERY, ExportDialog
+        from metroliza.shared.filter_state import FilterState
 
         class _FakeLabel:
             def __init__(self):
@@ -1452,8 +1436,8 @@ class TestExportDialogFilterStateSummary(_ExportPresetFlowStubCase):
         self.assertEqual(dialog.select_filter_label.value, "Not applied")
 
     def test_set_filter_applied_uses_compact_summary_and_detail_tooltip(self):
-        from modules.export_dialog import ExportDialog
-        from modules.filter_state import FilterState
+        from metroliza.ui.export_dialog import ExportDialog
+        from metroliza.shared.filter_state import FilterState
 
         class _FakeLabel:
             def __init__(self):
@@ -1485,7 +1469,7 @@ class TestExportDialogFilterStateSummary(_ExportPresetFlowStubCase):
         self.assertIn("AX: AX1, AX2", dialog.select_filter_label.tooltip)
 
     def test_grouping_disabled_infers_level_off(self):
-        from modules.export_dialog import ExportDialog
+        from metroliza.ui.export_dialog import ExportDialog
 
         class _FakeLabel:
             def __init__(self):
