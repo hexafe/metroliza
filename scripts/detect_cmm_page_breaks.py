@@ -23,6 +23,7 @@ EXTRA_BLOCKS_SUSPECTED is a count heuristic, not proof of RC1 causation. MATCH
 compares counts only, not measurement values. Single-page PDFs are also counted;
 Matched non-CMM reports and parse failures yield OTHER_DIFF with a reason code.
 ZIP/TAR sources use the existing bounded safe extractor in temporary directories.
+An explicit --temp-dir must be outside every source folder.
 Output includes filenames, IDs, counts, identity method, reason codes and known
 CMM parser provenance. Unavailable or unrecognized provenance is null in JSON
 and blank in CSV.
@@ -112,6 +113,20 @@ def reparse_counts(source: Path) -> tuple[int, int]:
     return blocks, measurements
 
 
+def _resolve_temp_dir(sources: list[Path], temp_dir: Path | None) -> Path | None:
+    if temp_dir is None:
+        return None
+    try:
+        resolved = Path(temp_dir).resolve()
+        inside_source = any(source.is_dir() and resolved.is_relative_to(source.resolve()) for source in sources)
+    except RuntimeError:
+        # Older Python versions report symlink loops as RuntimeError.
+        raise ValueError("TEMP_DIR_PATH_COULD_NOT_BE_RESOLVED") from None
+    if inside_source:
+        raise ValueError("TEMP_DIR_WITHIN_SOURCE")
+    return resolved
+
+
 def _source_index(sources: list[Path], stack: ExitStack, temp_dir: Path | None):
     by_hash: dict[str, list[Path]] = defaultdict(list)
     by_name: dict[str, list[Path]] = defaultdict(list)
@@ -174,6 +189,7 @@ def _classify(result, parser_id, digest, candidates) -> None:
 
 def compare_database(database: Path, sources: list[Path], *, temp_dir: Path | None = None):
     """Return one comparison per stored report, including unavailable sources."""
+    temp_dir = _resolve_temp_dir(sources, temp_dir)
     comparisons = []
     with open_readonly(database) as db, ExitStack() as stack:
         # Fixed SQL only: report schema APIs intentionally are not used, because
@@ -222,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_argument("database", type=Path)
     cli.add_argument("sources", type=Path, nargs="+")
     cli.add_argument("--output", type=Path, required=True)
-    cli.add_argument("--temp-dir", type=Path)
+    cli.add_argument("--temp-dir", type=Path, help="Temporary directory outside all source folders")
     args = cli.parse_args(argv)
     try:
         # Exclusive creation also protects symlink/hardlink aliases of the input

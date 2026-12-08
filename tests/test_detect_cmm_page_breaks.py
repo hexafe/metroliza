@@ -113,6 +113,46 @@ def test_archive_sources_renamed_and_duplicate_exact_content(stored, kind):
     assert set(database.parent.iterdir()) == before
 
 
+@pytest.mark.parametrize("spelling", ["same", "child", "relative", "symlink"])
+def test_temp_dir_in_source_is_refused_before_indexing(stored, spelling, monkeypatch, capsys):
+    source, pdf, database = stored
+    _persist(pdf, database)
+    archive = database.parent / "reports.zip"
+    with zipfile.ZipFile(archive, "w") as stream:
+        stream.write(pdf, "report.pdf")
+    scratch = source / "scratch"
+    scratch.mkdir()
+    temp_dir = scratch
+    if spelling == "same":
+        temp_dir = source
+    elif spelling == "relative":
+        monkeypatch.chdir(database.parent)
+        temp_dir = Path(source.name) / scratch.name
+    elif spelling == "symlink":
+        temp_dir = database.parent / "scratch-link"
+        try:
+            temp_dir.symlink_to(scratch, target_is_directory=True)
+        except (NotImplementedError, OSError):
+            pytest.skip("Directory symlinks unavailable")
+    output = database.parent / "comparison.json"
+    before = set(database.parent.rglob("*")), database.read_bytes(), database.stat().st_mtime_ns
+    capsys.readouterr()
+
+    def unexpected_index(*_args):
+        pytest.fail("Source indexing must not start with a temporary directory inside a source")
+
+    monkeypatch.setattr(detector, "_source_index", unexpected_index)
+    with pytest.raises(ValueError, match="^TEMP_DIR_WITHIN_SOURCE$"):
+        detector.compare_database(database, [archive, source], temp_dir=temp_dir)
+    assert detector.main([str(database), str(archive), str(source), "--temp-dir", str(temp_dir),
+                          "--output", str(output)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "Detection failed: check schema, offline database, sources and output.\n"
+    assert not captured.err
+    assert not output.exists()
+    assert (set(database.parent.rglob("*")), database.read_bytes(), database.stat().st_mtime_ns) == before
+
+
 @pytest.mark.parametrize("change,verdict", [
     ("UPDATE source_files SET sha256=''", "AMBIGUOUS"),
     ("UPDATE parsed_reports SET raw_report_json='{}'", "AMBIGUOUS"),
