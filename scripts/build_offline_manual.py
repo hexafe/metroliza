@@ -26,7 +26,7 @@ def _manual_names(repo_root: Path, manual_root: Path) -> list[str]:
 def collect_offline_manual(repo_root: Path, staging: Path, provenance_path: str) -> list[tuple[str, str]]:
     provenance = validate_build_provenance_manifest(provenance_path, expected_packager="pyinstaller")
     manual_root = repo_root.resolve() / "docs" / "user_manual"
-    names = _manual_names(repo_root, manual_root)
+    names = [name for name in _manual_names(repo_root, manual_root) if name.endswith(".md")]
     if (MANUAL_INDEX not in names or len(names) > MAX_MANUAL_FILES
             or len({name.casefold() for name in names}) != len(names)
             or not all(manual_resource_path(name) for name in names)):

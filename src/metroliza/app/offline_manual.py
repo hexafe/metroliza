@@ -17,7 +17,7 @@ MANUAL_INDEX = "README.md"
 MAX_MANUAL_FILES = 100
 MAX_MANUAL_BYTES = 2 * 1024 * 1024
 _MAX_MANIFEST_BYTES = 32 * 1024
-_MANUAL_PATH = re.compile(r"(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:md|pdf)")
+_MANUAL_PATH = re.compile(r"(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.md")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 
 

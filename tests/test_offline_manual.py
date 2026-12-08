@@ -22,14 +22,19 @@ def packaged_manual(tmp_path, monkeypatch):
     )
     (source / "nested").mkdir()
     (source / "nested/page.md").write_text("# Detail\n\nExample instructions.", encoding="utf-8")
+    (source / "cover.png").write_bytes(b"not a Markdown page")
     (source.parent / "project.md").write_text("developer material", encoding="utf-8")
+    return _stage_package(tmp_path / "checkout", tmp_path, monkeypatch)
+
+
+def _stage_package(checkout, tmp_path, monkeypatch):
     package = tmp_path / "package"
     app = package / "metroliza/app"
     app.mkdir(parents=True)
     provenance_file = app / "build_provenance.json"
     provenance = BuildProvenance("0.8.0-dev.42", "a" * 40, True, "2026-01-01T00:00:00Z", "pyinstaller", "3.11")
     provenance_file.write_text(json.dumps(provenance.to_mapping()), encoding="utf-8")
-    datas = collect_offline_manual(tmp_path / "checkout", tmp_path / "staging", str(provenance_file))
+    datas = collect_offline_manual(checkout, tmp_path / "staging", str(provenance_file))
     for filename, destination in datas:
         output = package / destination / Path(filename).name
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -109,3 +114,55 @@ def test_qt_index_navigation_stays_in_the_bundled_manual(packaged_manual, qappli
     (packaged_manual[0] / "manifest.json").unlink()
     menu.aboutToShow.emit()
     assert not action.isVisible()
+
+
+def test_qt_printable_pdf_links_keep_the_current_page(tmp_path, monkeypatch, qapplication_session):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QDesktopServices, QTextCursor
+    from PyQt6.QtTest import QTest
+
+    from metroliza.shared.docs_links import github_blob_url
+    from metroliza.ui.offline_manual_dialog import OfflineManualDialog
+
+    checkout = Path(__file__).resolve().parents[1]
+    directory, _ = _stage_package(checkout, tmp_path, monkeypatch)
+
+    def unexpected_open(*args):
+        pytest.fail("Printable PDF link opened the desktop browser")
+
+    monkeypatch.setattr(QDesktopServices, "openUrl", unexpected_open)
+    dialog = OfflineManualDialog(None, offline_manual.packaged_offline_manual())
+    dialog.show()
+    qapplication_session.processEvents()
+
+    def click_link(label, target):
+        cursor = dialog.browser.document().find(label)
+        assert not cursor.isNull()
+        cursor.setPosition(cursor.selectionStart() + 1, QTextCursor.MoveMode.MoveAnchor)
+        dialog.browser.setTextCursor(cursor)
+        dialog.browser.ensureCursorVisible()
+        qapplication_session.processEvents()
+        point = dialog.browser.cursorRect(cursor).center()
+        assert dialog.browser.anchorAt(point) == target
+        QTest.mouseClick(dialog.browser.viewport(), Qt.MouseButton.LeftButton, pos=point)
+
+    def check_pdf(label, target):
+        previous_page = dialog.browser.toPlainText()
+        click_link(label, target)
+        assert dialog.browser.toPlainText() == previous_page
+        assert not dialog.status.isHidden()
+        assert "printable PDF" in dialog.status.text()
+        assert github_blob_url("docs/user_manual/group_analysis/user_manual.md") in dialog.status.text()
+
+    try:
+        check_pdf("Printable PDF", "group_analysis/user_manual.pdf")
+        click_link("Group Analysis guide", "group_analysis/README.md")
+        check_pdf("user_manual.pdf", "user_manual.pdf")
+        click_link("user_manual.md", "user_manual.md")
+        check_pdf("user_manual.pdf", "user_manual.pdf")
+    finally:
+        dialog.close()
+
+    manifest = json.loads((directory / offline_manual.MANUAL_MANIFEST).read_text(encoding="utf-8"))
+    assert all(name.endswith(".md") for name in manifest["files"])
+    assert not list(directory.rglob("*.pdf"))

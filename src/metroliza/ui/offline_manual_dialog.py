@@ -8,6 +8,7 @@ from PyQt6.QtGui import QTextCursor, QTextDocument
 from PyQt6.QtWidgets import QDialog, QLabel, QPushButton, QTextBrowser, QVBoxLayout
 
 from metroliza.app.offline_manual import MANUAL_INDEX, OfflineManual, packaged_offline_manual
+from metroliza.shared.docs_links import github_blob_url
 from metroliza.ui.ui_foundation import apply_metroliza_theme, configure_window_size
 
 
@@ -31,6 +32,8 @@ class OfflineManualDialog(QDialog):
         self.browser.anchorClicked.connect(self._follow)
         self.status = QLabel(self)
         self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.status.hide()
         identity = manual.provenance
         changed = " (local changes)" if identity.dirty else ""
@@ -61,8 +64,8 @@ class OfflineManualDialog(QDialog):
         self._page = page
         return True
 
-    def _show_unavailable(self):
-        self.status.setText("This page is unavailable offline.")
+    def _show_unavailable(self, message="This page is unavailable offline."):
+        self.status.setText(message)
         self.status.show()
 
     def _follow(self, url):
@@ -72,6 +75,10 @@ class OfflineManualDialog(QDialog):
         target = url.path()
         if target:
             target = posixpath.normpath(posixpath.join(posixpath.dirname(self._page), target))
+            if target == "group_analysis/user_manual.pdf":
+                guide = github_blob_url("docs/user_manual/group_analysis/user_manual.md")
+                self._show_unavailable(f"Find the printable PDF in the online Group Analysis manual.\n{guide}")
+                return
             if not self._show_page(target):
                 return
         fragment = url.fragment()
