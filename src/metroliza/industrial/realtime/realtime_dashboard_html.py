@@ -12,6 +12,7 @@ import tempfile
 from typing import Any, Mapping
 
 from metroliza.charts.dashboard_html_controls import (
+    DashboardFreshness,
     latest_dashboard_timestamp,
     render_dashboard_semantic_css,
     render_dashboard_snapshot_metadata,
@@ -154,17 +155,10 @@ def render_realtime_dashboard_html(snapshot: RealtimeDashboardSnapshot | Mapping
     title = _safe_text(normalized.title)
     generated_at = _redact_sensitive_text(str(normalized.generated_at or "")).strip()
     data_through = _realtime_data_through(normalized)
-    freshness = resolve_dashboard_freshness(
-        generated_at=generated_at,
-        data_through=data_through,
-        live=True,
-        max_source_lag_seconds=_max_source_lag_seconds(normalized.source_health),
-        source_reports_stale=_source_health_reports_stale(normalized.source_health),
-    )
     snapshot_metadata = render_dashboard_snapshot_metadata(
         generated_at=generated_at,
         data_through=data_through,
-        freshness=freshness,
+        freshness=_realtime_dashboard_freshness(normalized.source_health, generated_at, data_through),
     )
 
     return "\n".join(
@@ -237,6 +231,30 @@ def _source_health_reports_stale(
         str(source.health or source.status or "").strip().casefold() in {"lagging", "stale"}
         for source in source_health
     )
+
+
+def _realtime_dashboard_freshness(
+    source_health: tuple[DashboardSourceHealth, ...], generated_at: str, data_through: str,
+) -> DashboardFreshness:
+    freshness = resolve_dashboard_freshness(
+        generated_at=generated_at,
+        data_through=data_through,
+        live=True,
+        max_source_lag_seconds=_max_source_lag_seconds(source_health),
+        source_reports_stale=_source_health_reports_stale(source_health),
+    )
+    source_failed = any(
+        str(status or "").strip().casefold() in {"error", "failed"}
+        for source in source_health
+        for status in (source.status, source.health)
+    )
+    if not source_failed:
+        return freshness
+
+    detail = f"One or more sources reported a failure. {freshness.detail}"
+    if freshness.state == "current":
+        return replace(freshness, state="unknown", label="Freshness unavailable", detail=detail)
+    return replace(freshness, detail=detail)
 
 
 def generate_realtime_dashboard_html(
