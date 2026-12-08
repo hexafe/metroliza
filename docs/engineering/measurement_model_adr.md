@@ -73,12 +73,92 @@ The proposed replay record also binds the inspected source digest to the exact
 revision of the profile used for the run, using a digest of the profile definition.
 Replaying with a different revision requires revalidation before comparing results.
 
-The measurement projection, database schema, presets, recipe format and analysis
-method versions evolve independently. A persisted analysis run binds the relevant
-versions in its provenance. Consumers can validate that combination before replay.
 Native engines receive validated numerical arrays and return method/result data.
 Keep source tokens, exclusions, and structured diagnostics at the Python
 boundary. Conformance must compare the same eligible rows and grouping.
+
+## Proposed persisted analysis-run identity
+
+Bind a persisted Reports analysis request to its approved inputs and resolved
+analysis. A repeated execution of the same request keeps the request identity and
+has its own execution receipt. Outcome, build, timing and output paths belong
+to the receipt. `ReportExportScope` projects facts for presentation and has its
+own schema evolution. The run manifest and history belong to the existing
+[reproducibility contract](../project/product_specification.md#825-run-history-and-reproducibility-manifest--949).
+
+Freeze these inputs in the read transaction that supplies the analysis. Run the
+analysis on that snapshot or on the frozen projection from it.
+
+- **Source and row provenance.** Bind each approved report occurrence to its
+  verified content digest and parser ID/version, including the exact approved
+  profile revision where applicable. Use the existing parsed report and
+  sample/characteristic provenance, preserving repeated occurrences and row
+  order. Preserve the approved report sequence across databases. Project each
+  report by stored row order and measurement ID as the local tie-breaker.
+  For portable comparison, describe a row by its source/report
+  provenance and occurrence in that verified ordered projection. Report and
+  measurement IDs locate rows within the local snapshot. Paths locate sources.
+  A path, digest or revision alone cannot establish that the same occurrences
+  were approved or that the projected rows match.
+- **Requested and effective selection.** Reuse the closed `FilterState` and the
+  versioned filter preset semantics for typed conditions. Keep the validated
+  settings and the ordered row membership from the Reports measurement filter.
+  Bind the current values and other inputs used by the method, including
+  tolerances where consumed, and preserve the independent source value states,
+  unit evidence, tolerance status and selection exclusions. An observation can
+  be selected with no finite current value. Keep the snapshot or a reference
+  that can recover and verify it. Default manifests carry provenance and
+  fingerprints under #949's privacy rules.
+- **Requested and effective grouping and method.** Use the accepted ordered
+  Reports rules and resolve membership at report level. Bind stable group IDs,
+  roles and order, including population membership, and the effective analysis
+  scope and ordered eligible observations that reach the method. Overlapping
+  rules require resolution before a request can bind that grouping. Bind the
+  method identity, semantic version and resolved analytical options, such as
+  alpha and multiple-comparison correction. Preset names, display labels and
+  colors are presentation metadata when they leave grouping and calculation
+  semantics intact.
+
+Compare the complete validated typed request with deterministic ordering and
+resolved defaults. A fingerprint may index that comparison if it binds the
+versioned representation and its ordered snapshot evidence. A changed approved
+source revision or content, typed selection, membership, consumed current value,
+group definition or assignment, effective order or scope, or analytical method
+yields a new request. Coincidentally equal result values or row counts leave
+those differences intact. Reformatting a preset or moving a source preserves
+the identity when the same provenance, filter, membership, order and method can
+be verified. For example, a rename can change membership in a filename filter.
+
+Record the versions used for the parser and profile, Reports schema and
+measurement projection, filter and grouping definitions, analysis method, and
+any recipe or workspace used to supply the request. The [recipe format and
+method](../../src/metroliza/recipes/contracts.py) and [workspace
+format](../../src/metroliza/app/workspace_file.py) keep their own versions.
+Decode known formats using their declared versions. A format-only change can
+preserve request identity through an explicit lossless adapter to the same
+typed semantics. A changed population, eligibility or calculation contract
+needs its own semantic version and a new request identity. A receipt format
+change governs receipt readability independently of request equivalence.
+Legacy records with missing identity evidence, unsupported versions, or an
+unresolved snapshot remain readable where supported and cannot bind replay.
+In particular, a synthesized legacy source identity cannot verify a source
+revision. Keep the historical record and create a fresh request if the inputs
+can be selected and validated again.
+
+### Proposed replay acceptance cases
+
+These are checks for a future implementation, using synthetic data. The
+[typed selection fixture](../../tests/test_parse_result_v2_persistence.py)
+supplies the six ordered rows for the first two cases.
+
+| Change under test | Expected result |
+| --- | --- |
+| Execute the fixture twice with the same axis X filter, then render with a different palette or output path. | One request identity and distinct execution receipts. Rows 1–5 are selected, with `[0.0, 10.07, 9.94]` entering analysis. Row 6 is `outside_selection`. |
+| Edit row 4 to `3.0` and rerun axis X. Then restore row 4 and select axis Y. | The edit makes a new request with `[0.0, 10.07, 9.94, 3.0]`. Row 4 still records source state `missing` and tolerance status `unknown`. The Y request selects only row 6 and uses `[2.0]`. |
+| Relink the same approved occurrences with different local IDs, preserving two observations with the same stored row order and current values `[2.0, 3.0]`. Then change only their tie order. | Equivalent after the relink, with both observations present. The order `[3.0, 2.0]` makes a new request. An unverifiable order yields unavailable replay. |
+| Change the approved content or use a different approved profile definition with the same declared plugin version. Then restore the source and add the `S1` sample constraint to axis X. | Each change makes a new request, even when the ordered numerical observations match. |
+| Swap two reports' effective assignments between the same two stable group IDs, preserving group counts and selected rows. Separately change Holm correction to Bonferroni. | Each change makes a new request. An overlap yields no replayable grouping until resolved. |
+| Read equivalent settings through a supported workspace or recipe format adapter, then change the eligibility or method version alone. | Equivalent typed settings under the lossless format adapter keep the request identity. A changed semantic version makes a new request. An unknown version, missing source revision evidence or unavailable snapshot yields unavailable replay. |
 
 ## Acceptance evidence and follow-up
 
@@ -111,9 +191,8 @@ Resolve the following before approving wider migration under #915.
   before adapting the specialized CMM extractor and writer. The characterized
   plain text can hide which source cell was blank. [#912 parser evidence](https://github.com/hexafe/metroliza/issues/912#issuecomment-7289505898)
 - Confirm whether stored edits and source observations need separate units when edits are allowed.
-- Select the persisted analysis configuration identity and schema evolution rules
-  for runs. The current presets capture requested settings, and replay also needs
-  effective grouping, source revisions, eligible rows and method versions.
+- Validate the proposed analysis-run identity and version rules before adopting a
+  persisted run format.
 - Define report-ready result fields for values, warnings, assumptions, validation
   severity and recoverability. Specify error and version mapping at the Python and
   Rust boundary, with deterministic order and parity on the accepted fixture.
