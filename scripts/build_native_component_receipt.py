@@ -1,4 +1,4 @@
-"""Record the compiled product version and exact native extension bytes in a frozen onedir."""
+"""Record or verify the product version and exact native bytes of a frozen onedir."""
 
 from __future__ import annotations
 
@@ -6,11 +6,13 @@ import argparse
 from contextlib import nullcontext
 from importlib.machinery import EXTENSION_SUFFIXES, ExtensionFileLoader
 from importlib.util import module_from_spec, spec_from_file_location
+import json
 import os
 from pathlib import Path
 import re
 
 from scripts.build_provenance import (
+    BuildProvenance,
     ONEDIR_MANIFEST,
     _write_json,
     sha256_file,
@@ -19,6 +21,13 @@ from scripts.build_provenance import (
 
 
 RECEIPT = ONEDIR_MANIFEST.with_name("native_component_receipt.json")
+_CANDIDATE_MODULES = (
+    "_metroliza_chart_native",
+    "_metroliza_cmm_native",
+    "_metroliza_comparison_stats_native",
+    "_metroliza_distribution_fit_native",
+    "_metroliza_group_stats_native",
+)
 
 
 def _extension_path(internal: Path, name: str) -> Path:
@@ -43,6 +52,25 @@ def _product_version(name: str, extension: Path) -> str | None:
     return getattr(module, "METROLIZA_PRODUCT_VERSION", None)
 
 
+def _check_versions(internal: Path, paths: dict[str, Path], release_label: str) -> None:
+    with os.add_dll_directory(str(internal)) if os.name == "nt" else nullcontext():
+        for name, path in paths.items():
+            if _product_version(name, path) != release_label:
+                raise ValueError(f"Packaged native extension {name} has a different or missing product version")
+
+
+def _receipt_data(onedir: Path, provenance: BuildProvenance, paths: dict[str, Path]) -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "git_sha": provenance.git_sha,
+        "product_version": provenance.release_label,
+        "components": {
+            name: {"path": path.relative_to(onedir).as_posix(), "sha256": sha256_file(path)}
+            for name, path in paths.items()
+        },
+    }
+
+
 def write_receipt(onedir: Path, module_names: list[str]) -> Path:
     """Verify native modules from their packaged paths before hashing the payload."""
     if not module_names or len(set(module_names)) != len(module_names) or any(
@@ -52,27 +80,39 @@ def write_receipt(onedir: Path, module_names: list[str]) -> Path:
     onedir = onedir.resolve()
     provenance = validate_active_pyinstaller_provenance(onedir / ONEDIR_MANIFEST)
     internal = onedir / "_internal"
-    components = {}
-    with os.add_dll_directory(str(internal)) if os.name == "nt" else nullcontext():
-        for name in module_names:
-            path = _extension_path(internal, name)
-            if _product_version(name, path) != provenance.release_label:
-                raise ValueError(f"Packaged native extension {name} has a different or missing product version")
-            components[name] = {"path": path.relative_to(onedir).as_posix(), "sha256": sha256_file(path)}
-    return _write_json(onedir / RECEIPT, {
-        "schema_version": 1,
-        "git_sha": provenance.git_sha,
-        "product_version": provenance.release_label,
-        "components": components,
-    })
+    paths = {name: _extension_path(internal, name) for name in module_names}
+    _check_versions(internal, paths, provenance.release_label)
+    return _write_json(onedir / RECEIPT, _receipt_data(onedir, provenance, paths))
+
+
+def verify_receipt(onedir: Path) -> Path:
+    """Check all five candidate extensions against the existing package receipt."""
+    onedir = onedir.resolve()
+    # Qualification runs after the builder has restored its attempt timestamp.
+    provenance = validate_active_pyinstaller_provenance(onedir / ONEDIR_MANIFEST, require_attempt=False)
+    existing = onedir / RECEIPT
+    if not existing.is_file() or existing.resolve() != existing:
+        raise ValueError("Expected a regular packaged native component receipt")
+    internal = onedir / "_internal"
+    paths = {name: _extension_path(internal, name) for name in _CANDIDATE_MODULES}
+    expected = json.dumps(_receipt_data(onedir, provenance, paths), indent=2, sort_keys=True) + "\n"
+    # Use the builder's canonical JSON and check hashes before loading packaged code.
+    with existing.open(encoding="utf-8") as stream:
+        if stream.read(len(expected) + 1) != expected:
+            raise ValueError("Packaged native component receipt does not match the candidate")
+    _check_versions(internal, paths, provenance.release_label)
+    return existing
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--onedir", type=Path, required=True)
-    parser.add_argument("--module", action="append", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--module", action="append")
+    mode.add_argument("--verify", action="store_true", help="Verify the existing all-five candidate receipt")
     args = parser.parse_args(argv)
-    print(write_receipt(args.onedir, args.module))
+    path = verify_receipt(args.onedir) if args.verify else write_receipt(args.onedir, args.module)
+    print(path)
     return 0
 
 
