@@ -176,8 +176,8 @@ setups with the populated groups required by Reports Group Analysis.
 The accepted #912 reference fixture covers missing reference metadata, selection
 exclusion, and publication. It retains distinct missing and invalid source states
 in SQLite and selects five X rows with three finite observations. The workbook and
-dashboard report group sample sizes of two and one. The one-observation pairwise
-control retains `insufficient_n` and an empty p-value. [#912 disposition](https://github.com/hexafe/metroliza/issues/912#issuecomment-7298411751)
+dashboard report chart sample sizes of two and one. The two one-observation
+groups in the pairwise control retain `insufficient_n` and an empty p-value. [#912 disposition](https://github.com/hexafe/metroliza/issues/912#issuecomment-7298411751)
 
 The declarative profile regression exercises approval, discovery, parsing and
 SQLite import with a declared unit and unknown-unit controls. The persistence
@@ -209,3 +209,67 @@ Resolve the following before approving wider migration under #915.
 - Define report-ready result fields for values, warnings, assumptions, validation
   severity and recoverability. Specify error and version mapping at the Python and
   Rust boundary, with deterministic order and parity on the accepted fixture.
+
+## Proposed Group Analysis diagnostics for the reference fixture
+
+Use the committed #912/#1089 synthetic Reports journey as the first acceptance
+case for an internal Python projection. The X filter selects five rows. Two
+`REF-SHARED` readings (`10.01` and `10.07`) feed the reference chart, and `9.94`
+feeds the chart for the report without a reference. SQLite retains `missing`
+and `invalid` as distinct source states with `NULL` values. The Y row is outside
+the selection. Group Analysis uses the two finite `REF-SHARED` readings, with
+one observation each in Batch A and Batch B. The omission of the report without
+a reference already has an export warning. [Fixture inputs](../../tests/test_1089_acceptance_analytics.py#L142-L186) [Selection and grouping](../../tests/test_1089_acceptance_analytics.py#L241-L326) [Chart assertions](../../tests/test_1089_acceptance_analytics.py#L189-L218) [Publication assertions](../../tests/test_1089_acceptance_analytics.py#L341-L401) [Reference omission](../../src/metroliza/exporting/export_data_thread.py#L6272-L6296)
+
+| Existing evidence | Proposed mapping and acceptance check |
+| --- | --- |
+| `readiness.runnable`, `effective_scope`, `skip_reason`, `status`, `diagnostics.execution_status` | Keep `True`, `single_reference`, `None`, `ready` and `ran` for this fixture. A readiness skip uses `skipped` and its `skip_reason.code`. The low sample size limits a pairwise result within a completed run. [Readiness](../../src/metroliza/analytics/group_analysis_service.py#L1568-L1647) [Skipped result](../../src/metroliza/analytics/group_analysis_service.py#L1967-L1992) [Ready result](../../src/metroliza/analytics/group_analysis_service.py#L2112-L2139) |
+| `metric`, `spec_status`, `descriptive_stats` and `pairwise_rows` | For `SMOKE FEATURE - X`, keep `EXACT_MATCH` for the shared specification and retain `n` and `mean` for Batch A (`1`, `10.01`) and Batch B (`1`, `10.07`). The pair has `n_a = n_b = 1`, `delta_mean = -0.06`, `test_used = insufficient_n`, and `None` for `p_value`, `adjusted_p_value` and `effect_size`. Preserve `LOW N` as the existing display flag. An unavailable number stays empty in presentation. [Pairwise fields](../../src/metroliza/analytics/group_analysis_service.py#L975-L1039) [Metric fields](../../src/metroliza/analytics/group_analysis_service.py#L1831-L1869) [Published pair](../../tests/test_1089_acceptance_analytics.py#L376-L384) |
+| Structured assumption outcomes and warnings | Use the assumption check status and nullable `p_value` where the analytical source supplies them. The Python `group_stats_tests` helper's control for these inputs yields `normality` status `skipped_n_lt_3` for both groups, with `p_value` and `passed` both `None`, and `selection_mode = unavailable` with `contains_group_with_n_lt_2`. Its `variance_homogeneity` can carry `status = failed` with a null p-value. Interpret evidence of heterogeneity only when a check computed a p-value. These are helper fields. The Group Analysis service gets its metric results from the engine adapter. [Python helper](../../src/metroliza/analytics/group_stats_tests.py#L149-L230) [Engine adapter](../../src/metroliza/analytics/hexafe_groupstats_adapter.py#L678-L695) |
+| Reason, severity and recovery | Use the `MetadataWarning` severity vocabulary `info`, `warning`, `error`. On the pair, use `insufficient_n` from `test_used` and `warnings` as one `warning`. Keep the descriptive values usable and leave inference unavailable for these inputs. Retry the pair only when both groups have at least two finite eligible observations. On a group assumption check, `skipped_n_lt_3` is `info` and needs at least three eligible observations before Shapiro–Wilk can check it. These thresholds permit re-evaluation. Other assumptions can still limit the result. [Severity precedent](../../src/metroliza/reports/report_metadata_models.py#L70-L76) [Severity names](../../src/metroliza/reports/report_schema.py#L49) [Pairwise threshold](../../src/metroliza/analytics/comparison_stats.py#L387-L394) [Normality threshold](../../src/metroliza/analytics/group_stats_tests.py#L70-L82) |
+
+Put run-level diagnostics first, followed by diagnostics in the service's
+canonical metric order. Use the resolved group order and stable group IDs where
+supplied. For legacy inputs keep the service's ordered group keys. Within a
+metric, put group checks before pairs. Sort pairs by lower group rank, then
+higher rank, preserving the evaluated orientation and signed estimate. Within
+each subject sort reason codes lexically and emit each once. Use
+`diagnostics.warning_summary` for the existing rendered summary and skip counts.
+`ReportExportScope` projects presentation entries and bounded warning strings
+for output. [Metric order](../../src/metroliza/analytics/group_analysis_service.py#L2028-L2043) [Group keys](../../src/metroliza/analytics/group_analysis_service.py#L1680-L1684) [Group IDs](../../src/metroliza/analytics/group_analysis_service.py#L1762-L1777) [Diagnostics](../../src/metroliza/analytics/group_analysis_service.py#L1405-L1445) [Presentation](../../src/metroliza/exporting/report_export_context.py#L115-L154)
+
+Bind diagnostics in Python to the analytical request's stable method identity,
+semantic version and resolved analytical options, using the proposed analysis-run
+identity above. Retain the engine's `method_family` and `test_used` as evidence
+of the result path. The current Reports scope's `Analysis method` label and
+version `1` describe measurement chart aggregation. Keep those presentation
+fields separate from the pairwise method identity. Record backend and build
+information as execution provenance when comparing parity. [Pairwise method fields](../../src/metroliza/analytics/hexafe_groupstats_adapter.py#L450-L469) [Reports scope method](../../src/metroliza/exporting/report_export_context.py#L138-L154)
+
+At the native boundary, the Rust group coercer reads a `float64` vector or
+applies Python `float()` semantics to each element. Scalar `TypeError` and
+`ValueError` yield `NaN`. Other conversion and iteration errors propagate.
+The helper drops `NaN`, and Reports separately admits only finite `MEAS` values.
+The bridge raises `RuntimeError` for a forced, unavailable native backend, and
+the Python preprocessing caller has a defensive fallback. Derive a report
+reason from the actual condition after fallback and eligibility checks. Keep
+the helper's `test_error:<exception text>` diagnostic internal. [Rust coercion](../../src/metroliza/native/group_stats_coercion/src/lib.rs#L6-L46) [Python bridge](../../src/metroliza/native_bridges/group_stats_native.py#L29-L71) [Fallback](../../src/metroliza/analytics/group_stats_tests.py#L28-L57) [Finite eligibility](../../src/metroliza/analytics/group_analysis_service.py#L1517-L1565) [Exception string](../../src/metroliza/analytics/group_stats_tests.py#L270-L275)
+
+The distribution fit bridges supply optional fitted parameters and numerical
+primitives, including NLL, AIC, BIC and AD/KS statistics. Candidate flags describe
+conditions such as empty or non-finite samples, unsupported candidates, invalid
+parameters or a failed computation. A missing forced metrics kernel can also
+yield `ERROR_UNSUPPORTED_DISTRIBUTION`, so Python needs the call context before
+assigning a reason. Apply the existing Python fallback and map any remaining
+unavailable value from the resulting condition. Keep raw flags, native candidate
+names and exception text internal. Python's fit service handles candidate
+selection and exits early for fewer than three observations in this fixture.
+Severity and recovery for other conditions need their own evidence. [Candidate bridge](../../src/metroliza/native_bridges/distribution_fit_candidate_native.py#L84-L92) [Unavailable kernel](../../src/metroliza/native_bridges/distribution_fit_candidate_native.py#L178-L193) [Parameter fallback](../../src/metroliza/native_bridges/distribution_fit_candidate_native.py#L260-L310) [Rust metrics](../../src/metroliza/native/distribution_fit_ad/src/lib.rs#L1476-L1527) [Python metrics fallback](../../src/metroliza/analytics/distribution_fit_service.py#L675-L724) [Fit sample gate](../../src/metroliza/analytics/distribution_fit_service.py#L1105-L1110) [Python selection](../../src/metroliza/analytics/distribution_fit_service.py#L1183-L1210)
+
+Approval of this projection and compiled Python/Rust parity remain pending.
+Compare the same fixture in confirmed Python and compiled runs for exact status,
+reason codes, severity, recovery, row identity, ordering and unavailable values.
+Use the fixture's numeric tolerance for finite values. Cover each reached native
+boundary with confirmed backend execution. This low-sample fixture exits before
+candidate fitting, so separate synthetic cases are needed to verify that
+boundary. [Fixture tolerance](../../tests/test_1089_acceptance_analytics.py#L189-L218) [Native qualification](../project/architecture.md#8-native-architecture)
