@@ -31,6 +31,8 @@ EXPECTED_EXPORTING_TO_ANALYTICS_EDGES = {
     ("exporting/export_query_service.py", "metroliza.analytics.row_table"),
     ("exporting/export_summary_utils.py", "metroliza.analytics.distribution_fit_service"),
     ("exporting/group_analysis_writer.py", "metroliza.analytics.group_analysis_service"),
+    ("exporting/report_group_analysis.py", "metroliza.analytics.group_analysis_service"),
+    ("exporting/report_group_analysis.py", "metroliza.analytics.row_table"),
 }
 
 

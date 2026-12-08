@@ -173,6 +173,13 @@ with Qt imports blocked.
 6. The final `ExportOutcome` reports usable artifacts, warnings, fallback state, cancellation, or
    failure.
 
+`ExportDataThread` passes its filtered snapshot rows to
+[`report_group_analysis`](../../src/metroliza/exporting/report_group_analysis.py).
+The Qt-free service matches report grouping assignments and computes the Group Analysis
+payload and scope warnings. The desktop worker owns source verification, progress signals,
+worksheet and dashboard rendering, and artifact publication. A headless regression uses the
+same analysis service after parsing and persisting the synthetic #912 Reports fixture.
+
 The exporter is a current concentration risk. #903 decomposes it in behavior-preserving slices;
 this architecture does not authorize a rewrite.
 
