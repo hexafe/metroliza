@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 import shutil
+from tempfile import TemporaryDirectory
 
 block_cipher = None
 SPEC_DIR = Path(SPECPATH).resolve()
@@ -24,6 +25,8 @@ from pyinstaller_common import (
 )
 
 from pyinstaller_common import version_resource_file
+from metroliza.app.build_provenance import BUILD_PROVENANCE_FILENAME
+from scripts.build_offline_manual import collect_offline_manual
 
 VERSION_LABEL = read_version_label(ROOT_DIR)
 VERSION_RESOURCE = version_resource_file(ROOT_DIR)
@@ -34,6 +37,12 @@ if SUPERVISED_WINDOWS:
     EXE_NAME = "metroliza_application"
 ICON_PATH = SPEC_DIR / "metroliza_icon2.ico"
 COLLECTION = build_pyinstaller_collection(ROOT_DIR)
+PROVENANCE_SOURCE, = (
+    source for source, target in COLLECTION["datas"]
+    if target == "metroliza/app" and Path(source).name == BUILD_PROVENANCE_FILENAME
+)
+MANUAL_STAGING = TemporaryDirectory(prefix="offline-manual-", dir=workpath)
+COLLECTION["datas"] += collect_offline_manual(ROOT_DIR, Path(MANUAL_STAGING.name), PROVENANCE_SOURCE)
 WINDOWS_HOOKS = SPEC_DIR / "hooks" / "windows"
 if SUPERVISED_WINDOWS:
     # Read this bundled distribution's version without importing its compiler
@@ -178,6 +187,7 @@ coll = COLLECT(
     upx_exclude=[],
     name=OUTPUT_DIR_NAME,
 )
+MANUAL_STAGING.cleanup()
 
 if SUPERVISED_WINDOWS:
     # The minimal launcher carries its own stdlib runtime. It can still report
