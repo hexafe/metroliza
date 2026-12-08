@@ -8,16 +8,21 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
-from modules import native_chart_compositor
-from modules.chart_render_spec import (
+from metroliza.charts import native_chart_compositor
+from metroliza.charts.chart_render_spec import (
     build_resolved_distribution_spec,
     build_resolved_histogram_spec,
     build_resolved_iqr_spec,
     build_resolved_trend_spec,
     histogram_spec_to_mapping,
 )
-from modules.chart_renderer import build_distribution_native_payload, build_histogram_native_payload
-from modules.native_chart_compositor import render_distribution_png, render_histogram_png, render_iqr_png, render_trend_png
+from metroliza.charts.chart_renderer import build_distribution_native_payload, build_histogram_native_payload
+from metroliza.charts.native_chart_compositor import (
+    render_distribution_png,
+    render_histogram_png,
+    render_iqr_png,
+    render_trend_png,
+)
 
 
 FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures" / "chart_parity"

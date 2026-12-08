@@ -347,3 +347,7 @@ The shim identity tests and frozen import allowlists still cover the native brid
 The dashboard HTML publication, controls, navigation, and visual options tests now use
 canonical imports and patch targets. The reference budget falls from 130 to 89 for charts,
 from 77 to 75 for industrial, and from 123 to 122 for shared.
+
+The chart renderer, render spec, and native chart parity harness tests now use canonical
+imports and patch targets. The reference budget falls from 89 to 20 for charts and from
+129 to 128 for exporting.
