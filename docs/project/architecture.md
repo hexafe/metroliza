@@ -253,23 +253,40 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
   unless superseded, retired or draft ones are requested explicitly. It returns one entry per
   `(baseline_id, version)` (the most advanced lifecycle copy), drops an approved copy when a newer
   approved or superseded version of the same baseline is in the input, and rejects copies of one
-  version whose content digests differ.
+  version whose content digests differ. A copy that carries a content digest always beats a copy
+  without one, so an altered draft or never-approved retired copy cannot hide a verified baseline.
 - **File format.** `dump_baseline_manifest` and `load_baseline_manifest` use `format_version` 1:
   deterministic UTF-8 JSON, at most 1 MiB in total (validated when a manifest is created, so every
-  valid manifest can be dumped), unknown or missing top-level keys rejected, repeated keys, a
+  valid manifest can be dumped; `approve` also requires 4096 bytes of headroom so that approval,
+  supersession and retirement never push an approved manifest over the limit), unknown or missing top-level keys rejected, repeated keys, a
   UTF-8 byte-order mark and non-finite numbers (including `1e999`) rejected, and a dedicated error
   for another format version. Reading parses JSON only.
 
+**Local store.** `metroliza.app.baseline_store` keeps manifests in the private local directory
+(`<local Metroliza directory>/baselines`, mode 0700; tests pass `directory=`). One manifest version is
+one file, `<baseline_id>-v<version>.json`, written atomically (temporary file in the same folder,
+fsync, `os.replace`). The overwrite rules compare a save with the stored copy of the same name:
+identical bytes are an idempotent no-op; a stored draft may be replaced by an edited draft, by its
+approved form, or retired with unchanged content; a stored approved copy accepts only lifecycle
+changes (approved to superseded or retired, superseded to retired) with an equal content digest and
+an unchanged approval record. Anything else, including any downgrade, raises `BaselineStoreConflict`.
+A version above 1 is saved only when the store holds a once-approved copy of the previous version,
+and `revise_stored` refuses when any higher version already exists, so a version chain cannot fork
+or skip. `load_baselines` returns the readable manifests plus a list of problems: only files whose
+names match the pattern are read, symbolic links and files above the size cap are not read, and a
+corrupt, unsupported, digest-failing or misnamed file is reported instead of raised. A missing folder
+is an empty listing. `select_stored_baselines` applies the selection rules to the stored manifests,
+so superseded and retired copies stay traceable but are not selected by default. The digest detects
+accidental edits; it is not authentication, so someone who edits a file and recomputes the digest is
+not detected. Saves are serialised inside one process only; there is no cross-process lock yet.
+
 Known gaps left to later slices:
 
-- `revise` can be called twice on one approved manifest, which forks the version chain; storage
-  must prevent two drafts or approvals for one `(baseline_id, version)`.
 - The compatibility check ignores `schema_fingerprint` and the analysis method and version for now.
 - Only `approved_at >= created_at` is checked; there is no ordering check for `retired_at`.
 
-Not built yet: any UI, any storage location or library for manifests, applying a baseline to an
-analysis, statistical comparison against a baseline, and import/export of baseline files. Those
-belong to the later #948 slices.
+Not built yet: any UI, applying a baseline to an analysis, statistical comparison against a
+baseline, and import/export of baseline files. Those belong to the later #948 slices.
 
 ## 5. Dependency direction
 
