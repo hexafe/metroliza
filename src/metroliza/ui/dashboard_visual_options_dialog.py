@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 import re
 from typing import Any
 
@@ -17,6 +18,7 @@ from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QGridLayout,
@@ -24,6 +26,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSlider,
@@ -54,6 +57,10 @@ from metroliza.charts.dashboard_visual_options import (
     save_dashboard_visual_theme_library,
     upsert_dashboard_visual_theme,
 )
+from metroliza.charts.dashboard_visual_theme_transfer import (
+    read_dashboard_visual_theme,
+    write_dashboard_visual_theme,
+)
 from metroliza.charts.plotly_stat_helpers import normalize_group_label_key
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
 from metroliza.ui.help_menu import attach_help_menu_to_layout
@@ -71,6 +78,7 @@ except Exception:  # pragma: no cover - depends on local Qt installation.
 
 
 _PRESET_ITEMS = dashboard_visual_recipe_choices()
+_THEME_FILE_FILTER = "Dashboard visual themes (*.json)"
 _PALETTE_MODE_ITEMS = (
     ("Fixed palette", "fixed"),
     ("Auto gradient", "auto_gradient"),
@@ -392,6 +400,18 @@ class DashboardVisualOptionsDialog(QDialog):
         theme_form.addRow("Theme", self.theme_combo)
         theme_form.addRow("Name", self.theme_name_edit)
         theme_form.addRow("", theme_actions)
+        transfer_actions = QWidget()
+        transfer_actions_layout = QHBoxLayout(transfer_actions)
+        transfer_actions_layout.setContentsMargins(0, 0, 0, 0)
+        self.import_theme_button = QPushButton("Import theme...")
+        self.export_theme_button = QPushButton("Export theme...")
+        configure_accessibility(self.import_theme_button, name="Import dashboard visual theme")
+        configure_accessibility(self.export_theme_button, name="Export dashboard visual theme")
+        self.import_theme_button.clicked.connect(self._import_theme)
+        self.export_theme_button.clicked.connect(self._export_theme)
+        transfer_actions_layout.addWidget(self.import_theme_button)
+        transfer_actions_layout.addWidget(self.export_theme_button)
+        theme_form.addRow("", transfer_actions)
         controls_layout.addWidget(theme_group)
 
         self.preset_combo = self._combo(_PRESET_ITEMS)
@@ -513,6 +533,9 @@ class DashboardVisualOptionsDialog(QDialog):
             changed=self._mark_custom_from_element_controls,
         )
         self.element_width_spin = self._line_width_spin()
+        self.element_width_spin.valueChanged.connect(
+            lambda width: self._mark_custom_from_element_controls(edited_width=width)
+        )
         self.element_dash_combo = self._dash_combo()
         self.element_marker_size_spin = QDoubleSpinBox()
         self.element_marker_size_spin.setRange(2.0, 18.0)
@@ -534,7 +557,6 @@ class DashboardVisualOptionsDialog(QDialog):
         self.reset_element_button = QPushButton("Clear selected style")
         self.reset_element_button.clicked.connect(self._reset_selected_element_style)
         for widget in (
-            self.element_width_spin,
             self.element_dash_combo,
             self.element_marker_size_spin,
             self.element_marker_symbol_combo,
@@ -703,8 +725,8 @@ class DashboardVisualOptionsDialog(QDialog):
             key: float(reference[key].get("opacity", 1.0))
             for key in ("lsl", "usl", "nominal")
         }
-        self._reference_width_control_value = float(reference["lsl"]["width"])
-        self.reference_width_spin.setValue(self._reference_width_control_value)
+        self.reference_width_spin.setValue(self._reference_width_source["lsl"])
+        self._reference_width_control_value = self.reference_width_spin.value()
         self._set_button_color(self.lsl_color_button, reference["lsl"]["color"])
         self._set_button_color(self.usl_color_button, reference["usl"]["color"])
         self._set_button_color(self.nominal_color_button, reference["nominal"]["color"])
@@ -892,14 +914,53 @@ class DashboardVisualOptionsDialog(QDialog):
             return
         for theme in self._theme_library.get("themes", []):
             if isinstance(theme, Mapping) and theme.get("id") == theme_id:
-                settings = normalize_dashboard_visual_settings(theme.get("settings"))
-                self._prefer_resolved_selection_style = True
-                try:
-                    self._populate_from_settings(settings)
-                finally:
-                    self._prefer_resolved_selection_style = False
-                self._schedule_preview()
+                self._apply_theme_settings(normalize_dashboard_visual_settings(theme.get("settings")))
                 return
+
+    def _apply_theme_settings(self, settings: Mapping[str, Any]) -> None:
+        self._prefer_resolved_selection_style = True
+        try:
+            self._populate_from_settings(settings)
+        finally:
+            self._prefer_resolved_selection_style = False
+        self._schedule_preview()
+
+    def _import_theme(self) -> None:
+        title = "Import dashboard visual theme"
+        path, _ = QFileDialog.getOpenFileName(self, title, "", _THEME_FILE_FILTER)
+        if not path:
+            return
+        try:
+            settings = read_dashboard_visual_theme(path)
+        except OSError:
+            QMessageBox.warning(self, title, "Could not read the theme file. Choose a readable JSON file.")
+        except ValueError as exc:
+            QMessageBox.warning(self, title, str(exc))
+        else:
+            self._apply_theme_settings(settings)
+
+    def _export_theme(self) -> None:
+        title = "Export dashboard visual theme"
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            title,
+            "dashboard-theme.json",
+            _THEME_FILE_FILTER,
+            options=QFileDialog.Option.DontConfirmOverwrite,
+        )
+        if not filename:
+            return
+        path = Path(filename)
+        if path.suffix.lower() != ".json":
+            path = path.with_name(path.name + ".json")
+        try:
+            write_dashboard_visual_theme(path, self.visual_settings())
+        except FileExistsError:
+            QMessageBox.warning(self, title, "A file with that name already exists. Choose a new filename.")
+        except OSError:
+            QMessageBox.warning(self, title, "Could not save the theme file. Choose a writable folder.")
+        except ValueError as exc:
+            QMessageBox.warning(self, title, str(exc))
 
     def _save_theme_as(self) -> None:
         name = self.theme_name_edit.text().strip() or dashboard_visual_settings_summary(
@@ -954,11 +1015,11 @@ class DashboardVisualOptionsDialog(QDialog):
         self.preset_combo.blockSignals(False)
         self._handle_control_changed()
 
-    def _mark_custom_from_element_controls(self) -> None:
+    def _mark_custom_from_element_controls(self, *, edited_width: float | None = None) -> None:
         if self._updating_selection_controls:
             return
         if self._selected_target is not None:
-            self._apply_selected_element_style()
+            self._apply_selected_element_style(edited_width=edited_width)
         else:
             self._switch_to_custom_preserving_effective_style()
 
@@ -1404,7 +1465,7 @@ class DashboardVisualOptionsDialog(QDialog):
         )
         return style
 
-    def _apply_selected_element_style(self) -> None:
+    def _apply_selected_element_style(self, *, edited_width: float | None = None) -> None:
         target = self._selected_target
         if not target:
             return
@@ -1421,12 +1482,9 @@ class DashboardVisualOptionsDialog(QDialog):
         self._switch_to_custom_preserving_effective_style(reload_selection_controls=False)
         if role == "reference":
             key = str(target.get("key") or "").casefold()
-            width = float(style.get("width", self.reference_width_spin.value()))
             dash = str(style.get("dash") or "solid")
             if key in self._reference_opacity_source:
                 self._reference_opacity_source[key] = style["opacity"]
-                self._reference_width_source[key] = width
-                self._reference_width_control_value = width
             if key == "lsl":
                 self._set_button_color(self.lsl_color_button, color)
                 self._set_combo_data(self.lsl_dash_combo, dash)
@@ -1436,7 +1494,14 @@ class DashboardVisualOptionsDialog(QDialog):
             elif key == "nominal":
                 self._set_button_color(self.nominal_color_button, color)
                 self._set_combo_data(self.nominal_dash_combo, dash)
-            self.reference_width_spin.setValue(width)
+            if edited_width is not None and capabilities["line"] and key in self._reference_width_source:
+                shared_width = self.reference_width_spin.value()
+                if shared_width != self._reference_width_control_value:
+                    # Preserve a shared edit on the other lines before setting this line's width.
+                    self._reference_width_source = dict.fromkeys(self._reference_width_source, shared_width)
+                self._reference_width_source[key] = edited_width
+                self._reference_width_control_value = edited_width
+                self.reference_width_spin.setValue(edited_width)
         elif role == "stat":
             if self.element_stat_accent_checkbox.isChecked():
                 self._set_combo_data(self.stat_accent_combo, "accent")
