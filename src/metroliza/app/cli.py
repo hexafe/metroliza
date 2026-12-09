@@ -254,6 +254,21 @@ def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool)
     return _write_result("analyze-reports", status, message, exit_code, as_json=as_json, **details)
 
 
+def _run_validation(workspace: Path, *, as_json: bool) -> int:
+    try:
+        read_workspace(workspace)
+    except (OSError, ValueError):
+        status, message, exit_code = "invalid", "Could not read a supported Metroliza workspace.", 2
+    except KeyboardInterrupt:
+        status, message, exit_code = "cancelled", "Workspace validation cancelled.", 130
+    except Exception:
+        status, message, exit_code = "error", "Unexpected error while validating the workspace.", 1
+    else:
+        status, message, exit_code = "valid", "Workspace format is valid.", 0
+
+    return _write_result("validate-workspace", status, message, exit_code, as_json=as_json)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run one read-only Metroliza command."""
     parser = _RedactedArgumentParser(prog="python -m metroliza.app.cli")
@@ -289,19 +304,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.include_statistics and not args.json:
             analysis.error("Statistics require JSON output.")
         return _run_reports_analysis(args.job, as_json=args.json, include_statistics=args.include_statistics)
-
-    try:
-        read_workspace(args.workspace)
-    except (OSError, ValueError):
-        status, message, exit_code = "invalid", "Could not read a supported Metroliza workspace.", 2
-    except KeyboardInterrupt:
-        status, message, exit_code = "cancelled", "Workspace validation cancelled.", 130
-    except Exception:
-        status, message, exit_code = "error", "Unexpected error while validating the workspace.", 1
-    else:
-        status, message, exit_code = "valid", "Workspace format is valid.", 0
-
-    return _write_result(args.command, status, message, exit_code, as_json=args.json)
+    return _run_validation(args.workspace, as_json=args.json)
 
 
 if __name__ == "__main__":
