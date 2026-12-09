@@ -17,6 +17,7 @@ from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from metroliza.app.analysis_history_policy import history_recording_enabled
 from metroliza.exporting.output_publication import publish_output
 from metroliza.shared.local_app_paths import local_metroliza_directory
 
@@ -83,6 +84,8 @@ def _output_entries(paths):
 
 
 def record_analysis(receipt, *, directory=None):
+    if history_recording_enabled() is not True:
+        return None
     files, entries = _output_entries((*receipt["artifacts"], *receipt.get("assets", ())))
     if not files:
         return None

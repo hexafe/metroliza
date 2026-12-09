@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 from PyQt6 import sip
-from PyQt6.QtCore import QCoreApplication, QEvent, QSettings, QTimer, Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, QObject, QSettings, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QKeySequence, QPalette, QShortcut
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton, QVBoxLayout
@@ -1048,7 +1048,7 @@ def test_file_menu_recent_acceptance_guards_and_clear(window, tmp_path, monkeypa
     assert [action.text() for action in window.file_menu.actions()] == [
         "Open database…", "Back up Reports database…", "Restore database copy…", "Choose report folder…",
         "Save workspace…", "Open workspace…",
-        "Analysis history…", "Recent databases", "Recent report folders",
+        "Analysis history…", "Record analysis history", "Recent databases", "Recent report folders",
         "Clear recent lists", "", "Exit",
     ]
     database = tmp_path / "accepted.sqlite"
@@ -1080,6 +1080,70 @@ def test_file_menu_recent_acceptance_guards_and_clear(window, tmp_path, monkeypa
     assert not database.exists()
     window.clear_recent_action.trigger()
     assert window.recent_locations.paths("folders") == []
+
+
+def test_file_menu_history_choice_preserves_stale_output_tracking(window, tmp_path, monkeypatch):
+    from metroliza.app.analysis_history_policy import history_recording_enabled
+
+    class AnalysisSource(QObject):
+        analysis_completed = pyqtSignal(dict)
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    action = window.record_analysis_history_action
+    window.file_menu.aboutToShow.emit()
+    assert action.isChecked()
+    action.trigger()
+    assert not action.isChecked()
+    assert history_recording_enabled() is False
+
+    source = AnalysisSource(window)
+    stale = []
+    source.last_result_row = SimpleNamespace(mark_source_changed=lambda: stale.append(True))
+    window.export_dialog = source
+    window._connect_analysis_history(source)
+    database = tmp_path / "reports.sqlite"
+    output = tmp_path / "result.html"
+    output.write_text("<h1>Synthetic analysis</h1>", encoding="utf-8")
+    receipt = {"kind": "reports", "source": str(database), "artifacts": [output]}
+    source.analysis_completed.emit(receipt)
+    assert source.last_analysis_source == str(database)
+    window._after_database_edit(database)
+    assert stale == [True]
+    root = tmp_path / "metroliza"
+    assert not (root / "analysis-history").exists()
+
+    action.trigger()
+    assert action.isChecked()
+    assert history_recording_enabled() is True
+    source.analysis_completed.emit(receipt)
+    assert len(list((root / "analysis-history").glob("*.json"))) == 1
+    window.export_dialog = None
+
+
+def test_file_menu_restores_saved_history_choice_after_failed_write(window, tmp_path, monkeypatch):
+    from metroliza.app import analysis_history_policy as policy
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    policy.set_history_recording_enabled(False)
+    settings_root = tmp_path / "metroliza"
+    before = {path.name: path.read_bytes() for path in settings_root.iterdir()}
+    action = window.record_analysis_history_action
+    window.file_menu.aboutToShow.emit()
+    assert not action.isChecked()
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+
+    def refuse_replace(*args):
+        raise PermissionError("private error details")
+
+    monkeypatch.setattr(policy.os, "replace", refuse_replace)
+    action.trigger()
+    assert not action.isChecked()
+    assert policy.history_recording_enabled() is False
+    assert warnings == ["Could not save the analysis history setting."]
+    assert {path.name: path.read_bytes() for path in settings_root.iterdir()} == before
 
 
 def test_rejected_database_is_not_recorded(window, tmp_path):

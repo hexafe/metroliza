@@ -10,6 +10,7 @@ import threading
 from time import perf_counter
 from typing import Callable
 
+from metroliza.app.analysis_history_policy import history_recording_enabled, set_history_recording_enabled
 from metroliza.app.startup_profile import record_event
 from metroliza.reports.db import (
     DatabaseSourceChanged,
@@ -542,6 +543,11 @@ class MainWindow(QMainWindow):
         self.save_workspace_action = self.file_menu.addAction("Save workspace…", self._save_workspace_file)
         self.open_workspace_action = self.file_menu.addAction("Open workspace…", self._open_workspace_file)
         self.file_menu.addAction("Analysis history…", self._open_analysis_history)
+        self.record_analysis_history_action = self.file_menu.addAction(self.tr("Record analysis history"))
+        self.record_analysis_history_action.setCheckable(True)
+        self.record_analysis_history_action.triggered.connect(self._set_history_recording)
+        self.file_menu.aboutToShow.connect(self._refresh_history_recording_action)
+        self._refresh_history_recording_action()
         self.recent_database_menu = self.file_menu.addMenu("Recent databases")
         self.recent_folder_menu = self.file_menu.addMenu("Recent report folders")
         self.clear_recent_action = self.file_menu.addAction("Clear recent lists", self._clear_recent_locations)
@@ -872,6 +878,23 @@ class MainWindow(QMainWindow):
             record_analysis(receipt)
         except (OSError, ValueError, TypeError) as exc:
             self.statusBar().showMessage(f"Result saved. Could not add it to analysis history: {exc}", 8000)
+
+    def _refresh_history_recording_action(self):
+        enabled = history_recording_enabled()
+        self.record_analysis_history_action.setChecked(enabled is True)
+        self.record_analysis_history_action.setStatusTip(
+            self.tr("New entries are paused because the history setting could not be read.")
+            if enabled is None else self.tr("Choose whether to record new entries. Saved history stays available.")
+        )
+
+    def _set_history_recording(self, enabled):
+        try:
+            set_history_recording_enabled(enabled)
+        except OSError:
+            self._refresh_history_recording_action()
+            QMessageBox.warning(
+                self, self.tr("Analysis history"), self.tr("Could not save the analysis history setting."),
+            )
 
     def _connect_analysis_history(self, dialog):
         completed = getattr(dialog, "analysis_completed", None)

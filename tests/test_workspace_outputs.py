@@ -699,6 +699,59 @@ def test_history_rejects_a_dashboard_missing_its_generated_script(tmp_path):
     assert not package.exists()
 
 
+def test_history_optout_preserves_saved_receipts_and_skips_input_inspection(tmp_path, monkeypatch):
+    from metroliza.app import analysis_history as history
+    from metroliza.app.analysis_history_policy import set_history_recording_enabled
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    output = tmp_path / "result.html"
+    output.write_text("<h1>Synthetic analysis</h1>", encoding="utf-8")
+    receipt = {"kind": "reports", "artifacts": [output]}
+    saved = record_analysis(receipt)
+    assert saved is not None
+    history_path = tmp_path / "metroliza" / "analysis-history"
+    (saved_file,) = history_path.iterdir()
+    saved_bytes = saved_file.read_bytes()
+    output_bytes = output.read_bytes()
+
+    set_history_recording_enabled(False)
+
+    def unexpected_inspection(*args):
+        pytest.fail("Recording must be disabled before inspecting analysis inputs")
+
+    monkeypatch.setattr(history, "_output_entries", unexpected_inspection)
+    monkeypatch.setattr(history, "capture_source_stamp", unexpected_inspection)
+    assert record_analysis(receipt, directory=tmp_path / "new-history") is None
+    assert not (tmp_path / "new-history").exists()
+    assert list(history_path.iterdir()) == [saved_file]
+    assert saved_file.read_bytes() == saved_bytes
+    assert output.read_bytes() == output_bytes
+    assert load_recent_analyses().receipts[0]["files"] == [str(output)]
+
+
+@pytest.mark.parametrize("policy", [
+    b"{",
+    b'{"version":1,"enabled":0}',
+    b'{"version":true,"enabled":true}',
+    b'{"version":2,"enabled":true}',
+    b'{"version":1,"enabled":false,"enabled":true}',
+    b" " * 1025,
+])
+def test_unreadable_history_policy_does_not_record(tmp_path, monkeypatch, policy):
+    from metroliza.app.analysis_history_policy import history_recording_enabled
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    root = tmp_path / "metroliza"
+    root.mkdir()
+    (root / "analysis-history-policy.json").write_bytes(policy)
+
+    assert history_recording_enabled() is None
+    assert record_analysis({}) is None
+    assert not (root / "analysis-history").exists()
+
+
 def test_history_marks_a_source_that_changed_during_the_run(tmp_path):
     source = tmp_path / "input.csv"
     source.write_text("code\n001\n", encoding="utf-8")
