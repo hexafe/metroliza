@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, replace
+import hashlib
 from datetime import datetime, timezone
 import json
 
@@ -21,6 +22,7 @@ from metroliza.analytics.baseline_manifest import (
     UnsupportedBaselineVersionError,
     approve,
     check_compatibility,
+    compute_content_digest,
     create_draft,
     dump_baseline_manifest,
     edit_draft,
@@ -29,6 +31,7 @@ from metroliza.analytics.baseline_manifest import (
     retire,
     revise,
     select_baselines,
+    verify_content_digest,
 )
 
 T0 = datetime(2026, 12, 1, 8, 0, 0, tzinfo=timezone.utc)
@@ -499,7 +502,7 @@ def test_load_rejects_wrong_types():
 
 
 def test_load_rejects_non_object_bad_json_and_bad_encoding():
-    for data in (b"[]", b"null", b"{", b"", b"\xff\xfe{}", '{"a": NaN}'.encode(), b"[" * 100000):
+    for data in (b"[]", b"null", b"{", b"", b"\xff\xfe{}", b"[" * 100000):
         with pytest.raises(BaselineValidationError):
             load_baseline_manifest(data)
     with pytest.raises(BaselineValidationError):
@@ -532,7 +535,7 @@ def test_load_rejects_inconsistent_lifecycle_content():
 
 
 def test_loading_never_imports_or_executes_content():
-    payload = payload_of()
+    payload = payload_of(draft())
     payload["filters"] = {"__import__": "os", "exec": "print(1)", "cmd": "$(id)"}
     loaded = load_baseline_manifest(encode(payload))
     assert loaded.filters["__import__"] == "os"
@@ -551,3 +554,260 @@ def test_manifest_requires_real_enum_and_format_version():
             schema_fingerprint=SHA_B, characteristics=chars(), analysis_method="m",
             analysis_method_version=1, format_version=2,
         )  # fmt: skip
+
+
+# ------------------------------------------------------------------ content digest (P2-2)
+
+
+def test_digest_is_set_at_approval_and_absent_on_drafts():
+    manifest = draft()
+    assert manifest.content_digest is None
+    signed = approve(manifest, approver="Boris", now=T1)
+    assert signed.content_digest == compute_content_digest(manifest) == compute_content_digest(signed)
+    assert len(signed.content_digest) == 64
+    assert revise(signed, creator="Carl", now=T2).content_digest is None
+    assert edit_draft(manifest, analysis_method="other").content_digest is None
+
+
+def test_digest_ignores_lifecycle_fields_but_covers_content():
+    first = approved()
+    second = approve(revise(first, creator="Carl", now=T2), approver="Dora", now=T3)
+    superseded = mark_superseded(first, successor=second)
+    assert superseded.content_digest == first.content_digest
+    retired = retire(first, now=T2)
+    assert retired.content_digest == first.content_digest
+    other = approve(edit_draft(draft(), analysis_method="other"), approver="Boris", now=T1)
+    assert other.content_digest != first.content_digest
+
+
+def test_replace_cannot_change_approved_content():
+    first = approved()
+    for change in (
+        {"analysis_method": "x"},
+        {"filters_json": '{"status":["nok"]}'},
+        {"characteristics": chars(unit="um")},
+        {"dataset_fingerprint": SHA_B},
+        {"creator": "Mallory"},
+        {"run_receipt_id": None},
+        {"data_mode": BaselineDataMode.PORTABLE, "embedded_summary_json": "{}"},
+    ):
+        with pytest.raises(BaselineError, match="digest"):
+            replace(first, **change)
+    with pytest.raises(BaselineError):
+        replace(first, content_digest=None)
+    with pytest.raises(BaselineError):
+        replace(first, content_digest="0" * 64)
+    with pytest.raises(BaselineError):
+        replace(draft(), content_digest=SHA_A)
+
+
+def test_transitions_verify_digest_even_after_in_place_tampering():
+    first = approved()
+    second = approve(revise(first, creator="Carl", now=T2), approver="Dora", now=T3)
+    tampered = approved()
+    object.__setattr__(tampered, "analysis_method", "x")  # bypasses __post_init__
+    with pytest.raises(BaselineError, match="digest"):
+        retire(tampered, now=T2)
+    with pytest.raises(BaselineError, match="digest"):
+        revise(tampered, creator="Carl", now=T2)
+    with pytest.raises(BaselineError, match="digest"):
+        mark_superseded(tampered, successor=second)
+    with pytest.raises(BaselineError, match="digest"):
+        mark_superseded(first, successor=replace_digest_free(second))
+    with pytest.raises(BaselineError, match="digest"):
+        select_baselines([tampered])
+    with pytest.raises(BaselineError, match="digest"):
+        verify_content_digest(tampered)
+
+
+def replace_digest_free(manifest):
+    tampered = replace(manifest)
+    object.__setattr__(tampered, "creator", "Mallory")
+    return tampered
+
+
+def test_hand_edited_json_fails_digest_check():
+    data = dump_baseline_manifest(approved())
+    edited = data.replace(b'"analysis_method":"capability"', b'"analysis_method":"capabilitx"')
+    assert edited != data
+    with pytest.raises(BaselineError, match="digest"):
+        load_baseline_manifest(edited)
+    payload = payload_of()
+    payload["characteristics"][0]["unit"] = "um"
+    with pytest.raises(BaselineError, match="digest"):
+        load_baseline_manifest(encode(payload))
+    payload = payload_of()
+    payload["content_digest"] = None
+    with pytest.raises(BaselineError):
+        load_baseline_manifest(encode(payload))
+    payload = payload_of(draft())
+    payload["content_digest"] = SHA_A
+    with pytest.raises(BaselineError):
+        load_baseline_manifest(encode(payload))
+
+
+def test_digest_is_sha256_of_canonical_content():
+    manifest = approved()
+    content = payload_of(manifest)
+    for key in ("status", "approver", "approved_at", "superseded_by", "retired_at", "content_digest"):
+        del content[key]
+    expected = hashlib.sha256(
+        json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
+    assert manifest.content_digest == expected
+
+
+# ------------------------------------------------------------------ selection gaps (P2-1)
+
+
+def test_selection_prefers_newest_approved_before_supersede_is_recorded():
+    first = approved()
+    second = approve(revise(first, creator="Carl", now=T2), approver="Dora", now=T3)
+    assert select_baselines([first, second]) == (second,)
+    assert select_baselines([second, first]) == (second,)
+
+
+def test_selection_drops_stale_approved_copy_next_to_its_superseded_copy():
+    first = approved()
+    second = approve(revise(first, creator="Carl", now=T2), approver="Dora", now=T3)
+    superseded = mark_superseded(first, successor=second)
+    assert select_baselines([first, superseded, second]) == (second,)
+    assert select_baselines([first, superseded]) == ()
+    assert select_baselines([first, superseded], include_superseded=True) == (superseded,)
+    third = approve(revise(second, creator="Eva", now=T3), approver="Dora", now=T3)
+    assert select_baselines([first, second, third]) == (third,)
+    # A superseded newer version still hides a stale approved older copy.
+    assert select_baselines([first, mark_superseded(second, successor=third)]) == ()
+
+
+def test_selection_never_returns_two_entries_for_one_version():
+    first = approved()
+    retired = retire(first, now=T2)
+    assert select_baselines([first, first]) == (first,)
+    assert select_baselines([first, retired]) == ()
+    assert select_baselines([first, retired], include_retired=True) == (retired,)
+    pending = draft(baseline_id=first.baseline_id, now=T0)
+    assert select_baselines([pending, first], include_drafts=True) == (first,)
+
+
+def test_selection_rejects_conflicting_copies_of_one_version():
+    first = approved()
+    forged = approve(
+        edit_draft(draft(baseline_id=first.baseline_id), analysis_method="other"),
+        approver="Boris",
+        now=T1,
+    )
+    assert forged.ref == first.ref and forged.content_digest != first.content_digest
+    with pytest.raises(BaselineError, match="Conflicting"):
+        select_baselines([first, forged])
+
+
+def test_selection_keeps_other_baselines_independent():
+    one, two = approved(), approved()
+    assert set(select_baselines([one, two])) == {one, two}
+
+
+# ------------------------------------------------------------------ P3 hardening
+
+
+def test_serialized_size_is_bounded_at_creation_so_every_manifest_dumps():
+    largest = draft(
+        data_mode="portable",
+        filters={"a": "x" * (bm.MAX_JSON_FIELD_BYTES - 10)},
+        grouping={"a": "x" * (bm.MAX_JSON_FIELD_BYTES - 10)},
+        embedded_summary={"a": "x" * (bm.MAX_EMBEDDED_SUMMARY_BYTES - 10)},
+    )
+    data = dump_baseline_manifest(approve(largest, approver="Boris", now=T1))
+    assert len(data) <= bm.MAX_MANIFEST_BYTES
+    assert load_baseline_manifest(data).ref == largest.ref
+
+    wide = tuple(BaselineCharacteristic(f"{index:04d}" + "ž" * 190, "µ" * 150, "m" * 190)
+                 for index in range(bm.MAX_CHARACTERISTICS))  # fmt: skip
+    with pytest.raises(BaselineValidationError, match="in total"):
+        draft(characteristics=wide)
+    narrow = tuple(BaselineCharacteristic(f"c{index}", "mm", "m") for index in range(bm.MAX_CHARACTERISTICS))
+    assert len(dump_baseline_manifest(draft(characteristics=narrow))) <= bm.MAX_MANIFEST_BYTES
+
+
+def test_non_finite_json_constants_hit_the_parse_guard():
+    valid = dump_baseline_manifest(draft(filters={"limit": 0}))
+    for constant in (b"NaN", b"Infinity", b"-Infinity"):
+        poisoned = valid.replace(b'"limit":0', b'"limit":' + constant)
+        assert poisoned != valid
+        with pytest.raises(BaselineValidationError, match="constant"):
+            load_baseline_manifest(poisoned)
+
+
+def test_load_rejects_overflowing_numbers_and_bom():
+    valid = dump_baseline_manifest(draft(filters={"limit": 0}))
+    with pytest.raises(BaselineValidationError, match="finite"):
+        load_baseline_manifest(valid.replace(b'"limit":0', b'"limit":1e999'))
+    with pytest.raises(BaselineValidationError, match="finite"):
+        load_baseline_manifest(valid.replace(b'"limit":0', b'"limit":-1e999'))
+    with pytest.raises(BaselineValidationError):
+        load_baseline_manifest(valid.replace(b'"analysis_method_version":1', b'"analysis_method_version":1e999'))
+    with pytest.raises(BaselineValidationError):
+        load_baseline_manifest(b"\xef\xbb\xbf" + valid)
+
+
+def test_wrong_argument_types_raise_baseline_errors():
+    for bad in (5, None, object()):
+        with pytest.raises(BaselineError):
+            draft(characteristics=bad)
+    with pytest.raises(BaselineError):
+        draft(characteristics="Diameter")
+    for bad_now in ("2026-12-01", 1.0, 5):
+        with pytest.raises(BaselineError):
+            draft(now=bad_now)
+        with pytest.raises(BaselineError):
+            approve(draft(), approver="Boris", now=bad_now)
+    for bad in (None, "x", 5, object()):
+        with pytest.raises(BaselineError):
+            select_baselines([bad])
+    with pytest.raises(BaselineError):
+        select_baselines(None)
+    with pytest.raises(BaselineError):
+        select_baselines("abc")
+    with pytest.raises(BaselineError):
+        approve("x", approver="Boris", now=T1)
+    with pytest.raises(BaselineError):
+        retire(None)
+    with pytest.raises(BaselineError):
+        check_compatibility("x", DatasetDescriptor(chars()))
+    with pytest.raises(BaselineError):
+        check_compatibility(approved(), chars())
+    with pytest.raises(BaselineError):
+        mark_superseded(approved(), successor=None)
+    with pytest.raises(BaselineError):
+        DatasetDescriptor(5)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        " Anna", "Anna ", "\tAnna", "Anna\n", "An\x00na", "An\x1fna", "An\x7fna", "An\x85na",
+        "An\x9fna", "An\u202ena", "An\u202ana", "An\u2066na", "An\u2069na", "An\u200fna",
+        "An\u061cna", "An\ud800na",
+    ],
+)  # fmt: skip
+def test_label_text_rejects_control_bidi_and_edge_whitespace(bad):
+    with pytest.raises(BaselineValidationError):
+        draft(creator=bad)
+    with pytest.raises(BaselineValidationError):
+        draft(analysis_method=bad)
+    with pytest.raises(BaselineValidationError):
+        approve(draft(), approver=bad, now=T1)
+    for characteristic in (
+        lambda: BaselineCharacteristic(bad, "mm", "m"),
+        lambda: BaselineCharacteristic("n", bad, "m"),
+        lambda: BaselineCharacteristic("n", "mm", bad),
+    ):
+        with pytest.raises(BaselineValidationError):
+            characteristic()
+
+
+def test_label_text_accepts_ordinary_unicode_and_empty_unit():
+    assert draft(creator="Zoë Łukasz").creator == "Zoë Łukasz"
+    assert BaselineCharacteristic("Średnica", "", "m").unit == ""
+    with pytest.raises(BaselineValidationError):
+        BaselineCharacteristic("n", " ", "m")

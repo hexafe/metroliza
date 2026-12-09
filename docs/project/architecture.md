@@ -229,9 +229,20 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
   mapping identity, filters, grouping, the analysis method and its version, and optionally the
   identity of the #949 run receipt that produced it (the receipt file name without `.json`; the
   receipt itself is not copied). Filters, grouping and any embedded summary are size-capped,
-  depth-capped, JSON-compatible values.
-- **Data mode.** `reference_only` holds fingerprints only and validation rejects embedded data.
+  depth-capped, JSON-compatible values. Label text (creator, approver, names, units, mapping ids,
+  method) is single-line text: control and bidirectional-override characters and leading or
+  trailing whitespace are rejected.
+- **Data mode.** `reference_only` means one thing that validation enforces: the manifest has no
+  embedded summary data. It does not mean "fingerprints only": filters, grouping, characteristic
+  names, units, mapping ids and labels are still stored and may contain identifying text.
   `portable` may embed a bounded summary object.
+- **Content digest.** Approving a draft stores a SHA-256 over the canonical JSON of the content
+  fields (identity, provenance, filters, grouping, characteristics, summary, `supersedes`) and
+  excludes the lifecycle fields (status, approver, approved time, `superseded_by`, retirement).
+  Drafts carry no digest. Every construction (including `dataclasses.replace`), every
+  transition and the JSON loader verify it, so changing approved content raises an error. The
+  digest detects accidental or casual edits; it is not authentication, because whoever edits a
+  file can recompute it. Signing, if wanted, is a later slice.
 - **Lifecycle.** Functions return new objects: `approve` (draft to approved, records approver and
   time), `revise` (approved to a new draft with `version + 1` and `supersedes`), `mark_superseded`
   (needs the approved successor), `retire` and `edit_draft` (drafts only). Illegal transitions raise
@@ -239,11 +250,22 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
 - **Compatibility.** `check_compatibility` compares the baseline with a `DatasetDescriptor` and lists
   characteristics with a changed unit, a changed mapping or missing from the dataset. It never
   resolves anything; the caller must ask the user. `select_baselines` returns approved baselines
-  unless superseded, retired or draft ones are requested explicitly.
+  unless superseded, retired or draft ones are requested explicitly. It returns one entry per
+  `(baseline_id, version)` (the most advanced lifecycle copy), drops an approved copy when a newer
+  approved or superseded version of the same baseline is in the input, and rejects copies of one
+  version whose content digests differ.
 - **File format.** `dump_baseline_manifest` and `load_baseline_manifest` use `format_version` 1:
-  deterministic UTF-8 JSON, at most 1 MiB, unknown or missing top-level keys rejected,
-  repeated keys and non-finite numbers rejected, and a dedicated error for another format version.
-  Reading parses JSON only.
+  deterministic UTF-8 JSON, at most 1 MiB in total (validated when a manifest is created, so every
+  valid manifest can be dumped), unknown or missing top-level keys rejected, repeated keys, a
+  UTF-8 byte-order mark and non-finite numbers (including `1e999`) rejected, and a dedicated error
+  for another format version. Reading parses JSON only.
+
+Known gaps left to later slices:
+
+- `revise` can be called twice on one approved manifest, which forks the version chain; storage
+  must prevent two drafts or approvals for one `(baseline_id, version)`.
+- The compatibility check ignores `schema_fingerprint` and the analysis method and version for now.
+- Only `approved_at >= created_at` is checked; there is no ordering check for `retired_at`.
 
 Not built yet: any UI, any storage location or library for manifests, applying a baseline to an
 analysis, statistical comparison against a baseline, and import/export of baseline files. Those

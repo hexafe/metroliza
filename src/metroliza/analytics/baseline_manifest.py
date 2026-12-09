@@ -15,8 +15,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import StrEnum
+import hashlib
 import json
 import re
+import unicodedata
 from typing import Any, NamedTuple
 from uuid import uuid4
 
@@ -45,7 +47,7 @@ class BaselineStatus(StrEnum):
 
 
 class BaselineDataMode(StrEnum):
-    """``reference_only`` keeps fingerprints only; ``portable`` may embed summary data."""
+    """``reference_only`` forbids embedded summary data; ``portable`` may embed a bounded summary."""
 
     REFERENCE_ONLY = "reference_only"
     PORTABLE = "portable"
@@ -85,15 +87,23 @@ def _is_int(value: object) -> bool:
     return type(value) is int
 
 
+_BIDI_CONTROLS = frozenset("\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
+def _has_unsafe_character(value: str) -> bool:
+    return any(unicodedata.category(char) == "Cc" or char in _BIDI_CONTROLS for char in value)
+
+
 def _text(value: object, name: str, max_length: int, *, allow_empty: bool = False) -> str:
+    """Single-line label text: no control or bidi-control characters, no edge whitespace."""
     if not isinstance(value, str):
         raise _fail(f"{name} must be text.")
     if len(value) > max_length:
         raise _fail(f"{name} is longer than {max_length} characters.")
-    if (not allow_empty and not value.strip()) or any(
-        ord(char) < 32 or ord(char) == 127 for char in value
-    ):
-        raise _fail(f"{name} must be non-empty text without control characters.")
+    if (not allow_empty and not value.strip()) or value != value.strip():
+        raise _fail(f"{name} must be non-empty text without leading or trailing whitespace.")
+    if _has_unsafe_character(value):
+        raise _fail(f"{name} must not contain control or bidirectional-override characters.")
     try:
         value.encode("utf-8")
     except UnicodeEncodeError as exc:
@@ -126,6 +136,8 @@ def _optional_timestamp(value: object, name: str) -> str | None:
 
 def _format_time(moment: datetime | None) -> str:
     moment = datetime.now(timezone.utc) if moment is None else moment
+    if not isinstance(moment, datetime):
+        raise _fail("Times must be datetime values.")
     if moment.tzinfo is None or moment.utcoffset() is None:
         raise _fail("Times must be timezone-aware.")
     return moment.astimezone(timezone.utc).strftime(_TIMESTAMP_FORMAT)
@@ -162,26 +174,34 @@ def _parse_json(text: str):
         raise _fail("The JSON text is invalid.") from exc
 
 
-def _check_json_value(value: object, depth: int = 0) -> None:
-    if depth > MAX_JSON_DEPTH:
-        raise _fail("A JSON value is nested too deeply.")
+def _check_json_scalar(value: object) -> bool:
+    """True for a valid JSON scalar; raises for a non-finite number; False for containers."""
     if value is None or isinstance(value, (bool, str, int)):
-        return
+        return True
     if isinstance(value, float):
         if value != value or value in (float("inf"), float("-inf")):
             raise _fail("JSON numbers must be finite.")
-        return
+        return True
+    return False
+
+
+def _json_children(value: object) -> Iterable[object]:
     if isinstance(value, (list, tuple)):
-        for item in value:
-            _check_json_value(item, depth + 1)
-        return
+        return value
     if isinstance(value, Mapping):
-        for key, item in value.items():
-            if not isinstance(key, str):
-                raise _fail("JSON object keys must be text.")
-            _check_json_value(item, depth + 1)
-        return
+        if any(not isinstance(key, str) for key in value):
+            raise _fail("JSON object keys must be text.")
+        return value.values()
     raise _fail("Only JSON-compatible values are allowed.")
+
+
+def _check_json_value(value: object, depth: int = 0) -> None:
+    if depth > MAX_JSON_DEPTH:
+        raise _fail("A JSON value is nested too deeply.")
+    if _check_json_scalar(value):
+        return
+    for child in _json_children(value):
+        _check_json_value(child, depth + 1)
 
 
 def _canonical_json(value: object, name: str, max_bytes: int) -> str:
@@ -275,12 +295,15 @@ class BaselineManifest:
     supersedes: BaselineRef | None = None
     superseded_by: BaselineRef | None = None
     retired_at: str | None = None
+    content_digest: str | None = None
     format_version: int = field(default=BASELINE_FORMAT_VERSION)
 
     def __post_init__(self) -> None:
         _validate_identity(self)
         _validate_provenance(self)
         _validate_lifecycle(self)
+        _validate_content_digest(self)
+        _validate_serialized_size(self)
 
     @property
     def ref(self) -> BaselineRef:
@@ -416,7 +439,7 @@ def create_draft(
         data_mode=data_mode,
         dataset_fingerprint=dataset_fingerprint,
         schema_fingerprint=schema_fingerprint,
-        characteristics=tuple(characteristics),
+        characteristics=characteristics,
         analysis_method=analysis_method,
         analysis_method_version=analysis_method_version,
         filters_json=to_json_text({} if filters is None else filters, "filters"),
@@ -459,7 +482,15 @@ def edit_draft(draft: BaselineManifest, **changes: object) -> BaselineManifest:
     return replace(draft, **values)
 
 
+def _require_manifest(value: object) -> BaselineManifest:
+    if type(value) is not BaselineManifest:
+        raise _fail("A BaselineManifest is required.")
+    return value
+
+
 def _require_status(manifest: BaselineManifest, action: str, *allowed: BaselineStatus) -> None:
+    _require_manifest(manifest)
+    verify_content_digest(manifest)
     if manifest.status not in allowed:
         raise BaselineTransitionError(
             f"Cannot {action} a {manifest.status.value} baseline "
@@ -471,10 +502,14 @@ def _require_status(manifest: BaselineManifest, action: str, *allowed: BaselineS
 def approve(
     draft: BaselineManifest, *, approver: str, now: datetime | None = None
 ) -> BaselineManifest:
-    """draft -> approved, recording who approved it and when."""
+    """draft -> approved, recording who approved it and when, and binding its content digest."""
     _require_status(draft, "approve", BaselineStatus.DRAFT)
     return replace(
-        draft, status=BaselineStatus.APPROVED, approver=approver, approved_at=_format_time(now)
+        draft,
+        status=BaselineStatus.APPROVED,
+        approver=approver,
+        approved_at=_format_time(now),
+        content_digest=compute_content_digest(draft),
     )
 
 
@@ -494,12 +529,15 @@ def revise(
         supersedes=approved.ref,
         superseded_by=None,
         retired_at=None,
+        content_digest=None,
     )
 
 
 def mark_superseded(approved: BaselineManifest, *, successor: BaselineManifest) -> BaselineManifest:
     """approved -> superseded, once its approved successor version exists."""
     _require_status(approved, "supersede", BaselineStatus.APPROVED)
+    _require_manifest(successor)
+    verify_content_digest(successor)
     if successor.status is not BaselineStatus.APPROVED or successor.supersedes != approved.ref:
         raise BaselineTransitionError(
             "A baseline is superseded only by the approved version that revises it."
@@ -515,6 +553,41 @@ def retire(manifest: BaselineManifest, *, now: datetime | None = None) -> Baseli
     return replace(manifest, status=BaselineStatus.RETIRED, retired_at=_format_time(now))
 
 
+# --------------------------------------------------------------------------- selection
+
+_STATUS_RANK = {
+    BaselineStatus.DRAFT: 0,
+    BaselineStatus.APPROVED: 1,
+    BaselineStatus.SUPERSEDED: 2,
+    BaselineStatus.RETIRED: 3,
+}
+
+
+def _one_per_version(manifests: list[BaselineManifest]) -> list[BaselineManifest]:
+    """Keep the most advanced lifecycle copy of each (id, version); reject conflicting content."""
+    groups: dict[BaselineRef, list[BaselineManifest]] = {}
+    for manifest in manifests:
+        groups.setdefault(manifest.ref, []).append(manifest)
+    chosen = []
+    for ref, copies in groups.items():
+        if len({item.content_digest for item in copies if item.content_digest}) > 1:
+            raise _fail(f"Conflicting copies of baseline {ref.baseline_id} version {ref.version}.")
+        chosen.append(
+            max(copies, key=lambda item: (_STATUS_RANK[item.status], dump_baseline_manifest(item)))
+        )
+    return chosen
+
+
+def _is_stale_approved(manifest: BaselineManifest, others: list[BaselineManifest]) -> bool:
+    """An approved copy is stale when a later approved/superseded version of it exists."""
+    return any(
+        other.baseline_id == manifest.baseline_id
+        and other.version > manifest.version
+        and other.status in (BaselineStatus.APPROVED, BaselineStatus.SUPERSEDED)
+        for other in others
+    )
+
+
 def select_baselines(
     manifests: Iterable[BaselineManifest],
     *,
@@ -522,16 +595,32 @@ def select_baselines(
     include_retired: bool = False,
     include_drafts: bool = False,
 ) -> tuple[BaselineManifest, ...]:
-    """Approved baselines by default; other statuses only when requested explicitly."""
+    """Approved baselines by default; other statuses only when requested explicitly.
+
+    Returns one entry per (baseline_id, version). An approved copy is dropped when the input
+    holds its superseded or retired copy, or a newer approved or superseded version.
+    """
+    if isinstance(manifests, (str, bytes)) or not isinstance(manifests, Iterable):
+        raise _fail("manifests must be a collection of BaselineManifest values.")
+    items = [_require_manifest(manifest) for manifest in manifests]
+    for item in items:
+        verify_content_digest(item)
+    unique = _one_per_version(items)
     wanted = {BaselineStatus.APPROVED}
-    if include_superseded:
-        wanted.add(BaselineStatus.SUPERSEDED)
-    if include_retired:
-        wanted.add(BaselineStatus.RETIRED)
-    if include_drafts:
-        wanted.add(BaselineStatus.DRAFT)
-    chosen = [manifest for manifest in manifests if manifest.status in wanted]
-    return tuple(sorted(chosen, key=lambda manifest: (manifest.baseline_id, manifest.version)))
+    for flag, status in (
+        (include_superseded, BaselineStatus.SUPERSEDED),
+        (include_retired, BaselineStatus.RETIRED),
+        (include_drafts, BaselineStatus.DRAFT),
+    ):
+        if flag:
+            wanted.add(status)
+    chosen = [
+        item
+        for item in unique
+        if item.status in wanted
+        and not (item.status is BaselineStatus.APPROVED and _is_stale_approved(item, unique))
+    ]
+    return tuple(sorted(chosen, key=lambda item: (item.baseline_id, item.version)))
 
 
 # --------------------------------------------------------------------------- compatibility
@@ -568,6 +657,9 @@ def check_compatibility(
     manifest: BaselineManifest, dataset: DatasetDescriptor
 ) -> CompatibilityResult:
     """List baseline characteristics whose unit or mapping differs, or that are missing."""
+    _require_manifest(manifest)
+    if type(dataset) is not DatasetDescriptor:
+        raise _fail("A DatasetDescriptor is required.")
     current = {item.name: item for item in dataset.characteristics}
     issues: list[CompatibilityIssue] = []
     for expected in manifest.characteristics:
@@ -605,6 +697,7 @@ _TOP_LEVEL_KEYS = frozenset(
     {
         "format_version", "baseline_id", "version", "status", "created_at", "creator",
         "approver", "approved_at", "supersedes", "superseded_by", "retired_at", "data_mode",
+        "content_digest",
         "dataset_fingerprint", "schema_fingerprint", "run_receipt_id", "characteristics",
         "filters", "grouping", "analysis_method", "analysis_method_version", "embedded_summary",
     }
@@ -629,6 +722,7 @@ def baseline_to_payload(manifest: BaselineManifest) -> dict[str, Any]:
         "supersedes": _ref_payload(manifest.supersedes),
         "superseded_by": _ref_payload(manifest.superseded_by),
         "retired_at": manifest.retired_at,
+        "content_digest": manifest.content_digest,
         "data_mode": manifest.data_mode.value,
         "dataset_fingerprint": manifest.dataset_fingerprint,
         "schema_fingerprint": manifest.schema_fingerprint,
@@ -645,10 +739,7 @@ def baseline_to_payload(manifest: BaselineManifest) -> dict[str, Any]:
     }
 
 
-def dump_baseline_manifest(manifest: BaselineManifest) -> bytes:
-    """Deterministic UTF-8 JSON bytes (sorted keys, no extra whitespace)."""
-    if type(manifest) is not BaselineManifest:
-        raise _fail("Only a BaselineManifest can be serialized.")
+def _serialize(manifest: BaselineManifest) -> bytes:
     text = json.dumps(
         baseline_to_payload(manifest),
         sort_keys=True,
@@ -656,10 +747,60 @@ def dump_baseline_manifest(manifest: BaselineManifest) -> bytes:
         ensure_ascii=False,
         allow_nan=False,
     )
-    data = text.encode("utf-8")
-    if len(data) > MAX_MANIFEST_BYTES:
-        raise _fail(f"The manifest is larger than {MAX_MANIFEST_BYTES} bytes.")
-    return data
+    return text.encode("utf-8")
+
+
+def _validate_serialized_size(m: BaselineManifest) -> None:
+    """Every valid manifest can be dumped: the per-field caps share one file budget."""
+    if len(_serialize(m)) > MAX_MANIFEST_BYTES:
+        raise _fail(f"The manifest would be larger than {MAX_MANIFEST_BYTES} bytes in total.")
+
+
+def dump_baseline_manifest(manifest: BaselineManifest) -> bytes:
+    """Deterministic UTF-8 JSON bytes (sorted keys, no extra whitespace)."""
+    _require_manifest(manifest)
+    return _serialize(manifest)
+
+
+# --------------------------------------------------------------------------- content digest
+
+_LIFECYCLE_KEYS = frozenset(
+    {"status", "approver", "approved_at", "superseded_by", "retired_at", "content_digest"}
+)
+
+
+def compute_content_digest(manifest: BaselineManifest) -> str:
+    """SHA-256 over the canonical JSON of the content fields, excluding lifecycle fields."""
+    content = {
+        key: value
+        for key, value in baseline_to_payload(manifest).items()
+        if key not in _LIFECYCLE_KEYS
+    }
+    text = json.dumps(
+        content, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    )
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def verify_content_digest(manifest: BaselineManifest) -> None:
+    """Raise BaselineValidationError unless the stored digest matches the content.
+
+    Drafts carry no digest. Approved, superseded and retired-after-approval manifests must
+    carry the digest computed at approval. This detects accidental or casual edits; it is not
+    authentication, because someone who edits a file can also recompute the digest.
+    """
+    approved_once = manifest.approver is not None
+    if not approved_once:
+        if manifest.content_digest is not None:
+            raise _fail("A manifest that was never approved carries no content digest.")
+        return
+    _pattern(manifest.content_digest, "content_digest", _SHA256)
+    if manifest.content_digest != compute_content_digest(manifest):
+        raise _fail("The content digest does not match the manifest content.")
+
+
+def _validate_content_digest(m: BaselineManifest) -> None:
+    verify_content_digest(m)
 
 
 def _decode_characteristics(value: object) -> tuple[BaselineCharacteristic, ...]:
@@ -723,4 +864,5 @@ def load_baseline_manifest(data: bytes) -> BaselineManifest:
         supersedes=payload["supersedes"],
         superseded_by=payload["superseded_by"],
         retired_at=payload["retired_at"],
+        content_digest=payload["content_digest"],
     )
