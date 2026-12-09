@@ -335,6 +335,8 @@ def _apply_one_sided_capability_to_descriptive_rows(
                 'capability': _round_float(capability.get('capability')),
                 'capability_type': capability.get('capability_type'),
                 'capability_ci': capability.get('capability_ci'),
+                'capability_status': capability.get('status'),
+                'capability_mode': capability.get('capability_mode'),
             }
         )
         updated_rows.append(updated)
@@ -357,7 +359,20 @@ def _capability_ci_payload(capability_row) -> dict[str, dict[str, float] | None]
     }
 
 
-def _descriptive_rows(result) -> list[dict[str, Any]]:
+def _descriptive_capability_provenance(capability_mode, capability_value, cp_value, n) -> dict[str, Any]:
+    """Carry the stored spec mode and a status derived from the stored values."""
+    if capability_mode is None:
+        return {'capability_status': None, 'capability_mode': None}
+    if capability_value is not None or cp_value is not None:
+        status = 'ok'
+    elif int(n) <= 0:
+        status = 'insufficient_data'
+    else:
+        status = 'not_applicable'
+    return {'capability_status': status, 'capability_mode': capability_mode}
+
+
+def _descriptive_rows(result, capability_mode: str | None = None) -> list[dict[str, Any]]:
     capability_by_group = {row.group: row for row in result.capability_results}
     package_rows = _package_rows(_package_adapter('descriptive_rows'), result)
     package_by_group = {str(row.get('group')): row for row in package_rows}
@@ -387,6 +402,12 @@ def _descriptive_rows(result) -> list[dict[str, Any]]:
                     _capability_ci_payload(capability_row)
                     if capability_row is not None
                     else {'cp': None, 'cpk': None}
+                ),
+                **_descriptive_capability_provenance(
+                    capability_mode,
+                    capability_value,
+                    None if capability_row is None else capability_row.cp,
+                    row.n,
                 ),
                 'warnings': list(getattr(row, 'warnings', ()) or ()),
             }
@@ -692,7 +713,10 @@ def analyze_group_metric(
     metric_summary = _metric_summary_row(result)
     structured_insights = _structured_insight_payloads(result)
     legacy_insights = [str(item) for item in (getattr(result, 'insights', ()) or ()) if str(item).strip()]
-    descriptive_rows = _descriptive_rows(result)
+    descriptive_rows = _descriptive_rows(
+        result,
+        _capability_mode(statistical_spec_payload) if result.analysis_policy.allow_capability else None,
+    )
     capability_rows = _package_rows(_package_adapter('capability_rows'), result)
     capability_payload = _metric_capability_payload(result, grouped_values, statistical_spec_payload)
     if one_sided_mode:

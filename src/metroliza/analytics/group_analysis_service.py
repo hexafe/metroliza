@@ -627,6 +627,8 @@ def build_group_descriptive_rows(grouped_values, *, spec_payload, allow_capabili
             'capability': capability.get('capability'),
             'capability_type': capability.get('capability_type'),
             'capability_ci': capability.get('capability_ci'),
+            'capability_status': capability.get('status'),
+            'capability_mode': capability.get('capability_mode'),
         }
         raw_output_row['flags'] = _build_group_flags(raw_output_row, metric_flags)
 
@@ -643,6 +645,8 @@ def build_group_descriptive_rows(grouped_values, *, spec_payload, allow_capabili
             'capability': _round_display_value(raw_output_row.get('capability')),
             'capability_type': raw_output_row.get('capability_type'),
             'capability_ci': raw_output_row.get('capability_ci'),
+            'capability_status': raw_output_row.get('capability_status'),
+            'capability_mode': raw_output_row.get('capability_mode'),
             'flags': raw_output_row.get('flags'),
         }
         output.append(output_row)

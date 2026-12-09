@@ -12,6 +12,11 @@ from metroliza.exporting.export_summary_composition_service import (
     classify_capability_value as _classify_capability_value,
 )
 from metroliza.analytics.group_analysis_service import get_spec_status_label
+from metroliza.shared.capability_provenance import (
+    capability_interval_entries,
+    format_capability_provenance,
+    format_capability_strategy,
+)
 from metroliza.shared.docs_links import github_blob_url
 from metroliza.shared.grouping_labels import group_definition_rows
 from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
@@ -1000,12 +1005,14 @@ def _format_metric_highlights(metric_row, capability_summary_text):
         highlights = [
             ('Priority signal', _build_metric_priority_reason(metric_row)),
             ('Capability summary', capability_summary_text),
+            ('Capability method', _format_capability_method_text(metric_row)),
             ('Recommended action', str(metric_row.get('recommended_action') or '').strip()),
         ]
         return [(label, value) for label, value in highlights if str(value or '').strip()]
     highlights = [
         ('Priority signal', _build_metric_priority_reason(metric_row)),
         ('Capability summary', capability_summary_text),
+        ('Capability method', _format_capability_method_text(metric_row)),
         ('Shape note', shape_note),
         ('Recommended action', str(metric_row.get('recommended_action') or '').strip()),
         ('Use caution', caution_text),
@@ -1038,13 +1045,25 @@ def _format_distribution_note(entry):
 
 
 def _format_descriptive_ci(entry):
-    capability_ci = ((entry.get('capability_ci') or {}).get('cpk') if isinstance(entry.get('capability_ci'), dict) else None)
-    ci_text = _format_ci_interval(capability_ci, digits=3)
-    if ci_text:
-        return ci_text
+    labelled = [
+        (label, ci_text)
+        for label, interval in capability_interval_entries(entry)
+        if (ci_text := _format_ci_interval(interval, digits=3))
+    ]
+    if len(labelled) == 1 and labelled[0][0] != 'Cp':
+        return labelled[0][1]
+    if labelled:
+        return '\n'.join(f'{label}: {ci_text}' for label, ci_text in labelled)
     if str(entry.get('capability_type') or '').strip():
         return '95% CI unavailable'
     return ''
+
+
+def _format_capability_method_text(metric_row):
+    strategy = format_capability_strategy(metric_row.get('capability_strategy'))
+    if not strategy or metric_row.get('capability_allowed') is False:
+        return ''
+    return f'Capability strategy: {strategy}'
 
 
 def _format_descriptive_fit_model(entry):
@@ -1057,8 +1076,11 @@ def _format_descriptive_fit_quality(entry):
 
 def _format_descriptive_notes(entry):
     parts = []
+    provenance = format_capability_provenance(entry)
     caution = _first_sentence(entry.get('distribution_shape_caution'))
     flags = str(entry.get('flags') or '').strip()
+    if provenance:
+        parts.append(provenance)
     if caution:
         parts.append(caution)
     if flags and flags.lower() != 'none':

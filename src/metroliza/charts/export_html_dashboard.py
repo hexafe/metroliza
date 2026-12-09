@@ -78,6 +78,11 @@ from metroliza.charts.plotly_stat_helpers import (
     strip_group_count_suffix as _strip_group_count_suffix,
 )
 from metroliza.charts.value_formatting import format_metrology_legend_value as _shared_format_metrology_legend_value
+from metroliza.shared.capability_provenance import (
+    capability_interval_entries,
+    format_capability_provenance,
+    format_capability_strategy,
+)
 from metroliza.shared.grouping_labels import group_definition_rows
 from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
 
@@ -2640,6 +2645,32 @@ def _format_capability_ci_value(value: Any) -> str:
     return "; ".join(parts) if parts else "N/A"
 
 
+def _format_group_capability_ci(row: dict[str, Any]) -> str:
+    labelled = [
+        (label, text)
+        for label, interval in capability_interval_entries(row)
+        if (text := _format_ci_interval(interval, digits=3))
+    ]
+    return "; ".join(f"{label}: {text}" for label, text in labelled)
+
+
+def _format_group_analysis_descriptive_rows(rows: Any, *, capability_allowed: bool = True) -> list[dict[str, Any]]:
+    formatted = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        shown = {key: value for key, value in row.items() if key not in {"capability_status", "capability_mode", "capability_ci"}}
+        if capability_allowed:
+            limits_text = format_capability_provenance(row)
+            ci_text = _format_group_capability_ci(row)
+            if limits_text:
+                shown["capability_limits"] = limits_text
+            if ci_text:
+                shown["capability_ci"] = ci_text
+        formatted.append(shown)
+    return formatted
+
+
 def _humanize_field_label(value: str) -> str:
     overrides = {
         "group": "Group",
@@ -2663,6 +2694,7 @@ def _humanize_field_label(value: str) -> str:
         "distribution_shape_caution": "Shape caution",
         "capability_type": "Capability type",
         "capability_ci": "Capability CI",
+        "capability_limits": "Capability limits",
         "metric_takeaway": "Takeaway",
         "recommended_action": "Recommended action",
         "diagnostics_comment": "Diagnostics",
@@ -2842,10 +2874,17 @@ def _normalize_group_analysis_manifest(
             ]
         )
 
+        capability_allowed = raw_metric.get("capability_allowed") is not False
+        capability_method = (
+            f"Capability strategy: {format_capability_strategy(raw_metric.get('capability_strategy'))}"
+            if capability_allowed and format_capability_strategy(raw_metric.get("capability_strategy"))
+            else ""
+        )
         summary_rows = _normalize_summary_rows(
             [
                 ("Spec status", raw_metric.get("spec_status_label")),
                 ("Restrictions", raw_metric.get("analysis_restriction_label")),
+                ("Capability method", capability_method),
                 ("Takeaway", raw_metric.get("metric_takeaway")),
                 ("Recommended action", raw_metric.get("recommended_action")),
                 ("Flags", raw_metric.get("metric_flags")),
@@ -2873,7 +2912,10 @@ def _normalize_group_analysis_manifest(
                     hide_copy=hide_copy,
                 ),
                 "descriptive_stats": _normalize_rows_table(
-                    raw_metric.get("descriptive_stats"),
+                    _format_group_analysis_descriptive_rows(
+                        raw_metric.get("descriptive_stats"),
+                        capability_allowed=capability_allowed,
+                    ),
                     preferred_columns=[
                         "group",
                         "n",
@@ -2886,12 +2928,13 @@ def _normalize_group_analysis_manifest(
                         "cp",
                         "capability",
                         "capability_type",
+                        "capability_limits",
+                        "capability_ci",
                         "best_fit_model",
                         "fit_quality",
                         "flags",
                     ],
                     hidden_columns=[
-                        "capability_ci",
                         "lower_ci",
                         "upper_ci",
                     ] + (["group_id"] if descriptors else []),
