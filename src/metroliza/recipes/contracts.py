@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import TypeAlias
 from uuid import uuid4
 
-FORMAT_VERSION = 1
-METHOD_VERSION = 1
+from metroliza.shared.recipe_identity import RECIPE_FORMAT_VERSION, RECIPE_METHOD_VERSION
+
+FORMAT_VERSION = RECIPE_FORMAT_VERSION
+METHOD_VERSION = RECIPE_METHOD_VERSION
 MAX_STEPS = 32
 MAX_PARAMETERS = 64
 MAX_PAYLOAD_BYTES = 262_144

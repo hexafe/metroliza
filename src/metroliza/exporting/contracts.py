@@ -9,6 +9,7 @@ from uuid import UUID
 
 from metroliza.charts.dashboard_visual_options import normalize_dashboard_visual_settings
 from metroliza.exporting.output_publication import OutputConsent, output_paths, validate_sources_outside_outputs
+from metroliza.shared.recipe_identity import BUILTIN_RECIPE_IDS, RECIPE_FORMAT_VERSION, RECIPE_METHOD_VERSION
 from metroliza.tabular.contracts import (
     GroupingAssignments,
     validate_grouping_df,
@@ -61,18 +62,15 @@ class RecipeExportIdentity:
     method_version: int
 
     def __post_init__(self) -> None:
-        from metroliza.recipes.contracts import FORMAT_VERSION, METHOD_VERSION
-        from metroliza.recipes.validation import BUILTIN_IDS
-
         if (
             type(self.format_version) is not int
             or type(self.method_version) is not int
-            or (self.format_version, self.method_version) != (FORMAT_VERSION, METHOD_VERSION)
+            or (self.format_version, self.method_version) != (RECIPE_FORMAT_VERSION, RECIPE_METHOD_VERSION)
         ):
             raise ValueError("Invalid Reports recipe versions.")
         if type(self.recipe_id) is not str:
             raise ValueError("Invalid Reports recipe ID.")
-        if self.recipe_id not in BUILTIN_IDS:
+        if self.recipe_id not in BUILTIN_RECIPE_IDS:
             try:
                 canonical_id = str(UUID(self.recipe_id))
             except ValueError:
