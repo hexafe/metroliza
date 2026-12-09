@@ -5,13 +5,15 @@ import math
 from datetime import date, datetime
 from uuid import UUID
 
+from metroliza.shared.recipe_identity import BUILTIN_RECIPE_IDS
+
 from .contracts import (
     FORMAT_VERSION, METHOD_VERSION, MAX_PARAMETERS, MAX_STEPS, MAX_VALUE_LENGTH,
     DataKind, DerivationRule, LocalBinding, ParameterKey, ParameterMode, ParameterSpec, ParameterType,
     PrivateValue, RecipeDefinition, RecipeError, StepKind, StepSpec,
 )
 
-BUILTIN_IDS = frozenset({"reports_excel_main", "reports_dashboard_html", "reports_append_excel_main"})
+BUILTIN_IDS = BUILTIN_RECIPE_IDS
 PATH_KEYS = frozenset({ParameterKey.INPUT_FOLDER, ParameterKey.OUTPUT_FILE,
     ParameterKey.DATABASE_FILE, ParameterKey.EXISTING_DATABASE, ParameterKey.SOURCE_FILE})
 STRING_LIST_KEYS = frozenset({ParameterKey.COLUMNS, ParameterKey.COLUMN_ROLES,

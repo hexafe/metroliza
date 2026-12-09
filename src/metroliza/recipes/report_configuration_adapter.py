@@ -11,7 +11,8 @@ import json
 from uuid import uuid4
 
 from metroliza.exporting.contracts import (
-    AppPaths, ExportOptions, ExportRequest, validate_export_options, validate_export_request,
+    AppPaths, ExportOptions, ExportRequest, RecipeExportIdentity,
+    validate_export_options, validate_export_request,
 )
 from metroliza.recipes.contracts import (
     DataKind, LocalBinding, ParameterKey, ParameterMode, ParameterSpec, ParameterType,
@@ -182,6 +183,7 @@ def build_export_request(plan: ResolvedRunPlan, step_kind: StepKind, *, consents
     options = replace(options, export_target="html_dashboard" if html else "excel_xlsx",
         backend_target="html" if html else "excel", generate_html_dashboard=html,
         generate_summary_sheet=True if html else options.generate_summary_sheet)
+    definition = plan.definition
     return validate_export_request(ExportRequest(
         AppPaths(str(plan.database_file), excel_file=None if html else str(output),
                  html_dashboard_file=str(output) if html else None), options, query,
@@ -190,6 +192,9 @@ def build_export_request(plan: ResolvedRunPlan, step_kind: StepKind, *, consents
         existing_database_identity=existing_identity,
         approved_source_digests=source_digests,
         filter_description=summarize_filter_state(state)[1] if state != FilterState() else "",
+        recipe_identity=RecipeExportIdentity(
+            definition.recipe_id, definition.format_version, definition.method_version,
+        ),
     ))
 
 
