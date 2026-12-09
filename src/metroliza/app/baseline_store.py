@@ -24,7 +24,6 @@ from metroliza.analytics.baseline_manifest import (
     BaselineManifest,
     BaselineStatus,
     BaselineValidationError,
-    compute_content_digest,
     dump_baseline_manifest,
     load_baseline_manifest,
     revise,
@@ -37,6 +36,7 @@ _BASELINE_ID = re.compile(r"[0-9a-f]{32}")
 _MAX_LISTED_FILES = 5000
 _SAVE_LOCK = threading.Lock()
 
+_PREDECESSOR_STATUSES = frozenset({BaselineStatus.APPROVED, BaselineStatus.SUPERSEDED})
 _NEXT_STATUS = {
     BaselineStatus.APPROVED: frozenset({BaselineStatus.SUPERSEDED, BaselineStatus.RETIRED}),
     BaselineStatus.SUPERSEDED: frozenset({BaselineStatus.RETIRED}),
@@ -46,6 +46,10 @@ _NEXT_STATUS = {
 
 class BaselineStoreConflict(BaselineError):
     """A save or revision would overwrite, downgrade or fork a stored baseline."""
+
+
+class BaselineStoreWriteError(BaselineError):
+    """The file system refused a write, replace or delete; the stored baseline is unchanged."""
 
 
 @dataclass(frozen=True)
@@ -116,15 +120,20 @@ def _read_file(path: Path) -> bytes:
 
 
 def _write_atomic(root: Path, target: Path, content: bytes) -> None:
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = None
     try:
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
         with tempfile.NamedTemporaryFile(dir=root, prefix=".baseline-", suffix=".tmp", delete=False) as stream:
             temporary = Path(stream.name)
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, target)
+    except OSError as exc:
+        raise BaselineStoreWriteError(
+            f"The baseline file {target.name} could not be written. The stored baseline is unchanged. "
+            "Check that the folder is writable and that no other program is using the file."
+        ) from exc
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -151,7 +160,7 @@ def _stored_copy(path: Path) -> tuple[bytes, BaselineManifest] | None:
     except _StoreFileError as exc:
         raise BaselineStoreConflict(
             f"The stored file {path.name} cannot be used ({exc.reason.rstrip('.')}). "
-            "Move it out of the baselines folder before saving this baseline."
+            "Move it out of the baselines folder first."
         ) from exc
 
 
@@ -169,11 +178,11 @@ def _require_manifest(value: object) -> BaselineManifest:
 
 
 def _require_predecessor(root: Path, manifest: BaselineManifest) -> None:
-    """A version above 1 needs a stored, once-approved copy of the previous version."""
+    """A version above 1 needs a stored approved or superseded copy of the previous version."""
     if manifest.version == 1:
         return
     previous = _stored_copy(root / _file_name(manifest.baseline_id, manifest.version - 1))
-    if previous is None or previous[1].approver is None:
+    if previous is None or previous[1].status not in _PREDECESSOR_STATUSES:
         raise _conflict(
             f"Version {manifest.version} needs a stored approved version {manifest.version - 1} "
             "of the same baseline. Create new versions with revise on the approved baseline."
@@ -181,15 +190,10 @@ def _require_predecessor(root: Path, manifest: BaselineManifest) -> None:
 
 
 def _check_draft_replaced(stored: BaselineManifest, new: BaselineManifest) -> None:
-    if stored.status is BaselineStatus.RETIRED:
-        raise _conflict("A retired draft is final and cannot be replaced.")
-    if new.status in (BaselineStatus.DRAFT, BaselineStatus.APPROVED):
-        return
-    if new.status is BaselineStatus.RETIRED and new.approver is None:
-        if compute_content_digest(new) == compute_content_digest(stored):
-            return
-        raise _conflict("Retiring a draft cannot change its content.")
-    raise _conflict(f"A stored draft cannot be replaced by a {new.status.value} baseline.")
+    if stored.status is not BaselineStatus.DRAFT:
+        raise _conflict(f"A stored {stored.status.value} draft is final and cannot be replaced.")
+    if new.status not in (BaselineStatus.DRAFT, BaselineStatus.APPROVED):
+        raise _conflict(f"A stored draft cannot be replaced by a {new.status.value} baseline.")
 
 
 def _check_approved_replaced(stored: BaselineManifest, new: BaselineManifest) -> None:
@@ -203,6 +207,33 @@ def _check_approved_replaced(stored: BaselineManifest, new: BaselineManifest) ->
         )
     if (new.approver, new.approved_at) != (stored.approver, stored.approved_at):
         raise _conflict("The approval record of a stored baseline cannot change.")
+    if stored.superseded_by is not None and new.superseded_by != stored.superseded_by:
+        raise _conflict("The successor link of a superseded baseline cannot be dropped.")
+
+
+def _require_stored_successor(root: Path, manifest: BaselineManifest) -> None:
+    """A baseline is stored as superseded only after its approved successor is stored."""
+    successor = None
+    if manifest.superseded_by is not None:
+        stored = _stored_copy(root / _file_name(*manifest.superseded_by))
+        successor = None if stored is None else stored[1]
+    if successor is None or successor.approver is None or successor.supersedes != manifest.ref:
+        raise _conflict(
+            "A baseline is stored as superseded only after the approved version that revises it "
+            "is stored. Save the successor first."
+        )
+
+
+def _check_new_manifest(root: Path, manifest: BaselineManifest, stored) -> None:
+    if manifest.status is BaselineStatus.RETIRED and manifest.approver is None:
+        raise _conflict("A draft cannot be retired in the store. Discard it with discard_draft.")
+    if manifest.status is BaselineStatus.SUPERSEDED:
+        _require_stored_successor(root, manifest)
+    if stored is None or stored[1].approver is None:
+        _require_predecessor(root, manifest)
+    if stored is not None:
+        checker = _check_draft_replaced if stored[1].approver is None else _check_approved_replaced
+        checker(stored[1], manifest)
 
 
 def save_baseline(manifest: BaselineManifest, *, directory=None) -> Path:
@@ -215,12 +246,32 @@ def save_baseline(manifest: BaselineManifest, *, directory=None) -> Path:
         stored = _stored_copy(target)
         if stored is not None and stored[0] == content:
             return target
-        _require_predecessor(root, manifest)
-        if stored is not None:
-            checker = _check_draft_replaced if stored[1].approver is None else _check_approved_replaced
-            checker(stored[1], manifest)
+        _check_new_manifest(root, manifest, stored)
         _write_atomic(root, target, content)
     return target
+
+
+def discard_draft(baseline_id: str, version: int, *, directory=None) -> None:
+    """Delete a stored draft that was never approved, so that its version can be revised again."""
+    if not isinstance(baseline_id, str) or _BASELINE_ID.fullmatch(baseline_id) is None:
+        raise BaselineValidationError("baseline_id has an invalid format.")
+    if type(version) is not int or version < 1:
+        raise BaselineValidationError("version must be a positive integer.")
+    target = _root(directory) / _file_name(baseline_id, version)
+    with _SAVE_LOCK:
+        stored = _stored_copy(target)
+        if stored is None:
+            raise _conflict("No stored draft with this id and version exists.")
+        if stored[1].status is not BaselineStatus.DRAFT or stored[1].approver is not None:
+            raise _conflict(
+                f"Only a draft can be discarded; this baseline version is {stored[1].status.value}."
+            )
+        try:
+            target.unlink()
+        except OSError as exc:
+            raise BaselineStoreWriteError(
+                f"The draft file {target.name} could not be deleted. Nothing was changed."
+            ) from exc
 
 
 # --------------------------------------------------------------------------- load and select

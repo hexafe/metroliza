@@ -263,22 +263,33 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
   for another format version. Reading parses JSON only.
 
 **Local store.** `metroliza.app.baseline_store` keeps manifests in the private local directory
-(`<local Metroliza directory>/baselines`, mode 0700; tests pass `directory=`). One manifest version is
-one file, `<baseline_id>-v<version>.json`, written atomically (temporary file in the same folder,
-fsync, `os.replace`). The overwrite rules compare a save with the stored copy of the same name:
-identical bytes are an idempotent no-op; a stored draft may be replaced by an edited draft, by its
-approved form, or retired with unchanged content; a stored approved copy accepts only lifecycle
-changes (approved to superseded or retired, superseded to retired) with an equal content digest and
-an unchanged approval record. Anything else, including any downgrade, raises `BaselineStoreConflict`.
-A version above 1 is saved only when the store holds a once-approved copy of the previous version,
-and `revise_stored` refuses when any higher version already exists, so a version chain cannot fork
-or skip. `load_baselines` returns the readable manifests plus a list of problems: only files whose
-names match the pattern are read, symbolic links and files above the size cap are not read, and a
-corrupt, unsupported, digest-failing or misnamed file is reported instead of raised. A missing folder
-is an empty listing. `select_stored_baselines` applies the selection rules to the stored manifests,
-so superseded and retired copies stay traceable but are not selected by default. The digest detects
-accidental edits; it is not authentication, so someone who edits a file and recomputes the digest is
-not detected. Saves are serialised inside one process only; there is no cross-process lock yet.
+(`<local Metroliza directory>/baselines`; tests pass `directory=`). The folder gets mode 0700 only when
+the store creates it; an existing folder keeps its mode. One manifest version is one file,
+`<baseline_id>-v<version>.json`, written atomically (temporary file in the same folder, fsync,
+`os.replace`). A file system error becomes `BaselineStoreWriteError` and leaves the stored file
+unchanged. The overwrite rules compare a save with the stored copy of the same name:
+
+- identical bytes are an idempotent no-op;
+- a stored draft may be replaced by an edited draft or an approved copy. A draft is never retired in
+  the store; `discard_draft(baseline_id, version)` deletes a stored draft that was never approved
+  (a corrupt file, a symbolic link or any other status is refused), after which `revise_stored`
+  works again;
+- a stored approved copy accepts only lifecycle changes (approved to superseded or retired,
+  superseded to retired) with an equal content digest, an unchanged approval record and an
+  unchanged successor link;
+- a superseded copy is saved only after its approved successor is stored;
+- anything else, including any downgrade, raises `BaselineStoreConflict`.
+
+A new version above 1 is saved only when the store holds an approved or superseded copy of the
+previous version, and `revise_stored` refuses when any higher version already exists, so a version
+chain cannot fork or skip. `load_baselines` returns the readable manifests plus a list of problems:
+only files whose names match the pattern are read, symbolic links and files above the size cap are
+not read, and a corrupt, unsupported, digest-failing or misnamed file is reported instead of
+raised. A missing folder is an empty listing. `select_stored_baselines` applies the selection rules
+to the stored manifests, so superseded and retired copies stay traceable but are not selected by
+default. The digest detects accidental edits; it is not authentication, so someone who edits a file
+and recomputes the digest is not detected. Saves are serialised inside one process only; there is
+no cross-process lock and the folder itself is not fsynced yet.
 
 Known gaps left to later slices:
 
