@@ -1,4 +1,4 @@
-"""Read-only command-line checks for saved workspaces, report sources and runtime setup."""
+"""Read-only command-line checks for workspaces, report sources, results and runtime setup."""
 
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ def _run_diagnostics(*, as_json: bool) -> int:
     return exit_code
 
 
-def _write_workspace_result(command, status, message, exit_code, *, as_json, **extra):
+def _write_result(command, status, message, exit_code, *, as_json, **extra):
     if as_json:
         result = {"schema_version": 1, "command": command, "status": status, **extra}
         sys.stdout.write(json.dumps(result) + "\n")
@@ -181,13 +181,33 @@ def _run_inspection(workspace: Path, *, as_json: bool) -> int:
             f"Workspace format version {format_version} {outcome}. "
             "Inspection covers the format metadata."
         )
-    return _write_workspace_result(
+    return _write_result(
         "inspect-workspace", status, message, exit_code, as_json=as_json, format_version=format_version,
     )
 
 
+def _run_bundle_verification(bundle: Path, *, as_json: bool) -> int:
+    try:
+        from metroliza.app.analysis_history import BundleVerification, verify_results_bundle
+
+        status = verify_results_bundle(bundle)
+    except KeyboardInterrupt:
+        status, message, exit_code = "cancelled", "Results bundle verification cancelled.", 130
+    except Exception:
+        status, message, exit_code = "error", "Unexpected error while verifying the results bundle.", 1
+    else:
+        message, exit_code = {
+            BundleVerification.VERIFIED: ("Results bundle matches its manifest.", 0),
+            BundleVerification.INVALID: ("Could not read a valid Metroliza results bundle.", 2),
+            BundleVerification.UNSUPPORTED: ("The results bundle uses an unsupported manifest version.", 2),
+            BundleVerification.MEMBER_MISMATCH: ("The results bundle contains missing or unexpected files.", 2),
+            BundleVerification.HASH_MISMATCH: ("A results bundle file does not match its saved checksum.", 2),
+        }[status]
+    return _write_result("verify-results-bundle", status, message, exit_code, as_json=as_json)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run one read-only workspace, source, or runtime check."""
+    """Run one read-only workspace, source, results, or runtime check."""
     parser = _RedactedArgumentParser(prog="python -m metroliza.app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate-workspace", help="Check saved workspace format.")
@@ -201,6 +221,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     preflight.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
     diagnostics = commands.add_parser("diagnostics", help="Check runtime and PDF package metadata.")
     diagnostics.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
+    verify = commands.add_parser("verify-results-bundle", help="Check the files in a Metroliza results ZIP.")
+    verify.add_argument("bundle", type=Path, help="A results ZIP created by Metroliza.")
+    verify.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
     args = parser.parse_args(argv)
     if args.command == "preflight":
         return _run_preflight(args.source, as_json=args.json)
@@ -208,6 +231,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_diagnostics(as_json=args.json)
     if args.command == "inspect-workspace":
         return _run_inspection(args.workspace, as_json=args.json)
+    if args.command == "verify-results-bundle":
+        return _run_bundle_verification(args.bundle, as_json=args.json)
 
     try:
         read_workspace(args.workspace)
@@ -220,7 +245,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         status, message, exit_code = "valid", "Workspace format is valid.", 0
 
-    return _write_workspace_result(args.command, status, message, exit_code, as_json=args.json)
+    return _write_result(args.command, status, message, exit_code, as_json=args.json)
 
 
 if __name__ == "__main__":

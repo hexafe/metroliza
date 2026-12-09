@@ -80,6 +80,25 @@ found. Exit 2 (`issues`) means it is missing. Exit 1 (`error`) reports an
 unexpected error, and 130 (`cancelled`) reports interruption. The `runtime`
 field is `null` on error or interruption. Omit `--json` for text output.
 
+### Verify a results ZIP from the command line
+
+Use the source CLI to check a ZIP created with **Create ZIP of results…** in **Analysis history**.
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.cli verify-results-bundle "results.zip" --json
+```
+
+The command reads the ZIP without extracting it and checks the file list and
+SHA-256 checksums against its version 1 manifest. The manifest is unsigned,
+so verify the sender separately when authenticity matters.
+
+JSON contains `schema_version`, `command` and `status`. Exit 0 (`verified`) means
+all files match. Exit 2 means the ZIP or manifest is unreadable or damaged
+(`invalid`), the manifest version is unsupported (`unsupported`), files are
+missing or unexpected (`member_mismatch`), or a file differs from its checksum
+(`hash_mismatch`). Exit 1 (`error`) means an unexpected error, and exit 130
+(`cancelled`) means interruption. Omit `--json` for text output.
+
 For any command, invalid command-line arguments exit 2 with a generic message
 on stderr. No JSON is emitted when argument parsing fails.
 

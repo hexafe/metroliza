@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile
 
 import pytest
 
@@ -234,6 +235,161 @@ try:
 finally:
     assert not attempts, attempts
 """
+
+
+@pytest.fixture(scope="module")
+def published_results_bundle(tmp_path_factory):
+    from openpyxl import Workbook
+
+    from metroliza.app.analysis_history import bundle_analysis, record_analysis
+
+    root = tmp_path_factory.mktemp("results-bundle")
+    outputs = root / "private-953-artifacts"
+    outputs.mkdir()
+    workbook_path = outputs / "Wyniki-Łódź.xlsx"
+    workbook = Workbook()
+    workbook.active.append(["SYNTHETIC_953", 1.25])
+    workbook.save(workbook_path)
+    workbook.close()
+    assets = outputs / "diagram-assets"
+    assets.mkdir()
+    (assets / "script.js").write_bytes(b"/* private-953-marker */\n" + b" " * (1024**2 + 25))
+    dashboard = outputs / "diagram.html"
+    dashboard.write_text('<script src="diagram-assets/script.js"></script>', encoding="utf-8")
+    receipt = record_analysis(
+        {"kind": "reports", "artifacts": [workbook_path, dashboard, assets]}, directory=root / "history",
+    )
+    return bundle_analysis(receipt, root / "private-953-results.zip"), outputs
+
+
+@pytest.mark.parametrize("case,status", [
+    ("valid", "verified"),
+    ("missing_member", "member_mismatch"),
+    ("extra_member", "member_mismatch"),
+    ("modified_member", "hash_mismatch"),
+    ("missing_manifest", "invalid"),
+    ("newer", "unsupported"),
+    ("bad_manifest", "invalid"),
+    ("bad_crc", "invalid"),
+    ("not_zip", "invalid"),
+    ("missing_zip", "invalid"),
+])
+def test_verify_results_bundle_cli_reads_current_outputs_without_qt_or_writes(
+    tmp_path, published_results_bundle, case, status,
+):
+    published, outputs = published_results_bundle
+    archive_path = tmp_path / "private-953-check.zip"
+    if case == "valid":
+        archive_path = published
+    elif case == "not_zip":
+        archive_path.write_bytes(b"private-953-not-a-zip")
+    elif case != "missing_zip":
+        with ZipFile(published) as source:
+            members = {name: source.read(name) for name in source.namelist()}
+        if case == "missing_member":
+            del members["diagram-assets/script.js"]
+        elif case == "extra_member":
+            members["extra.txt"] = b"private-953-extra"
+        elif case == "modified_member":
+            members["Wyniki-Łódź.xlsx"] = b"private-953-modified-workbook"
+        elif case == "missing_manifest":
+            del members["metroliza-results.json"]
+        elif case == "newer":
+            members["metroliza-results.json"] = b'{"version": 2, "components": []}'
+        elif case == "bad_manifest":
+            members["metroliza-results.json"] = b'{"version": true, "sha256": {}}'
+        with ZipFile(archive_path, "w", compression=ZIP_STORED if case == "bad_crc" else ZIP_DEFLATED) as target:
+            for name, content in members.items():
+                target.writestr(name, content)
+        if case == "bad_crc":
+            data = archive_path.read_bytes()
+            assert data.count(b"private-953-marker") == 1
+            archive_path.write_bytes(data.replace(b"private-953-marker", b"private-953-marKer"))
+    original = archive_path.read_bytes() if archive_path.exists() else None
+
+    check = subprocess.run(
+        [sys.executable, "-B", "-c", _INSPECTION_SUBPROCESS, "verify-results-bundle", str(archive_path), "--json"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "METROLIZA_TEST_REFERENCES": str(outputs)},
+        text=True, capture_output=True, timeout=10, check=False,
+    )
+
+    assert check.returncode == (0 if case == "valid" else 2), check.stderr
+    assert check.stderr == ""
+    assert json.loads(check.stdout) == {"schema_version": 1, "command": "verify-results-bundle", "status": status}
+    assert (archive_path.read_bytes() if archive_path.exists() else None) == original
+
+
+def test_verify_results_bundle_bounds_manifest_before_interpreting_it(tmp_path, monkeypatch):
+    from metroliza.app import analysis_history
+
+    archive_path = tmp_path / "results.zip"
+    with ZipFile(archive_path, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("metroliza-results.json", '{"version": 2}' + " " * 1024)
+
+    assert analysis_history.verify_results_bundle(archive_path) == "unsupported"
+    monkeypatch.setattr(analysis_history, "_MAX_BUNDLE_METADATA_BYTES", 1024)
+    assert analysis_history.verify_results_bundle(archive_path) == "invalid"
+
+
+@pytest.mark.parametrize("overflow,status", [(False, "verified"), (True, "invalid")])
+def test_verify_results_bundle_limits_manifest_decompression(published_results_bundle, monkeypatch, overflow, status):
+    from metroliza.app import analysis_history
+
+    archive_path, _ = published_results_bundle
+    budget = 8192
+    manifest_reads = []
+    original_read = ZipExtFile.read
+
+    def observe_read(stream, size=-1):
+        if stream.name == "metroliza-results.json":
+            manifest_reads.append(size)
+            if overflow:
+                return b'{"version": 2}'.ljust(budget + 1)
+        return original_read(stream, size)
+
+    monkeypatch.setattr(analysis_history, "_MAX_BUNDLE_METADATA_BYTES", budget)
+    monkeypatch.setattr(ZipExtFile, "read", observe_read)
+    result = analysis_history.verify_results_bundle(archive_path)
+    assert (manifest_reads, result) == ([budget + 1], status)
+
+
+def test_verify_results_bundle_bounds_the_zip_directory_before_reading_members(published_results_bundle, monkeypatch):
+    from metroliza.app import analysis_history
+
+    archive_path, _ = published_results_bundle
+    assert analysis_history.verify_results_bundle(archive_path) == "verified"
+
+    def unexpected_manifest_read(*_args):
+        pytest.fail("The ZIP directory exceeded the budget before the manifest could be read")
+
+    monkeypatch.setattr(analysis_history, "_MAX_BUNDLE_METADATA_BYTES", 128)
+    monkeypatch.setattr(analysis_history, "_read_bundle_manifest", unexpected_manifest_read)
+    assert analysis_history.verify_results_bundle(archive_path) == "invalid"
+
+
+def test_verify_results_bundle_cli_text_redacts_archive_path(tmp_path, capsys):
+    assert cli.main(["verify-results-bundle", str(tmp_path / "private-953-missing.zip")]) == 2
+    stdout, stderr = capsys.readouterr()
+    assert stdout == ""
+    assert stderr == "Could not read a valid Metroliza results bundle.\n"
+
+
+@pytest.mark.parametrize("failure,status,exit_code", [
+    (KeyboardInterrupt(), "cancelled", 130),
+    (RuntimeError("private-953-error"), "error", 1),
+])
+def test_verify_results_bundle_cli_sanitizes_execution_failure(monkeypatch, capsys, failure, status, exit_code):
+    from metroliza.app import analysis_history
+
+    def fail(_path):
+        raise failure
+
+    monkeypatch.setattr(analysis_history, "verify_results_bundle", fail)
+    assert cli.main(["verify-results-bundle", "private-953-results.zip", "--json"]) == exit_code
+    stdout, stderr = capsys.readouterr()
+    assert stderr == ""
+    assert json.loads(stdout) == {"schema_version": 1, "command": "verify-results-bundle", "status": status}
 
 
 @pytest.mark.parametrize("case,status,version", [("current", "supported", 3), ("future", "newer", 99)])

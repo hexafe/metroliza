@@ -965,6 +965,137 @@ def test_history_discards_late_folder_check_after_selection_changes(
 
 
 
+@pytest.fixture
+def results_zip(tmp_path):
+    workbook = tmp_path / "sample.xlsx"
+    workbook.write_bytes(b"synthetic workbook contents")
+    receipt = record_analysis({"kind": "reports", "artifacts": [workbook]}, directory=tmp_path / "history")
+    return bundle_analysis(receipt, tmp_path / "results.zip")
+
+
+def test_bundle_verification_cancels_between_reads(results_zip, monkeypatch):
+    from metroliza.app import analysis_history
+
+    monkeypatch.setattr(analysis_history, "_BUNDLE_CHUNK_BYTES", 4)
+    checks = iter((False, False, True))
+    result = analysis_history.verify_results_bundle(results_zip, cancelled=lambda: next(checks))
+    assert result is analysis_history.BundleVerification.CANCELLED
+    assert analysis_history.verify_results_bundle(results_zip) is analysis_history.BundleVerification.VERIFIED
+
+
+@pytest.fixture
+def bundle_verification_window(qapplication_session, tmp_path):
+    from PyQt6.QtCore import QSettings
+    from metroliza.ui.main_window import MainWindow
+    from metroliza.ui.ui_preferences import UiPreferences
+
+    settings = QSettings(str(tmp_path / "verification-ui.ini"), QSettings.Format.IniFormat)
+    window = MainWindow("verification test", None, ui_preferences=UiPreferences(settings))
+    try:
+        yield window
+    finally:
+        window.close()
+        qapplication_session.processEvents()
+
+
+@pytest.mark.parametrize("outcome,expected", [
+    ("verified", "Results bundle matches its manifest."),
+    ("modified", "A results bundle file does not match its saved checksum."),
+    ("failed", "Could not verify the results bundle."),
+])
+def test_file_menu_verifies_bundle_and_displays_only_fixed_messages(
+    outcome, expected, bundle_verification_window, results_zip, monkeypatch,
+):
+    from PyQt6.QtCore import QThread
+    from PyQt6.QtWidgets import QApplication, QFileDialog
+
+    from metroliza.ui import bundle_verification_dialog as ui, detached_threads
+
+    if outcome == "modified":
+        with ZipFile(results_zip) as bundle:
+            manifest = bundle.read("metroliza-results.json")
+        with ZipFile(results_zip, "w") as bundle:
+            bundle.writestr("sample.xlsx", b"revised synthetic workbook")
+            bundle.writestr("metroliza-results.json", manifest)
+    before = results_zip.read_bytes(), results_zip.stat().st_mtime_ns
+    window = bundle_verification_window
+    action = window.verify_bundle_action
+    assert action in window.file_menu.actions()
+    assert action.text() == "Verify results bundle…"
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: ("", ""))
+    action.trigger()
+    assert action.isEnabled()
+    window_id = "results_bundle_verification"
+    assert window.window_coordinator.get(window_id) is None
+
+    observed = []
+    verify = ui.verify_results_bundle
+
+    def observe(path, *, cancelled):
+        observed.append((path, QThread.currentThread() == QApplication.instance().thread()))
+        if outcome == "failed":
+            raise RuntimeError(f"private diagnostic {path}")
+        return verify(path, cancelled=cancelled)
+
+    monkeypatch.setattr(ui, "verify_results_bundle", observe)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(results_zip), ""))
+    action.trigger()
+    dialog = window.window_coordinator.get(window_id)
+    task, = [thread for thread in detached_threads.running_threads() if getattr(thread, "operation", None) is ui._verify_bundle]
+    _finish_history_task(task)
+    assert observed == [(str(results_zip), False)]
+    assert dialog.status.text() == expected
+    assert dialog.progress.isHidden()
+    assert action.isEnabled()
+    assert (results_zip.read_bytes(), results_zip.stat().st_mtime_ns) == before
+
+
+@pytest.mark.parametrize("close_owner", [False, True])
+def test_bundle_verification_close_requests_interruption_and_discards_late_result(
+    close_owner, bundle_verification_window, results_zip, monkeypatch,
+):
+    from threading import Event
+    from PyQt6.QtWidgets import QFileDialog
+
+    from metroliza.ui import bundle_verification_dialog as ui, detached_threads
+
+    window = bundle_verification_window
+    entered, release = Event(), Event()
+    interruptions, messages, selections = [], [], []
+
+    def delayed_verify(_path, *, cancelled):
+        entered.set()
+        release.wait(3)
+        interruptions.append(cancelled())
+        return ui.BundleVerification.VERIFIED
+
+    def choose(*_args):
+        selections.append(True)
+        return str(results_zip), ""
+
+    monkeypatch.setattr(ui, "verify_results_bundle", delayed_verify)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", choose)
+    window.verify_bundle_action.trigger()
+    dialog = window.window_coordinator.get("results_bundle_verification")
+    monkeypatch.setattr(dialog.status, "setText", messages.append)
+    task, = [thread for thread in detached_threads.running_threads() if getattr(thread, "operation", None) is ui._verify_bundle]
+    try:
+        assert entered.wait(2)
+        assert not window.verify_bundle_action.isEnabled()
+        if close_owner:
+            assert window.close()
+        else:
+            dialog.reject()
+        window._verify_bundle()
+        assert selections == [True]
+    finally:
+        release.set()
+        _finish_history_task(task)
+    assert interruptions == [True]
+    assert not messages
+    assert window.verify_bundle_action.isEnabled()
+
+
 def _finish_history_task(task):
     from PyQt6.QtCore import QCoreApplication, QEventLoop, QTimer
 
