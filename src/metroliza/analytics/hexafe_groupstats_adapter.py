@@ -196,7 +196,8 @@ def _capability_from_values(
     arr = np.asarray(values, dtype=float)
     arr = arr[np.isfinite(arr)]
     mode = _capability_mode(spec_payload)
-    if arr.size == 0:
+    if arr.size < 2:
+        # Fewer than two finite values leave no sample spread to build capability on.
         return {
             'cp': None,
             'capability': None,
@@ -204,11 +205,11 @@ def _capability_from_values(
             'cpk': None,
             'capability_ci': {'cp': None, 'cpk': None},
             'status': 'insufficient_data',
-            'sigma': None,
-            'mean': None,
+            'sigma': None if arr.size == 0 else 0.0,
+            'mean': None if arr.size == 0 else float(arr[0]),
             'capability_mode': mode,
         }
-    sigma = float(np.std(arr, ddof=1)) if arr.size > 1 else 0.0
+    sigma = float(np.std(arr, ddof=1))
     mean_value = float(np.mean(arr))
     if sigma <= 0.0 or not np.isfinite(sigma):
         return {
@@ -365,7 +366,7 @@ def _descriptive_capability_provenance(capability_mode, capability_value, cp_val
         return {'capability_status': None, 'capability_mode': None}
     if capability_value is not None or cp_value is not None:
         status = 'ok'
-    elif int(n) <= 0:
+    elif int(n) < 2:
         status = 'insufficient_data'
     else:
         status = 'not_applicable'

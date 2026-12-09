@@ -1227,6 +1227,16 @@ def compute_pairwise_rows(metric_identity, grouped_values, *, alpha=0.05, correc
     return output
 
 
+def _spec_capability_mode(lsl, usl):
+    if lsl is not None and usl is not None:
+        return 'bilateral'
+    if usl is not None:
+        return 'upper_only'
+    if lsl is not None:
+        return 'lower_only'
+    return 'unusable'
+
+
 def compute_capability_payload(values, spec_payload):
     """Compute capability payload in a deterministic and nullable structure."""
     from metroliza.shared.stats_utils import compute_capability_confidence_intervals, safe_process_capability
@@ -1246,27 +1256,25 @@ def compute_capability_payload(values, spec_payload):
 
     arr = np.asarray(values, dtype=float)
     arr = arr[np.isfinite(arr)]
-    if arr.size == 0:
-        return _not_applicable_payload(status='insufficient_data')
-
-    sigma = float(np.std(arr, ddof=1)) if arr.size > 1 else 0.0
-    mean_value = float(np.mean(arr))
-
     lsl = spec_payload.get('lsl')
     usl = spec_payload.get('usl')
     nominal = spec_payload.get('nominal')
-
     has_lsl = lsl is not None
     has_usl = usl is not None
+    capability_mode = _spec_capability_mode(lsl, usl)
 
-    if has_lsl and has_usl:
-        capability_mode = 'bilateral'
-    elif has_usl:
-        capability_mode = 'upper_only'
-    elif has_lsl:
-        capability_mode = 'lower_only'
-    else:
-        capability_mode = 'unusable'
+    if arr.size == 0:
+        return _not_applicable_payload(status='insufficient_data')
+    if arr.size < 2:
+        # A single finite value has no sample spread, so capability needs more data.
+        return _not_applicable_payload(
+            status='insufficient_data',
+            mean_value=float(arr[0]),
+            capability_mode=capability_mode,
+        )
+
+    sigma = float(np.std(arr, ddof=1))
+    mean_value = float(np.mean(arr))
 
     if capability_mode == 'unusable':
         return _not_applicable_payload(

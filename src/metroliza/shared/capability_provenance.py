@@ -15,6 +15,8 @@ _LIMITS_LABELS = {
 }
 
 _ONE_SIDED_MODES = ('upper_only', 'lower_only')
+# The engine reports this when capability could not be built; the row reason already explains it.
+_UNAVAILABLE_STRATEGY = 'capability unavailable'
 
 
 def _has_finite_number(value: object) -> bool:
@@ -45,9 +47,7 @@ def capability_unavailable_reason(status: object, mode: object) -> str:
         return ''
     if normalized_mode == 'unusable':
         return 'no specification limits'
-    if normalized_mode == 'bilateral':
-        return 'limits reversed or zero spread'
-    if normalized_mode in _ONE_SIDED_MODES:
+    if normalized_mode == 'bilateral' or normalized_mode in _ONE_SIDED_MODES:
         return 'zero spread'
     return ''
 
@@ -78,5 +78,9 @@ def capability_interval_entries(row: Mapping[str, object]) -> list[tuple[str, ob
 
 
 def format_capability_strategy(strategy: object) -> str:
-    """Return the stored capability strategy as readable text."""
-    return str(strategy or '').replace('_', ' ').strip()
+    """Return the stored capability strategy as readable text, or '' when it adds nothing."""
+    text = str(strategy or '').strip()
+    if text.lower() == _UNAVAILABLE_STRATEGY:
+        return ''
+    # Engine strategies are sentences; only code-like tokens get underscores replaced.
+    return text.replace('_', ' ') if ' ' not in text else text
