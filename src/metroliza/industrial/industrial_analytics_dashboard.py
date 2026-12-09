@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import heapq
@@ -62,6 +63,7 @@ from metroliza.charts.hexafe_plotstats_adapter import (
 )
 from metroliza.charts.plotly_runtime_assets import copy_plotly_runtime_assets
 from metroliza.charts.plotly_stat_helpers import (
+    normalize_group_label_key,
     plotly_spec_variants as _plotly_spec_variants,
     series_labels_from_plotly_spec as _shared_series_labels_from_plotly_spec,
     strip_group_count_suffix as _strip_group_count_suffix,
@@ -117,6 +119,7 @@ PLOT_COLORWAY = (
     SUMMARY_PLOT_PALETTE["distribution_base"],
 )
 _MANUAL_GROUP_FIELD_NAMES = {"group", "group_name", "csv_group", "tabular_group"}
+_MANUAL_GROUP_LABEL_KEY = "_manual_group_label"
 DASHBOARD_RAW_POINT_LIMIT = 50_000
 DASHBOARD_AGGREGATE_TRACE_TARGET_POINTS = 2_500
 DEFAULT_PLOTLY_SPEC_COUNT_BUDGET = 160
@@ -172,6 +175,7 @@ def build_production_dashboard_manifest(
     source_row_count: int | None = None,
     dashboard_row_count: int | None = None,
     static_population_source_frame: pd.DataFrame | None = None,
+    manual_group_colors: dict[str, str] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> ProductionDashboardManifest:
     """Build a renderer-neutral manifest for the production analytics dashboard."""
@@ -196,6 +200,9 @@ def build_production_dashboard_manifest(
         else pd.DataFrame()
     )
 
+    available_group_colors = _unambiguous_manual_group_colors(
+        frame, manual_group_colors, plotly_visual_settings,
+    )
     chart_specs: list[dict[str, Any]] = []
     for metric in metric_selection:
         _raise_if_cancelled(cancel_check)
@@ -205,6 +212,8 @@ def build_production_dashboard_manifest(
         if metric_frame.empty:
             continue
         chart_group_columns = _chart_group_columns(metric_frame, aggregation)
+        group_colors = available_group_colors if chart_group_columns == ["GROUP"] else {}
+        first_chart_index = len(chart_specs)
         _raise_if_cancelled(cancel_check)
         if charts.time_series:
             metric_population_source_frame = _metric_population_source_frame(
@@ -221,6 +230,7 @@ def build_production_dashboard_manifest(
                 aggregation=aggregation,
                 group_columns=chart_group_columns,
                 plotly_visual_settings=plotly_visual_settings,
+                group_colors=group_colors,
                 include_plotly_specs=include_plotly_specs,
                 population_layer_mode=population_layer_mode,
                 **cancel_kwargs,
@@ -233,6 +243,7 @@ def build_production_dashboard_manifest(
                 metric_frame,
                 group_columns=chart_group_columns,
                 plotly_visual_settings=plotly_visual_settings,
+                group_colors=group_colors,
                 include_plotly_specs=include_plotly_specs,
             )
             if spec:
@@ -245,6 +256,7 @@ def build_production_dashboard_manifest(
                 chart_type="violin",
                 group_columns=chart_group_columns,
                 plotly_visual_settings=plotly_visual_settings,
+                group_colors=group_colors,
                 include_plotly_specs=include_plotly_specs,
             )
             if spec:
@@ -257,10 +269,14 @@ def build_production_dashboard_manifest(
                 chart_type="box",
                 group_columns=chart_group_columns,
                 plotly_visual_settings=plotly_visual_settings,
+                group_colors=group_colors,
                 include_plotly_specs=include_plotly_specs,
             )
             if spec:
                 chart_specs.append(spec)
+
+        for chart in chart_specs[first_chart_index:]:
+            _apply_manual_group_trace_colors(chart, group_colors)
 
     _raise_if_cancelled(cancel_check)
     summary = {
@@ -306,6 +322,46 @@ def build_production_dashboard_manifest(
         "groupstats": _groupstats_payload(groupstats_result),
         "diagnostics": [_diagnostic_payload(diagnostic) for diagnostic in diagnostics],
     }
+
+
+def _unambiguous_manual_group_colors(frame, manual_group_colors, plotly_visual_settings) -> dict[str, str]:
+    # Explicit dashboard presets keep control of chart styling.
+    if not manual_group_colors or plotly_visual_settings or "GROUP" not in frame.columns:
+        return {}
+    keys = {label: normalize_group_label_key(label) for label in frame["GROUP"].dropna().unique()}
+    counts = Counter(keys.values())
+    return {
+        key: manual_group_colors[label]
+        for label, key in keys.items()
+        if label in manual_group_colors and counts[key] == 1
+    }
+
+
+def _apply_manual_group_trace_colors(chart: dict[str, Any], group_colors: dict[str, str]) -> None:
+    if not group_colors:
+        return
+    for trace in chart.get("plotly_spec", {}).get("data", ()):
+        meta = trace.get("meta")
+        if not isinstance(meta, dict):
+            continue
+        group_label = meta.pop(_MANUAL_GROUP_LABEL_KEY, None)
+        role = meta.get("metroliza_role")
+        if role not in (None, "series", "stat", "static_group_layer", "static_population_layer"):
+            continue
+        key_name = "metroliza_series_id" if role == "stat" else "metroliza_legend_label"
+        color = _assigned_group_color(group_colors, group_label or meta.get(key_name, ""))
+        if color:
+            _set_manual_group_trace_color(trace, meta, color)
+
+
+def _set_manual_group_trace_color(trace: dict[str, Any], meta: dict[str, Any], color: str) -> None:
+    for style_name in ("marker", "line"):
+        style = trace.get(style_name)
+        if isinstance(style, dict) and isinstance(style.get("color"), str):
+            style["color"] = color
+    if isinstance(trace.get("fillcolor"), str):
+        trace["fillcolor"] = color
+    meta["dashboard_visual_preserve_color"] = True
 
 
 def resolve_production_dashboard_assets_dir(output_path: str | Path) -> Path:
@@ -1087,18 +1143,18 @@ def _convert_static_population_layer(
         color=color,
         bounds=image_bounds,
     )
-    traces.pop(population_index)
-    traces.insert(
-        population_index,
-        _static_population_layer_proxy_trace(
-            label=group_label,
-            color=color,
-            image_index=image_index,
-            render_strategy=render_strategy,
-            view_bounds=view_bounds,
-            image_bounds=image_bounds,
-        ),
+    proxy_trace = _static_population_layer_proxy_trace(
+        label=group_label,
+        color=color,
+        image_index=image_index,
+        render_strategy=render_strategy,
+        view_bounds=view_bounds,
+        image_bounds=image_bounds,
     )
+    trace_meta = population_trace.get("meta")
+    if isinstance(trace_meta, dict) and trace_meta.get("dashboard_visual_preserve_color") is True:
+        proxy_trace["meta"]["dashboard_visual_preserve_color"] = True
+    traces[population_index] = proxy_trace
     _apply_static_population_axis_ranges(layout, view_bounds)
     note = (
         f"{group_label} layer rendered as a static image; hover and point selection are unavailable "
@@ -1670,6 +1726,7 @@ def _build_time_series_charts(
     aggregation: ProductionAggregationState,
     group_columns: list[str] | None = None,
     plotly_visual_settings: dict[str, Any] | None = None,
+    group_colors: dict[str, str] | None = None,
     include_plotly_specs: bool = True,
     population_layer_mode: str = "auto",
     cancel_check=None,
@@ -1735,6 +1792,7 @@ def _build_time_series_charts(
                 y_column=aggregate_metric,
                 group_columns=group_columns,
                 default_name=f"{metric.display_label} aggregate",
+                group_colors=group_colors,
                 time_bucket=None if use_hybrid_raw else aggregation.time_bucket,
                 aggregate_marker=True,
                 _materialize=include_plotly_specs or use_hybrid_raw,
@@ -1752,6 +1810,7 @@ def _build_time_series_charts(
                     x_axis_title=raw_with_markers_x_axis_title,
                     y_axis_title=metric.display_label,
                     plotly_visual_settings=plotly_visual_settings,
+                    group_colors=group_colors,
                     include_plotly_specs=include_plotly_specs,
                 )
                 if hybrid:
@@ -1798,6 +1857,7 @@ def _build_time_series_charts(
                 y_column=metric.field_name,
                 group_columns=group_columns,
                 default_name=f"{metric.display_label} aggregate",
+                group_colors=group_colors,
             ),
             group_columns=group_columns,
             chart_id=f"time-series-{metric.field_name}",
@@ -1806,6 +1866,7 @@ def _build_time_series_charts(
             x_axis_title="Process time",
             y_axis_title=metric.display_label,
             plotly_visual_settings=plotly_visual_settings,
+            group_colors=group_colors,
             include_plotly_specs=include_plotly_specs,
         )
         return [hybrid] if hybrid else []
@@ -1844,6 +1905,7 @@ def _build_histogram_chart(
     *,
     group_columns: list[str] | None = None,
     plotly_visual_settings: dict[str, Any] | None = None,
+    group_colors: dict[str, str] | None = None,
     include_plotly_specs: bool = True,
 ) -> dict[str, Any]:
     groups = _plot_groups(frame, group_columns=group_columns)
@@ -1862,7 +1924,9 @@ def _build_histogram_chart(
             stats_tables=stats_tables,
             plotly_visual_settings=plotly_visual_settings,
         )
-    image = _render_distribution_image(metric, frame, chart_type="histogram", groups=image_groups)
+    image = _render_distribution_image(
+        metric, frame, chart_type="histogram", groups=image_groups, group_colors=group_colors,
+    )
     if not stats_tables and not image and plotly_spec is None:
         return {}
     chart = _static_chart_payload(
@@ -1886,6 +1950,7 @@ def _build_distribution_chart(
     chart_type: str,
     group_columns: list[str] | None = None,
     plotly_visual_settings: dict[str, Any] | None = None,
+    group_colors: dict[str, str] | None = None,
     include_plotly_specs: bool = True,
 ) -> dict[str, Any]:
     groups = _plot_groups(frame, group_columns=group_columns)
@@ -1903,7 +1968,9 @@ def _build_distribution_chart(
             title=f"{metric.display_label} {chart_type}",
             plotly_visual_settings=plotly_visual_settings,
         )
-    image = _render_distribution_image(metric, frame, chart_type=chart_type, groups=image_groups)
+    image = _render_distribution_image(
+        metric, frame, chart_type=chart_type, groups=image_groups, group_colors=group_colors,
+    )
     if not image and plotly_spec is None:
         return {}
     chart = _static_chart_payload(
@@ -2096,6 +2163,7 @@ def _build_hybrid_time_series_chart(
     x_axis_title: str,
     y_axis_title: str,
     plotly_visual_settings: dict[str, Any] | None = None,
+    group_colors: dict[str, str] | None = None,
     include_plotly_specs: bool = True,
 ) -> dict[str, Any]:
     optimization_options = _time_series_optimization_options(
@@ -2114,6 +2182,7 @@ def _build_hybrid_time_series_chart(
         default_name=metric.display_label,
         seed_parts=(chart_id, metric.field_name),
         plotly_visual_settings=plotly_visual_settings,
+        group_colors=group_colors,
         chart_type=chart_type,
     )
     if raw_layers:
@@ -2324,6 +2393,7 @@ def _display_aggregate_time_series_traces(
     y_column: str,
     group_columns: list[str],
     default_name: str,
+    group_colors: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     traces: list[dict[str, Any]] = []
     groups = _grouped_frames(frame, group_columns, default_name=default_name)
@@ -2359,6 +2429,7 @@ def _display_aggregate_time_series_traces(
                 "name": f"{label} aggregate",
                 "x": x_values,
                 "y": y_values,
+                **({"meta": {_MANUAL_GROUP_LABEL_KEY: label}} if group_colors else {}),
                 "marker": _time_series_marker_style(
                     color=color,
                     symbol="x",
@@ -2426,6 +2497,7 @@ def _time_series_raw_image_layers(
     default_name: str,
     seed_parts: tuple[str, ...],
     plotly_visual_settings: dict[str, Any] | None = None,
+    group_colors: dict[str, str] | None = None,
     chart_type: str = "time_series",
 ) -> tuple[list[dict[str, Any]], str | None, dict[str, Any] | None]:
     groups = _grouped_frames(frame, group_columns, default_name=default_name)
@@ -2455,7 +2527,7 @@ def _time_series_raw_image_layers(
         DASHBOARD_RAW_POINT_LIMIT,
     )
     default_colors = {
-        label: _plot_color(index, label)
+        label: _assigned_group_color(group_colors, label) or _plot_color(index, label)
         for index, (label, _xy) in enumerate(prepared)
     }
     resolved_colors = _resolved_static_group_colors(
@@ -2718,6 +2790,7 @@ def _time_series_traces(
     y_column: str,
     group_columns: list[str],
     default_name: str,
+    group_colors: dict[str, str] | None = None,
     time_bucket: str | None = None,
     aggregate_marker: bool = False,
     _materialize: bool = True,
@@ -2765,6 +2838,7 @@ def _time_series_traces(
                     "metroliza_series_id": normalize_population_label_key(label),
                     "metroliza_legend_label": label,
                     "metroliza_chart_kind": "scatter",
+                    **({_MANUAL_GROUP_LABEL_KEY: label} if group_colors else {}),
                 },
                 "hovertemplate": f"{html.escape(label)}<br>Time=%{{x}}<br>Value=%{{y}}<extra></extra>",
             }
@@ -2856,11 +2930,12 @@ def _render_distribution_image(
     *,
     chart_type: str,
     groups: list[tuple[str, pd.DataFrame]] | None = None,
+    group_colors: dict[str, str] | None = None,
 ) -> dict[str, str] | None:
     groups = groups if groups is not None else _plot_groups(frame, group_columns=_preferred_group_columns(frame))
     if not groups:
         return None
-    if chart_type == "histogram" and len(groups) == 1:
+    if chart_type == "histogram" and len(groups) == 1 and not _assigned_group_color(group_colors, groups[0][0]):
         values = _numeric_values(groups[0][1][metric.field_name])
         rendered = render_histogram_png(
             values,
@@ -2877,7 +2952,9 @@ def _render_distribution_image(
                 "backend": rendered.backend,
             }
     try:
-        return _render_matplotlib_distribution_image(metric, groups, chart_type=chart_type)
+        return _render_matplotlib_distribution_image(
+            metric, groups, chart_type=chart_type, group_colors=group_colors,
+        )
     except Exception:
         return None
 
@@ -2888,6 +2965,7 @@ def _render_matplotlib_distribution_image(
     groups: list[tuple[str, pd.DataFrame]],
     *,
     chart_type: str,
+    group_colors: dict[str, str] | None = None,
 ) -> dict[str, str] | None:
     from metroliza.charts.matplotlib_runtime import configure_headless_matplotlib
 
@@ -2920,7 +2998,7 @@ def _render_matplotlib_distribution_image(
                     values,
                     bins=bin_count,
                     alpha=0.52 if len(value_groups) > 1 else 0.82,
-                    color=_plot_color(index, label),
+                    color=_assigned_group_color(group_colors, label) or _plot_color(index, label),
                     edgecolor=SUMMARY_PLOT_PALETTE["distribution_foreground"],
                     label=label,
                     density=len(value_groups) > 1,
@@ -2935,7 +3013,8 @@ def _render_matplotlib_distribution_image(
                 showextrema=True,
             )
             for index, body in enumerate(parts.get("bodies", [])):
-                body.set_facecolor(_plot_color(index, labels[index]))
+                label = labels[index]
+                body.set_facecolor(_assigned_group_color(group_colors, label) or _plot_color(index, label))
                 body.set_edgecolor(SUMMARY_PLOT_PALETTE["distribution_foreground"])
                 body.set_alpha(0.46)
             ax.set_xticks(positions)
@@ -2963,8 +3042,10 @@ def _render_matplotlib_distribution_image(
                     "alpha": 0.85,
                 },
             )
-            for patch in box.get("boxes", []):
-                patch.set_facecolor(SUMMARY_PLOT_PALETTE["distribution_base"])
+            for label, patch in zip(labels, box.get("boxes", []), strict=False):
+                patch.set_facecolor(
+                    _assigned_group_color(group_colors, label) or SUMMARY_PLOT_PALETTE["distribution_base"]
+                )
                 patch.set_edgecolor(SUMMARY_PLOT_PALETTE["distribution_foreground"])
                 patch.set_alpha(0.45)
             ax.set_xticks(positions)
@@ -3248,6 +3329,10 @@ def _plot_color(index: int, label: str) -> str:
     if "selected" in label.casefold():
         return SUMMARY_PLOT_PALETTE["spec_limit"]
     return PLOT_COLORWAY[index % len(PLOT_COLORWAY)]
+
+
+def _assigned_group_color(group_colors: dict[str, str] | None, label: str) -> str | None:
+    return group_colors.get(normalize_group_label_key(label)) if group_colors else None
 
 
 def _raw_marker_size(point_count: int, *, selected: bool = False) -> float:

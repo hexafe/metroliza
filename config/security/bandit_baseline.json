@@ -1048,7 +1048,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "d1c0bf7955cbf01bd28c818f8c997c7daea27c98c48c417954dfcbe2b66558f3",
+      "fingerprint": "21e16ae8cac93581580fea28ffc06d062f07d8b4d8a28b35e8e46d9d76d9b5c3",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1453,7 +1453,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "cd1606eae91bbac0781e7daf07849f6a080fa0ff2cda923e5ea53215649d29e1",
+      "fingerprint": "52453fbe27aad8a1c7733481123082107b39ae70761adaeb4acae0fad55ede90",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",

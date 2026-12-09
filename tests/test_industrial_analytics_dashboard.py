@@ -1498,6 +1498,100 @@ def _embedded_dashboard_charts(html_text: str) -> list[dict[str, object]]:
     return json.loads(match.group(1))
 
 
+@pytest.mark.parametrize("plotstats", ["0", "1"])
+def test_tabular_workflow_uses_manual_group_colors_in_offline_charts(tmp_path, monkeypatch, plotstats):
+    from PIL import Image
+
+    from metroliza.industrial import industrial_analytics_dashboard as dashboard
+    from metroliza.industrial.industrial_analytics_workflow import run_tabular_file_analytics
+    from metroliza.shared.grouping_contracts import GroupingAssignment
+
+    monkeypatch.setenv("METROLIZA_PLOTSTATS_EXPORT_CHARTS", plotstats)
+    input_file = tmp_path / "measurements.csv"
+    pd.DataFrame({
+        "Time Stamp": pd.date_range("2026-03-01", periods=9, freq="h"),
+        "Length mm": list(range(10, 19)),
+    }).to_csv(input_file, index=False)
+    identities = [
+        ("Painted", "#123456"), ("Painted", "#123456"),
+        ("Conflict", "#112233"), ("Conflict", "#445566"),
+        ("Invalid", "not a color"), ("Invalid", "not a color"),
+        ("Unstyled", None), ("Unstyled", None),
+        ("POPULATION", "#112233"),
+    ]
+
+    def export(name, *, colored, visual_settings=None):
+        output_file = tmp_path / f"{name}.html"
+        result = run_tabular_file_analytics(
+            input_file=str(input_file),
+            output_dashboard_file=str(output_file),
+            metric_selection=(ProductionMetricSelection("length_mm"),),
+            grouping_df=tuple(
+                GroupingAssignment(group=label, report_id=index, group_color=color if colored else None)
+                for index, (label, color) in enumerate(identities, start=1)
+            ),
+            chart_selection=ProductionChartSelection(violin=True, box=True),
+            dashboard_visual_settings=visual_settings,
+        )
+        assert result.row_count == len(identities)
+        html_text = output_file.read_text(encoding="utf-8")
+        images = re.findall(r'<img\b[^>]*src="data:image/png;base64,([A-Za-z0-9+/=]+)"', html_text)
+        return _embedded_dashboard_charts(html_text), images
+
+    baseline, baseline_images = export("automatic", colored=False)
+    colored, colored_images = export("colored", colored=True)
+    assert len(baseline) == len(colored) == 4
+    for original_chart, colored_chart in zip(baseline, colored, strict=True):
+        assert original_chart["id"] == colored_chart["id"]
+        original_traces = original_chart["plotly_spec"]["data"]
+        colored_traces = colored_chart["plotly_spec"]["data"]
+        assigned_series_count = 0
+        for original, trace in zip(original_traces, colored_traces, strict=True):
+            meta = trace["meta"]
+            if meta.get("metroliza_series_id") != "painted":
+                assert trace == original
+                continue
+            assert (trace["name"], trace.get("x"), trace.get("y")) == (
+                original["name"], original.get("x"), original.get("y"),
+            )
+            if meta.get("metroliza_role", "series") == "series":
+                assert trace["marker"]["color"] == "#123456"
+                assert meta["dashboard_visual_preserve_color"] is True
+                assigned_series_count += 1
+            elif meta["metroliza_role"] == "stat":
+                assert trace["line"]["color"] == "#123456"
+        assert assigned_series_count == 1
+
+    # The static snapshots blend the group color over a white background.
+    assert len(baseline_images) == len(colored_images) == 3
+    for original, painted, alpha in zip(baseline_images, colored_images, (0.52, 0.46, 0.45), strict=True):
+        assert original != painted
+        image = Image.open(BytesIO(base64.b64decode(painted))).convert("RGB")
+        expected = tuple(round(255 * (1 - alpha) + channel * alpha) for channel in (18, 52, 86))
+        assert any(
+            pixels >= 100 and max(abs(actual - target) for actual, target in zip(rgb, expected)) <= 2
+            for pixels, rgb in image.getcolors(image.width * image.height)
+        )
+
+    preset, _images = export("preset", colored=True, visual_settings={"preset": "distinct"})
+    preset_colors = {
+        trace["marker"]["color"]
+        for chart in preset
+        for trace in chart["plotly_spec"]["data"]
+        if trace["meta"].get("metroliza_series_id") == "painted" and trace["meta"]["metroliza_role"] == "series"
+    }
+    assert preset_colors and "#123456" not in preset_colors
+
+    monkeypatch.setattr(dashboard, "DASHBOARD_RAW_POINT_LIMIT", 4)
+    hybrid, _images = export("hybrid", colored=True)
+    hybrid_groups = {
+        trace["name"]: trace["marker"]["color"]
+        for trace in hybrid[0]["plotly_spec"]["data"]
+        if trace["name"].startswith("Painted")
+    }
+    assert hybrid_groups == {"Painted raw layer": "#123456", "Painted aggregate": "#123456"}
+
+
 def _epoch_ms(value: str) -> float:
     return float(pd.Timestamp(value).timestamp() * 1000.0)
 
@@ -1809,6 +1903,55 @@ def test_static_group_layer_uses_resolved_dashboard_visual_color(
     assert proxy_trace["metroliza_static_group_layer_color"] == "#123456"
     assert proxy_trace["meta"]["metroliza_resolved_color"] == "#123456"
     assert image["metroliza_static_group_layer_color"] == "#123456"
+
+
+def test_offline_static_group_legend_preserves_only_explicit_group_color(tmp_path) -> None:
+    from PIL import Image
+
+    from metroliza.industrial.industrial_analytics_workflow import run_tabular_file_analytics
+    from metroliza.shared.grouping_contracts import GroupingAssignment
+
+    input_file = tmp_path / "measurements.csv"
+    pd.DataFrame({
+        "Time Stamp": pd.date_range("2026-03-01", periods=8, freq="h"),
+        "Length mm": list(range(10, 18)),
+    }).to_csv(input_file, index=False)
+    grouping = tuple(
+        GroupingAssignment(group=label, report_id=row_id, group_color=color)
+        for row_id, (label, color) in enumerate(
+            [("Assigned", "#d55e00")] * 4 + [("Ordinary", None)] * 4, start=1,
+        )
+    )
+
+    for mode in ("interactive", "static"):
+        output_file = tmp_path / f"{mode}.html"
+        run_tabular_file_analytics(
+            input_file=str(input_file),
+            output_dashboard_file=str(output_file),
+            metric_selection=(ProductionMetricSelection("length_mm"),),
+            grouping_df=grouping,
+            chart_selection=ProductionChartSelection(
+                time_series=True, histogram=False, violin=False, box=False, groupstats=False,
+            ),
+            dashboard_interactivity_options={"large_group_layer_mode": mode},
+        )
+        chart = _embedded_dashboard_charts(output_file.read_text(encoding="utf-8"))[0]
+        spec = chart["plotly_spec"]
+        suffix = " static layer" if mode == "static" else ""
+        traces = {trace["name"]: trace for trace in spec["data"]}
+        assigned = traces[f"Assigned{suffix}"]
+        ordinary = traces[f"Ordinary{suffix}"]
+        assert assigned["marker"]["color"] == "#d55e00"
+        assert ordinary["marker"]["color"].lower() == "#d55e00"
+        assert "dashboard_visual_preserve_color" not in ordinary["meta"]
+        if mode == "static":
+            image = spec["layout"]["images"][assigned["metroliza_static_group_layer_index"]]
+            assert image["metroliza_static_group_layer_color"] == assigned["marker"]["color"]
+            payload = image["source"].removeprefix("data:image/png;base64,")
+            with Image.open(BytesIO(base64.b64decode(payload))) as png:
+                colors = png.convert("RGBA").getcolors(png.width * png.height)
+            assert any(rgba[:3] == (213, 94, 0) and rgba[3] for _count, rgba in colors)
+        assert assigned["meta"].get("dashboard_visual_preserve_color") is True
 
 
 def test_sampled_raw_image_layer_uses_resolved_dashboard_visual_color(

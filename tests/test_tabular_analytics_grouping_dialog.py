@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from contextlib import contextmanager
+import json
 import os
 import time
 from pathlib import Path
@@ -179,14 +180,28 @@ def test_industrial_sqlite_grouping_creates_correct_dashboard_and_workbook(
             assert loaded.sqlite_store.count_rows() == 6
             return
         result = workflow.run_tabular_file_analytics(**arguments)
-        assert Path(request.output_dashboard_file).is_file()
+        dashboard = Path(request.output_dashboard_file).read_text(encoding="utf-8")
+        _, separator, embedded = dashboard.partition(
+            '<script id="production-dashboard-charts" type="application/json">',
+        )
+        assert separator
+        charts = json.loads(embedded.split("</script>", 1)[0])
+        selected_colors = {
+            trace["marker"]["color"]
+            for chart in charts
+            for trace in chart["plotly_spec"]["data"]
+            if trace.get("meta", {}).get("metroliza_legend_label") == "Selected"
+        }
+        assert selected_colors == {"#123456"}
         expected_groups = ["Selected", default_label, "Selected", default_label, default_label, default_label]
         assert captured[0]["GROUP"].tolist() == expected_groups
+        assert "GROUP_COLOR" not in captured[0].columns
         assert captured[0]["length_mm"].astype(float).tolist() == [11, 12, 13, 14, 15, 16]
         assert result.groupstats_metric_count == 1
         if with_workbook:
             frame = pd.read_excel(request.output_workbook_file, sheet_name="Table Data")
             assert frame["GROUP"].tolist() == expected_groups
+            assert "GROUP_COLOR" not in frame.columns
             assert frame["source_row_number"].tolist() == list(range(1, 7))
             assert frame["source_record_key"].tolist() == [f"row-{i}" for i in range(1, 7)]
     finally:
