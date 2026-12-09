@@ -1,5 +1,6 @@
 """Edge cases for capability provenance: small, constant, non-finite and specification-missing data (#934)."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -17,6 +18,8 @@ GEO_LOWER = {'lsl': -0.5, 'nominal': 0.0, 'usl': 0.0}
 NO_LIMITS = {'lsl': None, 'nominal': None, 'usl': None}
 # 0.1 * 3 has a floating-point standard deviation of ~1.7e-17 although every value is identical.
 NOISY_CONSTANT = [0.1, 0.1, 0.1]
+# Not identical (min != max) but std ~ 5e-17: the engine treats it as zero variance (np.isclose(std, 0)).
+NEAR_CONSTANT = [0.1, 0.1, 0.1 + 1e-16]
 
 
 def _adapter(groups, spec=BILATERAL):
@@ -107,10 +110,13 @@ def test_adapter_two_identical_values_read_zero_spread_not_insufficient():
     assert format_capability_provenance(row) == 'Not available: zero spread'
 
 
-def test_adapter_empty_group_is_dropped_by_the_engine_today():
-    # Recorded behaviour: a literally empty group never reaches the engine rows.
-    payload = _adapter({'Empty': [], 'Many': SPREAD})
-    assert list(_rows(payload)) == ['Many']
+def test_adapter_literally_empty_group_stays_listed_with_no_data():
+    # The engine drops an empty group; the adapter restores it, like a group left empty by the filter.
+    payload = _adapter({'Many': SPREAD, 'Empty': []})
+    assert list(_rows(payload)) == ['Many', 'Empty']
+    row = _rows(payload)['Empty']
+    assert (row['n'], row['capability_status'], row['capability_mode']) == (0, 'insufficient_data', 'bilateral')
+    _assert_capability_hidden(row)
 
 
 def test_service_small_groups_report_status_per_group():
@@ -130,7 +136,9 @@ def test_service_small_groups_report_status_per_group():
 
 
 @pytest.mark.parametrize(('spec', 'mode', 'single', 'spread'), SPEC_CASES)
-@pytest.mark.parametrize('constant', [[0.0, 0.0, 0.0, 0.0], NOISY_CONSTANT, [-0.1, -0.1, -0.1]])
+@pytest.mark.parametrize(
+    'constant', [[0.0, 0.0, 0.0, 0.0], NOISY_CONSTANT, NEAR_CONSTANT, [-0.1, -0.1, -0.1], [-0.1, -0.1, -0.1 - 1e-16]]
+)
 def test_adapter_constant_values_read_zero_spread_without_a_capability_value(spec, mode, single, spread, constant):
     flat = _rows(_adapter({'Flat': constant, 'Moving': spread}, spec))['Flat']
     assert (flat['capability_status'], flat['capability_mode']) == ('not_applicable', mode)
@@ -138,9 +146,10 @@ def test_adapter_constant_values_read_zero_spread_without_a_capability_value(spe
     assert format_capability_provenance(flat) == 'Not available: zero spread'
 
 
-def test_adapter_geometric_upper_limit_noisy_constant_is_not_an_astronomical_capability():
+@pytest.mark.parametrize('constant', [NOISY_CONSTANT, NEAR_CONSTANT])
+def test_adapter_geometric_upper_limit_noisy_constant_is_not_an_astronomical_capability(constant):
     # Without the guard this group read Cpk+ ~ 1e16 with status 'ok'.
-    payload = _adapter({'Flat': NOISY_CONSTANT, 'Moving': [0.1, 0.2, 0.3]}, GEO_UPPER)
+    payload = _adapter({'Flat': constant, 'Moving': [0.1, 0.2, 0.3]}, GEO_UPPER)
     flat = _rows(payload)['Flat']
     assert flat['capability_status'] == 'not_applicable'
     _assert_capability_hidden(flat)
@@ -156,12 +165,16 @@ def test_adapter_constant_values_without_limits_make_no_capability_claim():
         assert format_capability_provenance(row) == ''
 
 
-def test_service_helper_noisy_constant_reads_zero_spread():
-    for spec in (BILATERAL, {'lsl': None, 'nominal': None, 'usl': 0.5}, {'lsl': -0.5, 'nominal': None, 'usl': None}):
-        payload = compute_capability_payload(NOISY_CONSTANT, spec)
-        assert payload['status'] == 'not_applicable'
-        assert payload['sigma'] == 0.0
-        assert payload['capability'] is None and payload['cp'] is None
+@pytest.mark.parametrize('constant', [NOISY_CONSTANT, NEAR_CONSTANT])
+@pytest.mark.parametrize(
+    'spec',
+    [BILATERAL, {'lsl': None, 'nominal': None, 'usl': 0.5}, {'lsl': -0.5, 'nominal': None, 'usl': None}],
+)
+def test_service_helper_noisy_constant_reads_zero_spread(constant, spec):
+    payload = compute_capability_payload(constant, spec)
+    assert payload['status'] == 'not_applicable'
+    assert payload['sigma'] == 0.0
+    assert payload['capability'] is None and payload['cp'] is None
 
 
 def test_service_helper_exact_constant_and_no_limits_keep_their_reasons():
@@ -175,7 +188,7 @@ def test_service_constant_group_reads_zero_spread_and_geometric_limit_stays_one_
     assert (rows['Flat']['capability_status'], rows['Flat']['capability_mode']) == ('not_applicable', 'bilateral')
     _assert_capability_hidden(rows['Flat'])
 
-    _metric, geo = _service_metric({'Flat': NOISY_CONSTANT, 'Moving': [0.2, 0.25, 0.3]}, lsl=0.0, nominal=0.0, usl=0.5)
+    _metric, geo = _service_metric({'Flat': NEAR_CONSTANT, 'Moving': [0.2, 0.25, 0.3]}, lsl=0.0, nominal=0.0, usl=0.5)
     assert (geo['Flat']['capability_status'], geo['Flat']['capability_mode']) == ('not_applicable', 'upper_only')
     _assert_capability_hidden(geo['Flat'])
     assert (geo['Moving']['capability_status'], geo['Moving']['capability_type']) == ('ok', 'Cpk+')
@@ -205,10 +218,6 @@ def test_adapter_negative_infinity_is_dropped_and_n_counts_finite_values():
 @pytest.mark.parametrize('values', [[NAN, NAN], [INF, -INF], [INF], []])
 def test_adapter_group_without_finite_values_stays_present_with_no_data(values):
     payload = _adapter({'Mixed': values, 'Many': SPREAD})
-    if not values:
-        # A literally empty group is unchanged engine behaviour (dropped); see the test above.
-        assert list(_rows(payload)) == ['Many']
-        return
     row = _rows(payload)['Mixed']
     assert row['n'] == 0
     assert (row['capability_status'], row['capability_mode']) == ('insufficient_data', 'bilateral')
@@ -241,9 +250,8 @@ def test_adapter_mix_across_groups_matches_the_same_groups_cleaned_by_hand():
     clean = {'A': [10.0], 'B': [], 'C': [9.8, 10.2], 'D': SPREAD}
     dirty_rows = _rows(_adapter(dirty))
     clean_rows = _rows(_adapter(clean))
-    for group in ('A', 'C', 'D'):
-        assert dirty_rows[group] == clean_rows[group]
-    assert dirty_rows['B']['n'] == 0 and 'B' not in clean_rows  # the hand-cleaned empty group is dropped
+    assert list(dirty_rows) == list(clean_rows) == ['A', 'B', 'C', 'D']
+    assert dirty_rows == clean_rows
 
 
 def test_adapter_reports_how_many_non_finite_values_were_removed_and_from_which_groups():
@@ -262,6 +270,14 @@ def test_adapter_warning_uses_singular_noun_for_one_value():
 def test_adapter_all_finite_input_gets_no_removal_warning():
     payload = _adapter({'A': SPREAD, 'B': [10.1, 10.2, 10.3]})
     assert not [text for text in payload['warnings'] if 'non-finite' in text]
+
+
+def test_non_finite_filter_returns_the_same_object_and_no_removals_for_all_finite_input():
+    groups = {'A': [9.9, 10.0, 10.1], 'B': np.array([10.2, 10.3]), 'C': (10.0, 10.1)}
+    cleaned, removed = adapter_module._finite_grouped_values(groups)
+    assert cleaned is groups
+    assert removed == {}
+    assert list(adapter_module._finite_grouped_values({'A': [1.0, INF]})[1]) == ['A']
 
 
 @pytest.mark.parametrize('spec', [BILATERAL, GEO_UPPER, NO_LIMITS])

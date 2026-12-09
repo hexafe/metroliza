@@ -209,8 +209,9 @@ def _capability_from_values(
             'mean': None if arr.size == 0 else float(arr[0]),
             'capability_mode': mode,
         }
-    # Identical values have no spread; floating-point noise in std() must not read as a tiny sigma.
-    sigma = 0.0 if arr.max() == arr.min() else float(np.std(arr, ddof=1))
+    # Same zero-variance rule as the engine: floating-point noise must not read as a tiny sigma.
+    sigma = float(np.std(arr, ddof=1))
+    sigma = 0.0 if np.isclose(sigma, 0.0) else sigma
     mean_value = float(np.mean(arr))
     if sigma <= 0.0 or not np.isfinite(sigma):
         return {
@@ -714,19 +715,25 @@ def _empty_group_row(group_name: Any, capability_mode: str | None) -> dict[str, 
     }
 
 
+def _has_no_values(values: Sequence[Any]) -> bool:
+    try:
+        return np.asarray(values, dtype=float).size == 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _keep_emptied_groups(
     rows: list[dict[str, Any]],
     grouped_values: Mapping[str, Sequence[Any]],
-    removed: Mapping[str, int],
     capability_mode: str | None,
 ) -> list[dict[str, Any]]:
-    """Restore groups whose values were all non-finite as ``n = 0`` rows, in input order."""
+    """Restore every group without finite values as an ``n = 0`` row, in input order.
+
+    The engine drops such groups (literally empty ones and ones left empty by the
+    non-finite filter) from its descriptive rows.
+    """
     present = {str(row.get('group')) for row in rows}
-    missing = [
-        name
-        for name in removed
-        if str(name) not in present and np.asarray(grouped_values[name], dtype=float).size == 0
-    ]
+    missing = [name for name, values in grouped_values.items() if str(name) not in present and _has_no_values(values)]
     if not missing:
         return rows
     order = {str(name): index for index, name in enumerate(grouped_values)}
@@ -792,10 +799,10 @@ def analyze_group_metric(
     structured_insights = _structured_insight_payloads(result)
     legacy_insights = [str(item) for item in (getattr(result, 'insights', ()) or ()) if str(item).strip()]
     descriptive_mode = _capability_mode(statistical_spec_payload) if result.analysis_policy.allow_capability else None
+    # Engine-defined group_count / group_order count the analysed groups only; n = 0 rows are extra.
     descriptive_rows = _keep_emptied_groups(
         _descriptive_rows(result, descriptive_mode),
         grouped_values,
-        removed_values,
         descriptive_mode,
     )
     capability_rows = _package_rows(_package_adapter('capability_rows'), result)

@@ -1273,8 +1273,9 @@ def compute_capability_payload(values, spec_payload):
             capability_mode=capability_mode,
         )
 
-    # Identical values have no spread; floating-point noise in std() must not read as a tiny sigma.
-    sigma = 0.0 if arr.max() == arr.min() else float(np.std(arr, ddof=1))
+    # Same zero-variance rule as the engine: floating-point noise must not read as a tiny sigma.
+    sigma = float(np.std(arr, ddof=1))
+    sigma = 0.0 if np.isclose(sigma, 0.0) else sigma
     mean_value = float(np.mean(arr))
 
     if capability_mode == 'unusable':
