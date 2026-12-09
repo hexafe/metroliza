@@ -100,7 +100,9 @@ def record_analysis(receipt, *, directory=None):
         "kind": str(receipt["kind"]),
         "source": source,
         "source_stamp": submitted_stamp,
-        "source_changed_during_run": bool(source and submitted_stamp and submitted_stamp != current_stamp),
+        "source_changed_during_run": bool(
+            source and submitted_stamp and current_stamp is not None and submitted_stamp != current_stamp
+        ),
         "settings": receipt.get("settings", {}),
         "files": [str(path) for path in files],
         "entries": entries,
@@ -233,7 +235,7 @@ def has_report_folder_revision(receipt):
 
 
 def analysis_is_stale(receipt, *, cancelled=lambda: False):
-    """Return True for changed sources, False for current and None for unconfirmed folders."""
+    """Return True for a known change, False for a match or absent source, and None when unknown."""
     source = receipt.get("source")
     if "report_folder_revision" in receipt:
         if not has_report_folder_revision(receipt):
@@ -248,10 +250,15 @@ def analysis_is_stale(receipt, *, cancelled=lambda: False):
                 return None  # Older folder receipts contain only the parent directory stat.
         except (OSError, TypeError, ValueError):
             return None
+    if receipt.get("source_changed_during_run"):
+        return True
+    if not source:
+        return False
     stored = receipt.get("source_stamp")
-    return bool(receipt.get("source_changed_during_run") or (
-        source and stored and stored != capture_source_stamp(source)
-    ))
+    if not stored:
+        return None
+    current = capture_source_stamp(source)
+    return None if current is None else current != stored
 
 
 def result_still_matches(receipt, path):

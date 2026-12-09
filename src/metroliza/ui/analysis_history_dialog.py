@@ -44,7 +44,7 @@ def _check_report_source(receipt, _generation):
 
 def _source_status(stale):
     if stale is None:
-        return "Published · report source freshness not verified"
+        return "Published · source freshness unavailable"
     return "Source changed · run again to refresh" if stale else "Published"
 
 
