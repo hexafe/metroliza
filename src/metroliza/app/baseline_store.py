@@ -10,6 +10,7 @@ The content digest in an approved manifest detects accidental edits. It is not a
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -136,7 +137,8 @@ def _write_atomic(root: Path, target: Path, content: bytes) -> None:
         ) from exc
     finally:
         if temporary is not None:
-            temporary.unlink(missing_ok=True)
+            with suppress(OSError):
+                temporary.unlink(missing_ok=True)
 
 
 def _parse_stored(data: bytes, name: str) -> BaselineManifest:

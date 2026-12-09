@@ -288,8 +288,10 @@ not read, and a corrupt, unsupported, digest-failing or misnamed file is reporte
 raised. A missing folder is an empty listing. `select_stored_baselines` applies the selection rules
 to the stored manifests, so superseded and retired copies stay traceable but are not selected by
 default. The digest detects accidental edits; it is not authentication, so someone who edits a file
-and recomputes the digest is not detected. Saves are serialised inside one process only; there is
-no cross-process lock and the folder itself is not fsynced yet.
+and recomputes the digest is not detected. Saves and discards are serialised inside one process
+only; there is no cross-process lock, so two app processes writing the same baseline id at once can
+race (a discard could then remove a copy another process has just approved), and the folder itself
+is not fsynced yet. A cross-process lock is required before more than one process can write here.
 
 Known gaps left to later slices:
 
