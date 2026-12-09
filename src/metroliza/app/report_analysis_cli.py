@@ -48,7 +48,8 @@ def _load_job(path: Path) -> dict:
     if len(raw) > _MAX_BYTES:
         raise InvalidReportAnalysisJob("The job file exceeds 1 MiB.")
     try:
-        job = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+        # utf-8-sig accepts the byte-order mark that Windows PowerShell 5 writes with -Encoding UTF8.
+        job = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_object)
     except (ValueError, RecursionError) as exc:
         raise InvalidReportAnalysisJob("Expected a UTF-8 JSON job.") from exc
     if type(job) is not dict or set(job) != _JOB_FIELDS:
