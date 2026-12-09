@@ -1,10 +1,13 @@
 import unittest
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
+import warnings
 import zipfile
 import xml.etree.ElementTree as ET
 
 import pandas as pd
 
+from metroliza.exporting import export_group_comparison_writer
 from metroliza.exporting.export_query_service import RowTable
 from metroliza.reports.characteristic_alias_service import ensure_characteristic_alias_schema, upsert_characteristic_alias
 from modules.export_group_comparison_writer import (
@@ -98,6 +101,21 @@ class FakeWorksheet:
 
 
 class TestExportGroupComparisonSheet(unittest.TestCase):
+    def test_legacy_warning_points_to_group_analysis_on_the_dashboard(self):
+        with patch.object(export_group_comparison_writer, '_DEPRECATION_WARNING_EMITTED', False):
+            with warnings.catch_warnings(record=True) as captured:
+                warnings.simplefilter('always', DeprecationWarning)
+                payload = prepare_group_comparison_payload(pd.DataFrame())
+                write_group_comparison_sheet(FakeWorksheet(), payload)
+
+        (notice,) = (item for item in captured if item.category is DeprecationWarning)
+        self.assertEqual(notice.filename, __file__)
+        self.assertIn('2026.06 RC2', str(notice.message))
+        self.assertIn(
+            'Apply grouping and read Group Analysis in the exported HTML dashboard',
+            str(notice.message),
+        )
+
     def test_prepare_payload_resolves_metric_aliases_before_grouping(self):
         grouped_df = pd.DataFrame(
             {

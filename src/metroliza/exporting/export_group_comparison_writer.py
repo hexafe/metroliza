@@ -42,8 +42,9 @@ from metroliza.exporting.export_query_service import RowTable, _coerce_to_row_ta
 
 SECTION_GAP = 2
 DEPRECATION_NOTICE = (
-    "The legacy Group Comparison worksheet API is deprecated for the 2026.06 RC2 "
-    "compatibility window; use the canonical Group Analysis service and worksheet."
+    "The legacy Group Comparison worksheet API was deprecated in 2026.06 RC2 and remains "
+    "available for compatibility. Apply grouping and read Group Analysis in the exported "
+    "HTML dashboard."
 )
 _DEPRECATION_WARNING_EMITTED = False
 
