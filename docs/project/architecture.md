@@ -218,6 +218,37 @@ bounded internal modules without changing DOM/storage contracts or requiring a f
 The [MVP deployment decision](../engineering/realtime_deployment_adr.md) defines the local worker
 boundary and the evidence required before a live rollout.
 
+### 4.8 Baseline manifest contract (#948 foundation)
+
+`metroliza.analytics.baseline_manifest` is a pure, Qt-free contract for approved cross-dataset
+baselines. A `BaselineManifest` is a frozen value with a stable `baseline_id` (random UUID4 hex),
+an integer `version` starting at 1, a UTC creation time, a creator label and a status:
+`draft`, `approved`, `superseded` or `retired`.
+
+- **Provenance.** It stores dataset and schema SHA-256 fingerprints, per-characteristic unit and
+  mapping identity, filters, grouping, the analysis method and its version, and optionally the
+  identity of the #949 run receipt that produced it (the receipt file name without `.json`; the
+  receipt itself is not copied). Filters, grouping and any embedded summary are size-capped,
+  depth-capped, JSON-compatible values.
+- **Data mode.** `reference_only` holds fingerprints only and validation rejects embedded data.
+  `portable` may embed a bounded summary object.
+- **Lifecycle.** Functions return new objects: `approve` (draft to approved, records approver and
+  time), `revise` (approved to a new draft with `version + 1` and `supersedes`), `mark_superseded`
+  (needs the approved successor), `retire` and `edit_draft` (drafts only). Illegal transitions raise
+  `BaselineTransitionError`. An approved manifest never changes in place.
+- **Compatibility.** `check_compatibility` compares the baseline with a `DatasetDescriptor` and lists
+  characteristics with a changed unit, a changed mapping or missing from the dataset. It never
+  resolves anything; the caller must ask the user. `select_baselines` returns approved baselines
+  unless superseded, retired or draft ones are requested explicitly.
+- **File format.** `dump_baseline_manifest` and `load_baseline_manifest` use `format_version` 1:
+  deterministic UTF-8 JSON, at most 1 MiB, unknown or missing top-level keys rejected,
+  repeated keys and non-finite numbers rejected, and a dedicated error for another format version.
+  Reading parses JSON only.
+
+Not built yet: any UI, any storage location or library for manifests, applying a baseline to an
+analysis, statistical comparison against a baseline, and import/export of baseline files. Those
+belong to the later #948 slices.
+
 ## 5. Dependency direction
 
 Preferred direction:
