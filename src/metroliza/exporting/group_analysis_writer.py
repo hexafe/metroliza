@@ -934,7 +934,7 @@ def _format_metric_capability_summary(metric_row):
         summary = f'{capability_type} {readiness}: {capability_value:.3f}.'
     else:
         status = str(capability_payload.get('status') or '').strip().lower()
-        if status == 'not_applicable':
+        if status in ('not_applicable', 'insufficient_data'):
             return 'Capability is not applicable with the current data or spec definition.'
         return ''
 

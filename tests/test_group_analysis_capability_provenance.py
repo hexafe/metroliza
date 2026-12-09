@@ -281,3 +281,13 @@ def test_strategy_text_keeps_engine_sentences_and_drops_the_unavailable_marker()
     assert format_capability_strategy('per_group_minimum') == 'per group minimum'
     assert format_capability_strategy('Capability unavailable') == ''
     assert format_capability_strategy(None) == ''
+
+
+@pytest.mark.parametrize('status', ['not_applicable', 'insufficient_data'])
+def test_metric_summary_explains_missing_capability_for_too_few_samples(status):
+    from metroliza.exporting.group_analysis_writer import _format_metric_capability_summary
+
+    summary = _format_metric_capability_summary(
+        {'capability': {'status': status, 'capability': None, 'cp': None, 'cpk': None, 'capability_type': None}}
+    )
+    assert summary == 'Capability is not applicable with the current data or spec definition.'

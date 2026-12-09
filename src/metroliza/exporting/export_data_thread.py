@@ -5864,7 +5864,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             )
         else:
             status = str(capability_payload.get('status') or '').strip().lower()
-            if status == 'not_applicable':
+            if status in ('not_applicable', 'insufficient_data'):
                 return {
                     'palette_key': 'quality_unknown',
                     'callout_lines': ['Capability not applicable', 'Check data spread or spec definition'],
