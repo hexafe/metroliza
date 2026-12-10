@@ -364,6 +364,15 @@ Helpful reminders:
 - Group Analysis needs comparable specifications to show capability. When limits differ across
   groups, capability values and intervals are unavailable. Descriptive statistics and any
   permitted pairwise comparisons are still shown.
+- In the Group Analysis worksheet and the HTML dashboard, each group row states which limits its
+  capability uses: "Two-sided limits", "Upper limit only" or "Lower limit only". When no value can
+  be given, the row says "Not available" with the reason: no specification limits, zero spread,
+  or not enough data (fewer than two usable values). The worksheet also shows the 95% confidence
+  interval of the estimate (Cpk, and Cp for two-sided limits), or "95% CI unavailable" when it
+  cannot be computed; the HTML dashboard keeps its simplified view without intervals. The metric
+  summary names the capability strategy used. A good capability value or a narrow interval does
+  not by itself accept a process; read it together with the data quality, the distribution context
+  and the specification status.
 - Plots comparing groups show specification reference lines only when all displayed groups share
   the same valid specification. The measured values remain visible when these lines are omitted.
 - A metric plot names the group with the lowest capability value. It uses Cpk for a two-sided
