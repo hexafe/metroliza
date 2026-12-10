@@ -119,6 +119,9 @@ can include:
 - distribution difference context, and
 - distribution pairwise comparisons.
 
+A metric block also lists **Cautions** when the statistics engine flagged that metric, for example
+a small sample or an approximate confidence interval. Cautions are not added to the warning count.
+
 The dashboard is designed so routine users can stop after the takeaways, summary, notes, and plots.
 The detailed tables are there for verification, review, and deeper investigation.
 
