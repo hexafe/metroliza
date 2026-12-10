@@ -266,7 +266,11 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
 (`<local Metroliza directory>/baselines`; tests pass `directory=`). The folder gets mode 0700 only when
 the store creates it; an existing folder keeps its mode. One manifest version is one file,
 `<baseline_id>-v<version>.json`, written atomically (temporary file in the same folder, fsync,
-`os.replace`). A file system error becomes `BaselineStoreWriteError` and leaves the stored file
+`os.replace`, then an fsync of the folder on POSIX). Saves and draft discards also hold an
+exclusive operating-system lock on `.baseline-store.lock` in the folder, so two Metroliza processes
+(two windows, or the app and a command) cannot interleave the read-check-write; a writer that waits
+more than a few seconds gets a `BaselineStoreWriteError` and nothing is changed. Loading takes no lock
+and ignores the lock file. A file system error becomes `BaselineStoreWriteError` and leaves the stored file
 unchanged. The overwrite rules compare a save with the stored copy of the same name:
 
 - identical bytes are an idempotent no-op;
