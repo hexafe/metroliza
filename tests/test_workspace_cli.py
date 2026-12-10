@@ -80,6 +80,305 @@ finally:
 """
 
 
+def _reports_analysis_job():
+    return {
+        "version": 1,
+        "analysis_level": "light",
+        "reference_scope": "single_reference",
+        "measurements": [
+            dict(REPORT_ID=report_id, REFERENCE="private-reference", HEADER="private-header",
+                 AX="X", MEAS=measurement, NOM=10, **{"+TOL": 2, "-TOL": -2})
+            for report_id, measurement in enumerate((9, 10, 11, 12), 1)
+        ],
+        "assignments": [
+            {"REPORT_ID": report_id, "GROUP": group}
+            for report_id, group in enumerate(("private-A", "private-A", "private-B", "private-B"), 1)
+        ],
+    }
+
+
+def _run_reports_analysis_module(path, *options):
+    env = {key: value for key, value in os.environ.items()
+           if key not in {"DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM", "QT_QPA_PLATFORMTHEME"}}
+    env["PYTHONPATH"] = str(ROOT / "src")
+    return subprocess.run(
+        [sys.executable, "-B", "-m", "metroliza.app.cli", "analyze-reports", str(path), *options],
+        cwd=path.parent, env=env, text=True, capture_output=True, timeout=30, check=False,
+    )
+
+
+@pytest.mark.parametrize("measurements,nominals,wanted_status,wanted_means", [
+    pytest.param((1e308, -1e308), (None, None), "numerical_unavailable", None, id="singleton-overflow"),
+    pytest.param((1e308, 1e308, -1e308, -1e308), (None, None), "descriptive_only", (None, None),
+                 id="repeated-overflow-means"),
+    pytest.param((8, 10, 11, 12), (None, None), "descriptive_only", (9.0, 11.5), id="available-no-spec-means"),
+    pytest.param((0.0004, -0.0004), (None, None), "descriptive_only", (0.0, 0.0), id="small-rounded-means"),
+    pytest.param((9, 9.5, 10, 10.5, 24, 24.5, 25, 25.5), (10, 25), "descriptive_only", (9.75, 24.75),
+                 id="nominal-mismatch"),
+    pytest.param((9, 9.5, 10, 10.5, 10, 10.5, 11, 11.5), (10, 10), "ready", (9.75, 10.75),
+                 id="pairwise-eligible"),
+])
+def test_analyze_reports_module_distinguishes_numeric_availability_and_pairwise_policy(
+    tmp_path, measurements, nominals, wanted_status, wanted_means,
+):
+    job = _reports_analysis_job()
+    first_group = len(measurements) // 2
+    job["measurements"] = []
+    job["assignments"] = []
+    for index, value in enumerate(measurements):
+        group = int(index >= first_group)
+        nominal = nominals[group]
+        job["measurements"].append({
+            "REPORT_ID": index + 1, "REFERENCE": "private-reference", "HEADER": "private-header",
+            "AX": "X", "MEAS": value, "NOM": nominal,
+            "+TOL": 2 if nominal is not None else None, "-TOL": -2 if nominal is not None else None,
+        })
+        job["assignments"].append({"REPORT_ID": index + 1, "GROUP": f"private-{group}"})
+    path = tmp_path / "private-job.json"
+    path.write_text(json.dumps(job), encoding="utf-8")
+    before = path.read_bytes()
+
+    result = _run_reports_analysis_module(path, "--json", "--include-statistics")
+
+    assert not result.stderr and "private" not in result.stdout
+    assert list(tmp_path.iterdir()) == [path] and path.read_bytes() == before
+    payload = json.loads(result.stdout)
+    assert payload["status"] == wanted_status
+    if wanted_means is None:
+        assert result.returncode == 2
+        assert payload["summary"] is None and payload["statistics"] is None
+    else:
+        assert result.returncode == 0
+        pairwise_eligible = wanted_status == "ready"
+        assert payload["summary"]["descriptive_metric_count"] == 1
+        assert payload["summary"]["pairwise_eligible_metric_count"] == int(pairwise_eligible)
+        assert payload["statistics"] == [{
+            "pairwise_eligible": pairwise_eligible,
+            "groups": [
+                {"group_number": number, "n": first_group, "mean": mean,
+                 "mean_status": "unavailable" if mean is None else "available"}
+                for number, mean in enumerate(wanted_means, 1)
+            ],
+        }]
+
+
+def test_analyze_reports_default_is_headless_read_only_and_redacted(tmp_path):
+    job = tmp_path / "private-job.json"
+    job.write_text(json.dumps(_reports_analysis_job()), encoding="utf-8")
+    before = job.read_bytes()
+    env = {key: value for key, value in os.environ.items()
+           if key not in {"DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM", "QT_QPA_PLATFORMTHEME"}}
+    env["PYTHONPATH"] = str(ROOT / "src")
+
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", _READ_ONLY_CLI_SUBPROCESS, "analyze-reports", str(job), "--json"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, timeout=30, check=False,
+    )
+
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert result.stderr == ""
+    assert "private" not in result.stdout
+    assert json.loads(result.stdout) == {
+        "schema_version": 1,
+        "command": "analyze-reports",
+        "status": "ready",
+        "summary": {
+            "effective_scope": "single_reference",
+            "descriptive_metric_count": 1,
+            "pairwise_eligible_metric_count": 1,
+            "group_count": 2,
+            "reference_count": 1,
+            "warning_count": 0,
+        },
+    }
+    assert list(tmp_path.iterdir()) == [job]
+    assert job.read_bytes() == before
+
+
+def test_analyze_reports_statistics_matches_the_desktop_worker(tmp_path):
+    from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
+    from metroliza.exporting.export_data_thread import ExportDataThread
+    from metroliza.reports.db import read_sql_query_result, sqlite_readonly_connection_scope
+    from metroliza.reports.report_query_service import build_measurement_filter_query
+    from metroliza.reports.report_repository import ReportRepository
+    from metroliza.reports.report_schema import ensure_report_schema
+    from metroliza.shared.grouping_contracts import GroupingAssignment
+    from tests.test_1089_acceptance_analytics import _persist_report
+
+    database = str(tmp_path / "private.sqlite")
+    ensure_report_schema(database)
+    repository = ReportRepository(database)
+    for report_id, measurement in enumerate((9, 10, 11, 12, 100), 1):
+        _persist_report(
+            repository, tmp_path, number=report_id, reference="private-reference",
+            header="private-header", ax="Y" if report_id == 5 else "X", meas=measurement,
+        )
+    query = build_measurement_filter_query(ax_values=("X",))
+    job = _reports_analysis_job()
+    job["analysis_level"] = "standard"
+    assignments = tuple(
+        GroupingAssignment(report_id=row["REPORT_ID"], group=row["GROUP"]) for row in job["assignments"]
+    )
+    worker = ExportDataThread(ExportRequest(
+        AppPaths(database, str(tmp_path / "unused.xlsx")),
+        ExportOptions(generate_html_dashboard=True, group_analysis_level="standard",
+                      group_analysis_scope="single_reference"),
+        filter_query=query, grouping_df=assignments,
+    ))
+    with sqlite_readonly_connection_scope(database) as connection:
+        selection = read_sql_query_result(database, query, connection=connection)
+        columns = job["measurements"][0].keys()
+        job["measurements"] = [
+            {column: row[selection.columns.index(column)] for column in columns}
+            for row in selection.rows
+        ]
+        worker._db_connection = connection
+        try:
+            worker._write_group_analysis_outputs(None)
+        finally:
+            worker._db_connection = None
+
+    job_file = tmp_path / "private-job.json"
+    job_file.write_text(json.dumps(job), encoding="utf-8")
+    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+    result = _run_reports_analysis_module(job_file, "--json", "--include-statistics")
+
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert not result.stderr and "private" not in result.stdout
+    payload = json.loads(result.stdout)
+    desktop = worker._html_group_analysis_payload
+    assert payload["summary"]["effective_scope"] == desktop["effective_scope"] == "single_reference"
+    assert payload["summary"]["warning_count"] == desktop["diagnostics"]["warning_summary"]["count"]
+    cli_metric, = payload["statistics"]
+    desktop_metric, = desktop["metric_rows"]
+    assert cli_metric["pairwise_eligible"] is desktop_metric["pairwise_allowed"] is True
+    group_numbers = {"private-A": 1, "private-B": 2}
+    assert cli_metric["groups"] == [
+        {"group_number": group_numbers[row["group"]], "n": row["n"], "mean": row["mean"],
+         "mean_status": "available"}
+        for row in desktop_metric["descriptive_stats"]
+    ] == [{"group_number": 1, "n": 2, "mean": 9.5, "mean_status": "available"},
+          {"group_number": 2, "n": 2, "mean": 11.5, "mean_status": "available"}]
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("case", [
+    "unsupported_version", "duplicate_field", "missing_assignment", "duplicate_assignment", "extra_assignment",
+    "extra_column", "nonfinite_number", "report_reference_conflict", "too_large", "too_many_measurements",
+    "invalid_level", "invalid_scope", "no_file", "directory",
+])
+def test_analyze_reports_rejects_invalid_jobs_before_analysis(monkeypatch, capsys, tmp_path, case):
+    from metroliza.app import report_analysis_cli
+
+    job = _reports_analysis_job()
+    measurements = job["measurements"]
+    assignments = job["assignments"]
+    if case == "unsupported_version":
+        job["version"] = True
+    elif case == "missing_assignment":
+        assignments.pop()
+    elif case == "duplicate_assignment":
+        assignments.append(assignments[0])
+    elif case == "extra_assignment":
+        assignments.append({"REPORT_ID": 500, "GROUP": "private-A"})
+    elif case == "extra_column":
+        measurements[0]["private-column"] = "private-value"
+    elif case == "nonfinite_number":
+        measurements[0]["MEAS"] = float("nan")
+    elif case == "report_reference_conflict":
+        measurements.append({**measurements[0], "REFERENCE": "private-conflicting-reference"})
+    elif case == "too_many_measurements":
+        job["measurements"] = measurements * 501
+    elif case == "invalid_level":
+        job["analysis_level"] = "off"
+    elif case == "invalid_scope":
+        job.pop("reference_scope")
+    raw = json.dumps(job)
+    if case == "duplicate_field":
+        raw = raw.replace('"REPORT_ID": 1,', '"REPORT_ID": 1, "REPORT_ID": 1,', 1)
+    elif case == "too_large":
+        raw += " " * (1024 * 1024)
+    path = tmp_path / "private-job.json"
+    if case == "directory":
+        path.mkdir()
+    elif case != "no_file":
+        path.write_text(raw, encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(report_analysis_cli, "prepare_report_group_analysis", lambda *a, **k: calls.append(a))
+
+    assert cli.main(["analyze-reports", str(path), "--json"]) == 2
+    stdout, stderr = capsys.readouterr()
+    assert not stderr and not calls
+    assert json.loads(stdout) == {
+        "schema_version": 1, "command": "analyze-reports", "status": "invalid", "summary": None,
+    }
+
+
+def test_analyze_reports_skips_a_valid_selection_without_comparable_metrics(tmp_path, capsys):
+    job = _reports_analysis_job()
+    for row in job["measurements"]:
+        row["MEAS"] = None
+    path = tmp_path / "private.json"
+    path.write_text(json.dumps(job), encoding="utf-8")
+    assert cli.main(["analyze-reports", str(path), "--json", "--include-statistics"]) == 2
+    stdout, stderr = capsys.readouterr()
+    assert not stderr and "private" not in stdout
+    result = json.loads(stdout)
+    assert result["status"] == "skipped"
+    assert result["summary"]["descriptive_metric_count"] == result["summary"]["pairwise_eligible_metric_count"] == 0
+    assert result["statistics"] == []
+
+
+def test_analyze_reports_text_summary_omits_input_names_and_statistics(tmp_path, capsys):
+    path = tmp_path / "private-job.json"
+    path.write_text(json.dumps(_reports_analysis_job()), encoding="utf-8")
+
+    assert cli.main(["analyze-reports", str(path)]) == 0
+    stdout, stderr = capsys.readouterr()
+    assert not stderr
+    assert stdout == (
+        "Reports Group Analysis complete. Descriptive metrics: 1, eligible for pairwise analysis: 1,"
+        " groups: 2, references: 1, warnings: 0.\n"
+    )
+
+    with pytest.raises(SystemExit) as failure:
+        cli.main(["analyze-reports", str(path), "--include-statistics"])
+    stdout, stderr = capsys.readouterr()
+    assert failure.value.code == 2
+    assert not stdout and "Invalid command-line arguments." in stderr and "private" not in stderr
+
+
+@pytest.mark.parametrize("failure_kind,status,exit_code", [
+    ("interrupt", "cancelled", 130),
+    ("analysis_cancelled", "cancelled", 130),
+    ("unexpected", "error", 1),
+])
+def test_analyze_reports_redacts_failures_and_preserves_input(
+    monkeypatch, capsys, tmp_path, failure_kind, status, exit_code,
+):
+    from metroliza.analytics.group_analysis_service import GroupAnalysisCancelled
+    from metroliza.app import report_analysis_cli
+
+    failure = {"interrupt": KeyboardInterrupt, "analysis_cancelled": GroupAnalysisCancelled, "unexpected": RuntimeError}
+
+    def fail(_prepared):
+        sys.stderr.write("private stderr")
+        raise failure[failure_kind]("private failure")
+
+    monkeypatch.setattr(report_analysis_cli, "analyze_report_groups", fail)
+    path = tmp_path / "private-job.json"
+    path.write_text(json.dumps(_reports_analysis_job()), encoding="utf-8")
+    before = path.read_bytes()
+    assert cli.main(["analyze-reports", str(path), "--json", "--include-statistics"]) == exit_code
+    stdout, stderr = capsys.readouterr()
+    assert not stderr
+    assert json.loads(stdout) == {
+        "schema_version": 1, "command": "analyze-reports", "status": status,
+        "summary": None, "statistics": None,
+    }
+    assert path.read_bytes() == before
+
+
 def test_runtime_diagnostics_reads_package_metadata_without_loading_the_pdf_backend(tmp_path):
     import platform
     from metroliza.app.version import VERSION_LABEL
