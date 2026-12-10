@@ -390,6 +390,7 @@ Helpful reminders:
   observations and the quality warning before using it to make a process decision.
 - Read observed NOK separately from estimated NOK. The first counts measured failures in the
   selected data. The second estimates tail risk with the displayed model and specification limits.
+  See [Distribution fit and NOK fields](#distribution-fit-and-nok-fields).
 
 ## Reading Distribution Context
 
@@ -405,6 +406,55 @@ For example, one group may:
 That is why distribution context matters. It helps explain differences that the mean alone would
 hide. Treat distribution difference as supporting context alongside adjusted p-value, effect size,
 Delta mean, and spec status.
+
+### Distribution fit and NOK fields
+
+The extended summary histogram in the workbook's `_summary` sheet and the HTML dashboard uses
+one pool of selected measurements for the displayed metric. The model uses the histogram
+sample, which can be downsampled for large charts. **Samples** and the observed NOK figures use
+the metric's full summary sample. In **Group Analysis**, each fit in **Descriptive stats** uses
+one group's finite measurements for that metric.
+
+A distribution fit needs at least three finite numeric measurements with variation. A fit can
+also fail if every candidate model fails. The fitting service can select a model without
+specification limits. Estimating the share outside specification requires a fitted model and at
+least one active limit.
+
+| Histogram field | Meaning and inputs | When unavailable or withheld |
+| --- | --- | --- |
+| **Model** | The distribution selected from the candidates fitted to this metric's histogram sample. The service chooses the lowest Bayesian information criterion (BIC), which penalizes extra model parameters, among candidates that pass the goodness-of-fit check. If none pass, it chooses the lowest BIC among all fitted candidates. | `N/A` if no model was selected. A selected model can have Weak or Unreliable quality. |
+| **Fit quality** | How closely the selected distribution fits the measurements, based on the reported AD p-value and goodness-of-fit check. With the default check, Strong starts at 0.10, Medium at 0.05, and Weak at 0.01. Smaller or missing p-values give Unreliable. The histogram also applies the sample-size limits below. | A failed fit shows Unreliable. |
+| **Warning** | A caution based on the displayed fit quality and the full summary sample count. It can flag a weak or unreliable fit, a small sample, or uncertain capability. An unreliable fit warns that the table shows observed NOK only. | The row is omitted when neither the sample size nor fit quality triggers a warning. |
+| **Est. NOK %** | The selected model's estimated percentage outside the active specification limits. It adds the model probabilities below LSL (lower specification limit) and above USL (upper specification limit) for a two-sided spec. A one-sided spec uses only the active tail. | The row is omitted for Weak or Unreliable displayed fit quality. When the row is shown and there is no estimate, it displays `N/A`. |
+| **L / U** | Tail breakdown within **Est. NOK %**. L is the model percentage below LSL and U is the percentage above USL. A zero lower bound treated as the edge of a positive-only distribution contributes no lower tail. | An inactive side is omitted. A missing probability for a displayed side is `N/A`. The breakdown is omitted when the numeric total is below 0.0001%. Within a displayed breakdown, a positive tail smaller than 0.0001% is shown as `<0.0001%`. |
+| **NOK** | The observed count of measurements outside the limits used by the summary. L and U beside the count show measured failures below LSL and above USL, respectively, when that side contributes failures. | A missing limit contributes no failures. The count stays visible when modeled NOK is withheld. |
+| **NOK %** | The observed NOK count divided by **Samples**, shown as a percentage. It uses measured values and the summary's limits. | The summary uses a zero ratio when the sample is empty. A displayed zero can also result when no limit was available to count failures against. |
+| **Samples** | The number of measurements used for the metric's summary and the denominator for observed NOK %. | An empty summary sample has a count of zero. |
+
+For the histogram, 1–9 summary measurements cap **Fit quality** at Unreliable, while 10–24 cap
+it at Medium. The cap can only lower the quality. A fitted curve and tail shading can remain
+visible when the table withholds **Est. NOK %**.
+
+Group Analysis shows the fit service's quality rating for each group. Its **Best fit model**
+column (**Fit model** in the Group Analysis worksheet) names that group's selected model. A
+failed group fit shows `Not available` and
+`unreliable`. The Reports export skips group fits for a metric with more than 10,000 finite
+measurements across its groups and shows `Skipped by policy` and `not run`. The fit caution
+in **Shape caution** or the worksheet **Notes** describes the skipped or failed fit, or gives
+guidance on an available result.
+
+The legacy **Distribution Shape Profile By Group** worksheet table can also show these
+diagnostics for the fit of each metric within one group. They use that group's finite
+measurements and fitted model. The distribution difference and pairwise tables report
+separate tests that compare groups with each other.
+
+| Group fit field | Meaning and inputs | When unavailable or withheld |
+| --- | --- | --- |
+| **AD p-value** | Anderson–Darling goodness-of-fit p-value, based on disagreement between the measurements and the fitted distribution, with emphasis on the tails. The export defaults use the KS p-value as an approximation for this field. | Blank when the fit failed or was skipped, or when no AD p-value was obtained. |
+| **KS p-value** | One-sample Kolmogorov–Smirnov goodness-of-fit p-value, based on the largest gap between the sample and fitted cumulative distributions. | Blank when the fit failed or was skipped, or when no KS p-value was obtained. |
+| **GOF acceptable?** | `YES` when the reported AD p-value meets the goodness-of-fit threshold (0.05 by default). | `NO` when the p-value is below the threshold or is missing, including failed or skipped fits. |
+| **Support mode** | The range assumed for fitting. The group fit uses the measurement values to infer a signed or positive zero-bound mode. | `not assessed` when skipped by policy. With no usable measurements the mode is `unknown`. |
+| **Warning / notes summary** | Guidance about the fit, including whether it is approximate. | Indicates the fit is unavailable or skipped when either condition applies. |
 
 ## Skipped Or Insufficient-Data Messages
 
