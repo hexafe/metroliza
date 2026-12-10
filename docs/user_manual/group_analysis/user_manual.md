@@ -432,8 +432,9 @@ least one active limit.
 | **Samples** | The number of measurements used for the metric's summary and the denominator for observed NOK %. | An empty summary sample has a count of zero. |
 
 For the histogram, 1–9 summary measurements cap **Fit quality** at Unreliable, while 10–24 cap
-it at Medium. The cap can only lower the quality. A fitted curve and tail shading can remain
-visible when the table withholds **Est. NOK %**.
+it at Medium. The cap can only lower the quality. When the displayed quality is Weak or
+Unreliable, every modeled risk value is withheld: **Est. NOK %**, modeled PPM and yield, and the
+chart's modeled tail shading. The fitted curve stays visible, with the warning, as context.
 
 Group Analysis shows the fit service's quality rating for each group. Its **Best fit model**
 column (**Fit model** in the Group Analysis worksheet) names that group's selected model. A
