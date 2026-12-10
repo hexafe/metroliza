@@ -26,6 +26,7 @@ from metroliza.shared.diagnostic_incident import (
 )
 from metroliza.shared.safe_bugreport_context import parse_v2_report
 from metroliza.shared.exclusive_file_lock import exclusive_file_lock
+from metroliza.shared.exclusive_file_lock import is_reparse_or_link as _is_reparse_or_link
 
 MAX_REPORTS = 20
 MAX_MARKERS = 32
@@ -128,14 +129,6 @@ def _default_root() -> Path:
     if not home or not Path(home).is_absolute():
         raise OSError("diagnostic_root_unavailable")
     return Path(home) / ".local" / "state" / "metroliza" / "diagnostics"
-
-
-def _is_reparse_or_link(metadata: os.stat_result) -> bool:
-    if stat.S_ISLNK(metadata.st_mode):
-        return True
-    attributes = getattr(metadata, "st_file_attributes", 0)
-    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-    return bool(attributes & reparse)
 
 
 def _existing_ancestors_safe(path: Path) -> bool:
