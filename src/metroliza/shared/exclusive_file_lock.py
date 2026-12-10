@@ -5,8 +5,8 @@ exits or crashes. Two handles on the same path conflict even inside one process.
 file itself is never removed, which avoids a delete race between competing processes.
 
 The lock file must be a regular file with one hard link and, on POSIX, owned by the current
-user; symbolic links are not followed. The checks follow ``diagnostic_store._StoreLock``,
-which keeps its own copy for now (moving it onto this helper is a separate follow-up).
+user; symbolic links are not followed. The baseline store and the diagnostic store
+(``diagnostic_store._StoreLock``) both take their locks through this helper.
 """
 
 from __future__ import annotations
