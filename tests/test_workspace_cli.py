@@ -329,6 +329,20 @@ def test_analyze_reports_skips_a_valid_selection_without_comparable_metrics(tmp_
     assert result["statistics"] == []
 
 
+def test_analyze_reports_accepts_a_job_with_a_utf8_byte_order_mark(tmp_path, capsys):
+    content = json.dumps(_reports_analysis_job()).encode("utf-8")
+    plain, marked = tmp_path / "private-plain.json", tmp_path / "private-bom.json"
+    plain.write_bytes(content)
+    marked.write_bytes(b"\xef\xbb\xbf" + content)  # Windows PowerShell 5: Set-Content -Encoding UTF8
+
+    assert cli.main(["analyze-reports", str(plain), "--json"]) == 0
+    expected = capsys.readouterr()
+    assert cli.main(["analyze-reports", str(marked), "--json"]) == 0
+    stdout, stderr = capsys.readouterr()
+    assert not stderr and stdout == expected.out
+    assert json.loads(stdout)["status"] == "ready"
+
+
 def test_analyze_reports_text_summary_omits_input_names_and_statistics(tmp_path, capsys):
     path = tmp_path / "private-job.json"
     path.write_text(json.dumps(_reports_analysis_job()), encoding="utf-8")

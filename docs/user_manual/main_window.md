@@ -68,7 +68,8 @@ and 130 means cancellation. Counts are `null` when the command could not return 
 PYTHONPATH=src python -B -m metroliza.app.cli analyze-reports "job.json" --json
 ```
 
-Supply a UTF-8 JSON file with measurements you have already selected and the group
+Supply a UTF-8 JSON file (a byte-order mark, as Windows PowerShell 5 writes, is accepted)
+with measurements you have already selected and the group
 for each report. The command uses the same Group Analysis calculation as Reports.
 It reads the job file and returns a result on stdout, without opening a database,
 applying saved workspace filters or grouping rules, looking up characteristic
