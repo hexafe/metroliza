@@ -25,6 +25,7 @@ from metroliza.reports.report_query_service import build_measurement_filter_quer
 from metroliza.reports.report_schema import ensure_report_schema
 from metroliza.ui.data_grouping import DataGrouping
 from metroliza.exporting.export_data_thread import ExportDataThread
+from metroliza.shared.capability_provenance import CAPABILITY_METHOD_VERSION
 from tests.report_analysis_fixtures import persist_typed_value_controls, write_reference_pdfs
 
 
@@ -386,9 +387,11 @@ def test_report_scope_schema_revisions_require_the_analysed_population(tmp_path)
                                             effective_group_scope=None, selection=selection).entries)
     assert before["Report scope schema"] == 1
     assert "Analysis method version" not in before
+    assert "Capability method version" not in before
     assert "Selected source reports" not in before
     assert without_selection["Report scope schema"] == 2
     assert without_selection["Analysis method version"] == 1
+    assert without_selection["Capability method version"] == CAPABILITY_METHOD_VERSION
     assert "Selected source reports" not in without_selection
     assert after["Report scope schema"] == 3
     assert after["Analysed measurement rows"] == 0 and after["Analysis method version"] == 1

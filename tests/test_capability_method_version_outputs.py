@@ -5,6 +5,7 @@ from openpyxl import load_workbook
 
 from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 from metroliza.exporting.export_data_thread import ExportDataThread
+from metroliza.shared.capability_provenance import CAPABILITY_METHOD_VERSION
 from tests.test_1089_acceptance_analytics import _fixture_db
 
 
@@ -29,7 +30,7 @@ def test_xlsx_report_scope_includes_capability_method_version(reports_outputs):
         workbook.close()
 
     assert scope["Analysis method version"] == "1"
-    assert scope["Capability method version"] == "1"
+    assert scope["Capability method version"] == str(CAPABILITY_METHOD_VERSION) == "1"
 
 
 def test_html_report_scope_includes_capability_method_version(reports_outputs):
