@@ -169,7 +169,6 @@ def _write_atomic(root: Path, target: Path, content: bytes) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, target)
-        _sync_directory(root)
     except OSError as exc:
         raise BaselineStoreWriteError(
             f"The baseline file {target.name} could not be written. The stored baseline is unchanged. "
@@ -179,6 +178,7 @@ def _write_atomic(root: Path, target: Path, content: bytes) -> None:
         if temporary is not None:
             with suppress(OSError):
                 temporary.unlink(missing_ok=True)
+    _sync_directory(root)
 
 
 def _parse_stored(data: bytes, name: str) -> BaselineManifest:
@@ -301,6 +301,8 @@ def discard_draft(baseline_id: str, version: int, *, directory=None) -> None:
         raise BaselineValidationError("version must be a positive integer.")
     root = _root(directory)
     target = root / _file_name(baseline_id, version)
+    if not root.is_dir():
+        raise _conflict("No stored draft with this id and version exists.")
     with _SAVE_LOCK, _process_lock(root):
         stored = _stored_copy(target)
         if stored is None:

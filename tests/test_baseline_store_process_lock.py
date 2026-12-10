@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -17,6 +18,7 @@ from metroliza.analytics.baseline_manifest import (
 )
 from metroliza.app import baseline_store
 from metroliza.app.baseline_store import (
+    BaselineStoreConflict,
     BaselineStoreWriteError,
     discard_draft,
     load_baselines,
@@ -206,7 +208,11 @@ def test_another_process_holding_the_lock_blocks_a_save_until_it_exits(tmp_path,
         env=environment,
     )
     try:
-        assert child.stdout.readline().strip() == b"ready"
+        first_line: list[bytes] = []
+        reader = threading.Thread(target=lambda: first_line.append(child.stdout.readline()), daemon=True)
+        reader.start()
+        reader.join(timeout=30)
+        assert first_line and first_line[0].strip() == b"ready", "lock holder did not start in time"
         monkeypatch.setattr(baseline_store, "_LOCK_TIMEOUT_SECONDS", 0.3)
         with pytest.raises(BaselineStoreWriteError, match=BUSY_MESSAGE):
             save_baseline(manifest, directory=tmp_path)
@@ -271,3 +277,10 @@ def test_a_failed_folder_sync_does_not_fail_the_save_or_the_discard(tmp_path, mo
     discard_draft(manifest.baseline_id, 1, directory=tmp_path)
     assert not path.exists()
     assert len(synced) == 2
+
+
+def test_discard_in_a_missing_folder_is_a_conflict_that_creates_nothing(tmp_path):
+    missing = tmp_path / "not-there"
+    with pytest.raises(BaselineStoreConflict, match="No stored draft"):
+        discard_draft(draft().baseline_id, 1, directory=missing)
+    assert not missing.exists()

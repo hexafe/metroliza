@@ -95,15 +95,20 @@ def exclusive_file_lock(path: Path, *, timeout_seconds: float) -> Iterator[None]
     """
     deadline = time.monotonic() + max(0.0, float(timeout_seconds))
     descriptor = _open_lock_file(Path(path))
-    while True:
-        try:
-            _try_lock(descriptor)
-            break
-        except OSError as exc:
-            if time.monotonic() >= deadline:
-                os.close(descriptor)
-                raise FileLockTimeout("The lock is held by another process.") from exc
-            time.sleep(_POLL_SECONDS)
+    try:
+        while True:
+            try:
+                _try_lock(descriptor)
+                break
+            except OSError as exc:
+                if time.monotonic() >= deadline:
+                    raise FileLockTimeout("The lock is held by another process.") from exc
+                time.sleep(_POLL_SECONDS)
+    except BaseException:
+        # Timeout, or an interrupt while waiting: the lock was never taken, so only close the handle.
+        with contextlib.suppress(OSError):
+            os.close(descriptor)
+        raise
     try:
         yield
     finally:
