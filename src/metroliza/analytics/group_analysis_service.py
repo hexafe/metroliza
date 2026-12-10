@@ -1368,6 +1368,7 @@ def build_group_analysis_diagnostics_payload(
     histogram_skip_summary,
     unmatched_metrics_summary,
     skip_reason=None,
+    excluded_measurements=None,
 ):
     """Build diagnostics payload for worksheet rendering and debugging."""
     status_counts = {status: 0 for status in _SPEC_STATUSES}
@@ -1438,6 +1439,7 @@ def build_group_analysis_diagnostics_payload(
         'warning_summary': warning_summary,
         'histogram_skip_summary': histogram_skip_summary,
         'unmatched_metrics_summary': unmatched_metrics_summary,
+        'excluded_measurements': excluded_measurements or _empty_excluded_measurements(),
         'skip_reason': skip_reason,
         'metrics': metric_rows,
         'skipped_metrics': skipped_metrics,
@@ -1445,8 +1447,79 @@ def build_group_analysis_diagnostics_payload(
     }
 
 
-def _build_warning_summary(metric_rows, skipped_metrics):
-    warning_messages = []
+def _empty_excluded_measurements():
+    return {'count': 0, 'by_metric': {}}
+
+
+def _classify_meas_exclusion(raw_value, coerced_value):
+    """Return why a MEAS value is dropped before analysis, or None when it is kept.
+
+    ``missing`` covers blank, non-numeric and null values. ``non_finite`` covers
+    NaN, +inf and -inf, including NaN that numeric coercion turns into None.
+    """
+    if coerced_value is not None:
+        return None if math.isfinite(coerced_value) else 'non_finite'
+    try:
+        float(raw_value)
+    except (TypeError, ValueError, OverflowError):
+        return 'missing'
+    return 'non_finite'
+
+
+def _find_excluded_measurements(working, raw_meas_values):
+    """List ``(canonical_metric, reference, reason)`` for rows the MEAS filter drops."""
+    excluded = []
+    coerced_values = _column_values(working, 'MEAS')
+    for index, (raw_value, coerced_value) in enumerate(zip(raw_meas_values, coerced_values)):
+        if coerced_value is not None and math.isfinite(coerced_value):
+            continue
+        reason = _classify_meas_exclusion(raw_value, coerced_value)
+        if reason:
+            excluded.append((index, reason))
+    if not excluded:
+        return []
+    metrics = _column_values(working, '__canonical_metric__')
+    references = _column_values(working, 'REFERENCE')
+    return [(metrics[index], references[index], reason) for index, reason in excluded]
+
+
+def _build_excluded_measurements_summary(excluded_rows, *, effective_scope, eligible_metrics=None):
+    """Aggregate excluded MEAS rows per metric identity, mirroring the metric rows' identity."""
+    allowed = None
+    if eligible_metrics is not None:
+        allowed = {str(value).strip() for value in eligible_metrics if str(value).strip()}
+
+    by_metric = {}
+    for canonical_metric, reference, reason in excluded_rows:
+        metric_name = _normalize_text(canonical_metric)
+        if not metric_name or (allowed is not None and metric_name not in allowed):
+            continue
+        identity = normalize_metric_identity(metric_name, reference, scope=effective_scope)
+        counts = by_metric.setdefault(identity, {'missing': 0, 'non_finite': 0})
+        counts[reason] += 1
+
+    return {
+        'count': sum(counts['missing'] + counts['non_finite'] for counts in by_metric.values()),
+        'by_metric': dict(sorted(by_metric.items())),
+    }
+
+
+def _excluded_measurement_messages(excluded_measurements):
+    messages = []
+    for metric, counts in sorted(((excluded_measurements or {}).get('by_metric') or {}).items()):
+        missing = int(counts.get('missing') or 0)
+        non_finite = int(counts.get('non_finite') or 0)
+        total = missing + non_finite
+        if total <= 0:
+            continue
+        parts = [f'{value} {label}' for value, label in ((missing, 'missing'), (non_finite, 'non-finite')) if value]
+        noun = 'measurement' if total == 1 else 'measurements'
+        messages.append(f"{metric}: excluded {total} {noun} ({', '.join(parts)}) before analysis.")
+    return messages
+
+
+def _build_warning_summary(metric_rows, skipped_metrics, excluded_measurements=None):
+    warning_messages = _excluded_measurement_messages(excluded_measurements)
     warning_counts = {}
 
     for metric_row in sorted(metric_rows, key=lambda row: str(row.get('metric') or '')):
@@ -1538,7 +1611,12 @@ def _build_unmatched_metrics_summary(metric_frame, *, metric_column, reference_c
 
 
 def _normalize_grouped_working_df(grouped_df, *, alias_db_path=None, alias_connection=None,
-                                  default_group_label='POPULATION'):
+                                  default_group_label='POPULATION', excluded_rows=None):
+    """Normalize grouped rows and drop rows without a finite MEAS.
+
+    When ``excluded_rows`` is a list, the dropped rows are appended to it as
+    ``(canonical_metric, reference, reason)`` tuples. Kept rows are unaffected.
+    """
     default_group_label = normalize_default_group_label(default_group_label)
     working = _as_row_table(grouped_df)
     if 'GROUP' not in working.columns:
@@ -1548,7 +1626,8 @@ def _normalize_grouped_working_df(grouped_df, *, alias_db_path=None, alias_conne
         missing_label=default_group_label,
         normalize_blank=True,
     )
-    working['MEAS'] = _coerce_numeric_values(_column_values(working, 'MEAS'))
+    raw_meas_values = _column_values(working, 'MEAS')
+    working['MEAS'] = _coerce_numeric_values(raw_meas_values)
 
     canonical_metric_series = _build_canonical_metric_series(working)
     working['__canonical_metric__'] = _resolve_canonical_metric_aliases(
@@ -1585,6 +1664,8 @@ def _normalize_grouped_working_df(grouped_df, *, alias_db_path=None, alias_conne
     elif 'LSL' in working.columns:
         working['LSL'] = _coerce_numeric_values(_column_values(working, 'LSL'))
 
+    if excluded_rows is not None:
+        excluded_rows.extend(_find_excluded_measurements(working, raw_meas_values))
     return _filter_table(working, lambda row: row['MEAS'] is not None and math.isfinite(row['MEAS']))
 
 
@@ -2044,11 +2125,18 @@ def build_group_analysis_payload(
             'diagnostics': diagnostics,
         }
 
+    excluded_rows = []
     working = _normalize_grouped_working_df(
         grouped_table,
         alias_db_path=alias_db_path,
         alias_connection=alias_connection,
         default_group_label=default_group_label,
+        excluded_rows=excluded_rows,
+    )
+    excluded_measurements = _build_excluded_measurements_summary(
+        excluded_rows,
+        effective_scope=effective_scope,
+        eligible_metrics=eligible_metrics,
     )
     metric_column = '__canonical_metric__'
     reference_column = 'REFERENCE' if 'REFERENCE' in working.columns else None
@@ -2172,13 +2260,14 @@ def build_group_analysis_payload(
         group_count=group_count,
         metric_rows=metrics,
         skipped_metrics=skipped_metrics,
-        warning_summary=_build_warning_summary(metrics, skipped_metrics),
+        warning_summary=_build_warning_summary(metrics, skipped_metrics, excluded_measurements),
         histogram_skip_summary=_build_histogram_skip_summary(
             analysis_level=normalized_level,
             metric_rows=metrics,
             skipped_metrics=skipped_metrics,
         ),
         unmatched_metrics_summary=unmatched_metrics_summary,
+        excluded_measurements=excluded_measurements,
     )
 
     return {
