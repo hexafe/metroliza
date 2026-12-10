@@ -580,7 +580,14 @@ def retire(manifest: BaselineManifest, *, now: datetime | None = None) -> Baseli
     _require_status(
         manifest, "retire", BaselineStatus.DRAFT, BaselineStatus.APPROVED, BaselineStatus.SUPERSEDED
     )
-    return replace(manifest, status=BaselineStatus.RETIRED, retired_at=_format_time(now))
+    retired_at = _format_time(now)
+    earliest = max(manifest.created_at, manifest.approved_at or manifest.created_at)
+    if retired_at < earliest:
+        raise BaselineTransitionError(
+            f"Cannot retire version {manifest.version} at {retired_at}: it was created or "
+            f"approved at {earliest}. Check the clock and retire it later."
+        )
+    return replace(manifest, status=BaselineStatus.RETIRED, retired_at=retired_at)
 
 
 # --------------------------------------------------------------------------- selection

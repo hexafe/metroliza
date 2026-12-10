@@ -8,6 +8,8 @@ import pytest
 
 from metroliza.analytics.baseline_manifest import (
     BaselineCharacteristic,
+    BaselineStatus,
+    BaselineTransitionError,
     BaselineValidationError,
     CompatibilityIssue,
     DatasetDescriptor,
@@ -79,16 +81,32 @@ def test_matching_provenance_leaves_existing_characteristic_issues_intact(draft)
     assert (issue.baseline_value, issue.current_value) == ("mm", "um")
 
 
+def _stamp(moment):
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def test_retirement_before_creation_is_rejected(draft):
-    with pytest.raises(BaselineValidationError, match=r"^retired_at is before created_at\.$"):
+    with pytest.raises(BaselineTransitionError, match=r"^Cannot retire version 1 at "):
         retire(draft, now=CREATED - timedelta(seconds=1))
+    with pytest.raises(BaselineValidationError, match=r"^retired_at is before created_at\.$"):
+        replace(
+            draft,
+            status=BaselineStatus.RETIRED,
+            retired_at=_stamp(CREATED - timedelta(seconds=1)),
+        )
 
 
 def test_retirement_after_creation_but_before_approval_is_rejected(draft):
     manifest = approve(draft, approver="Boris", now=APPROVED)
 
-    with pytest.raises(BaselineValidationError, match=r"^retired_at is before approved_at\.$"):
+    with pytest.raises(BaselineTransitionError, match=r"Check the clock"):
         retire(manifest, now=APPROVED - timedelta(seconds=1))
+    with pytest.raises(BaselineValidationError, match=r"^retired_at is before approved_at\.$"):
+        replace(
+            manifest,
+            status=BaselineStatus.RETIRED,
+            retired_at=_stamp(APPROVED - timedelta(seconds=1)),
+        )
 
 
 @pytest.mark.parametrize("approved", [False, True])
@@ -114,3 +132,4 @@ def test_store_reports_legacy_out_of_order_retirement_and_loads_valid_files(tmp_
 
     assert listing.problems == (StoreProblem(invalid_name, "retired_at is before created_at."),)
     assert listing.manifests == (still_approved,)
+
