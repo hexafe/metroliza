@@ -1354,6 +1354,65 @@ def compute_capability_payload(values, spec_payload):
     }
 
 
+# Plain-language text for the warning codes the statistics engine attaches to a metric.
+_ENGINE_WARNING_TEXT = {
+    'ci_unavailable_n_lt_25': 'Capability confidence interval not shown: a group has fewer than 25 values.',
+    'ci_approximate_n_lt_100': 'Capability confidence interval is approximate: a group has fewer than 100 values.',
+    'small_n': 'Small sample: treat the results for this metric as indicative only.',
+    'insufficient_n': 'Too few values for some calculations on this metric.',
+    'contains_group_with_n_lt_2': 'A group has fewer than 2 values, so group tests are limited.',
+    'fewer_than_two_non_empty_groups': 'Fewer than two groups have values, so groups cannot be compared.',
+    'zero_variance': 'Values in a group do not vary, so capability cannot be calculated for it.',
+    'constant_values': 'All values in a group are identical.',
+    'constant_distribution': 'All values are identical, so no distribution can be fitted.',
+    'contains_constant_group': 'A group has identical values; the group test may be unreliable.',
+    'empty_after_nan_drop': 'No values remain after removing missing values.',
+    'normaltest_rejected': 'Values do not look normally distributed; normal-based capability may mislead.',
+    'high_skew': 'The distribution is strongly skewed.',
+    'high_kurtosis': 'The distribution has heavy tails or a sharp peak.',
+    'one_sided_spec': 'One-sided specification: only the upper or lower capability index applies.',
+    'test_returned_nan': 'The statistical test gave no result for this metric.',
+    'simulation_low_iterations': 'The simulation check used few iterations, so its result is rough.',
+    'input_length_mismatch': 'Groups and values did not line up, so the test was not run.',
+}
+_ENGINE_WARNING_PREFIX_TEXT = {
+    'test_error': 'The statistical test failed',
+    'posthoc_error': 'The post-hoc comparison failed',
+}
+
+
+def describe_engine_warning(warning):
+    """Return user text for one engine warning code; text that is already a sentence passes through."""
+    text = str(warning or '').strip()
+    if not text:
+        return ''
+    if text in _ENGINE_WARNING_TEXT:
+        return _ENGINE_WARNING_TEXT[text]
+    prefix, separator, detail = text.partition(':')
+    if separator and prefix in _ENGINE_WARNING_PREFIX_TEXT:
+        detail = detail.strip()
+        return f'{_ENGINE_WARNING_PREFIX_TEXT[prefix]}: {detail}' if detail else f'{_ENGINE_WARNING_PREFIX_TEXT[prefix]}.'
+    if ' ' in text:
+        return text
+    return f'Statistics engine note: {text.replace("_", " ")}.'
+
+
+def build_metric_cautions(metric_rows):
+    """List each analyzed metric's engine warnings as user text, once per metric and text.
+
+    They stay out of the warning count: small samples would otherwise inflate it.
+    """
+    cautions = []
+    for metric_row in metric_rows:
+        seen = set()
+        for warning in metric_row.get('warnings') or []:
+            caution = describe_engine_warning(warning)
+            if caution and caution not in seen:
+                seen.add(caution)
+                cautions.append({'metric': metric_row.get('metric'), 'caution': caution})
+    return cautions
+
+
 def build_group_analysis_diagnostics_payload(
     *,
     effective_scope,
@@ -1444,6 +1503,7 @@ def build_group_analysis_diagnostics_payload(
         'metrics': metric_rows,
         'skipped_metrics': skipped_metrics,
         'metric_diagnostics_rows': diagnostics_metric_rows,
+        'metric_cautions': build_metric_cautions(metric_rows),
     }
 
 

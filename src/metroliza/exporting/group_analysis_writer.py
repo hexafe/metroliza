@@ -2363,4 +2363,13 @@ def write_group_analysis_diagnostics_sheet(worksheet, diagnostics_payload):
 
     row += SECTION_GAP
 
+    row = _write_section_title(worksheet, row, 'Metric cautions')
+    # One row per metric and caution, in plain language; these are not added to the warning count.
+    caution_rows = [
+        {'Metric': entry.get('metric'), 'Caution': entry.get('caution')}
+        for entry in (diagnostics_payload.get('metric_cautions') or [])
+    ] or [{'Metric': 'none', 'Caution': ''}]
+    row = _write_table(worksheet, row, ['Metric', 'Caution'], caution_rows)
+    row += SECTION_GAP
+
     worksheet.freeze_panes(1, 0)

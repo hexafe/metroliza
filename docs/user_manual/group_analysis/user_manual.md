@@ -450,7 +450,10 @@ a secondary or legacy/debug view of the same analysis. Start with the dashboard 
 workbook details only when you need spreadsheet-level review, audit evidence, or troubleshooting.
 
 If a separate **Diagnostics** worksheet appears, treat it as internal/debug information. Routine
-users should use the dashboard warnings, run notes, and metric blocks instead.
+users should use the dashboard warnings, run notes, and metric blocks instead. Its **Metric
+cautions** section lists the statistics engine's notes for each metric in plain language, for
+example a small sample or an approximate confidence interval. These notes are not added to the
+warning count.
 
 ## Safe Interpretation Checklist
 
