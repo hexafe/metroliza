@@ -107,12 +107,16 @@ def _validate_assignments(assignments, report_ids: set[int]) -> dict[str, int]:
     if assigned != report_ids or len(assigned) != len(assignments):
         raise InvalidReportAnalysisJob("Each selected report requires exactly one assignment.")
     groups = {}
+    spellings = {}
     for row in assignments:
         label = row["GROUP"]
         if label is None:
             label = DEFAULT_GROUP_LABEL
-        elif not _valid_label(label) or normalize("NFKC", label).casefold() in _RESERVED_GROUP_NAMES:
-            raise InvalidReportAnalysisJob("Invalid group label.")
+        else:
+            key = normalize("NFKC", label).casefold() if _valid_label(label) else None
+            # As in Reports, names that differ only in letter case or Unicode form are the same name.
+            if key is None or key in _RESERVED_GROUP_NAMES or spellings.setdefault(key, label) != label:
+                raise InvalidReportAnalysisJob("Invalid group label.")
         groups.setdefault(label, len(groups) + 1)
     # As in Reports: one to twelve named groups, and unassigned reports form the default
     # population, which counts as a compared group but not toward the named limit.

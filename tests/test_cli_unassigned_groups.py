@@ -61,3 +61,13 @@ def test_one_named_group_against_unassigned_reports_runs_end_to_end(tmp_path, ca
     assert not stderr
     assert result["status"] == "ready"
     assert result["summary"]["group_count"] == 2
+
+
+@pytest.mark.parametrize("other", ["line a", "LINE A", "Ｌｉｎｅ Ａ"])
+def test_names_that_differ_only_in_case_or_unicode_form_are_refused(other):
+    with pytest.raises(InvalidReportAnalysisJob):
+        _validate("Line A", other)
+
+
+def test_the_same_spelling_repeated_is_one_group():
+    assert _validate("Line A", "Line B", "Line A") == {"Line A": 1, "Line B": 2}
