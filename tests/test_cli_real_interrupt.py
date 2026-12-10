@@ -75,8 +75,12 @@ def test_archive_preflight_interrupt_leaves_no_files(tmp_path):
         [sys.executable, "-B", "-m", "metroliza.app.cli", "preflight", str(archive_path), "--json"],
         cwd=source_dir,
         env={
-            **os.environ,
-            "PYTHONPATH": os.pathsep.join((str(hooks), str(ROOT / "src"))),
+            **{key: value for key, value in os.environ.items() if key != "PYTHONWARNINGS"},
+            "PYTHONPATH": os.pathsep.join(
+                part
+                for part in (str(hooks), str(ROOT / "src"), os.environ.get("PYTHONPATH", ""))
+                if part
+            ),
             "TMPDIR": str(temp_dir),
             "TEMP": str(temp_dir),
             "TMP": str(temp_dir),
