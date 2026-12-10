@@ -88,3 +88,14 @@ def test_the_write_lock_is_taken_through_the_shared_helper_without_waiting(tmp_p
     store.save(first.definition, replace(first.binding, name="Changed"), expected_revision=1)
 
     assert events == [("enter", store.root / ".write.lock", 0), ("exit",)]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="opening a folder as a file fails differently on Windows")
+def test_a_lock_file_that_cannot_be_opened_is_an_unsafe_store_not_a_raw_os_error(tmp_path):
+    store, first = seed(tmp_path)
+    lock = store.root / ".write.lock"
+    lock.unlink()
+    lock.mkdir()
+
+    with pytest.raises(RecipeError, match="unsafe_store"):
+        store.save(first.definition, replace(first.binding, name="Changed"), expected_revision=1)
