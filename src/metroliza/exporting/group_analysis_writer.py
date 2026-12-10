@@ -2285,22 +2285,21 @@ def write_group_analysis_diagnostics_sheet(worksheet, diagnostics_payload):
         {'Field': 'Count', 'Value': unmatched_metrics_summary.get('count', 0)},
     ]
     metrics = unmatched_metrics_summary.get('metrics', []) or []
-    if metrics:
-        unmatched_rows.append(
+    # One row per metric: joined into one cell, many metrics could pass Excel's 32,767-character limit.
+    unmatched_rows.extend(
+        [
             {
-                'Field': 'Metrics',
-                'Value': '; '.join(
-                    (
-                        f"{entry.get('metric')}: "
-                        f"present=[{', '.join(entry.get('present_references', []))}] "
-                        f"missing=[{', '.join(entry.get('missing_references', []))}]"
-                    )
-                    for entry in metrics
+                'Field': 'Metric',
+                'Value': (
+                    f"{entry.get('metric')}: "
+                    f"present=[{', '.join(entry.get('present_references', []))}] "
+                    f"missing=[{', '.join(entry.get('missing_references', []))}]"
                 ),
             }
-        )
-    else:
-        unmatched_rows.append({'Field': 'Metrics', 'Value': 'none'})
+            for entry in metrics
+        ]
+        or [{'Field': 'Metrics', 'Value': 'none'}]
+    )
     row = _write_table(worksheet, row, ['Field', 'Value'], unmatched_rows)
     row += SECTION_GAP
 
