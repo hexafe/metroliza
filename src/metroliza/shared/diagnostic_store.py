@@ -25,6 +25,7 @@ from metroliza.shared.diagnostic_incident import (
     encode_incident,
 )
 from metroliza.shared.safe_bugreport_context import parse_v2_report
+from metroliza.shared.exclusive_file_lock import exclusive_file_lock
 
 MAX_REPORTS = 20
 MAX_MARKERS = 32
@@ -347,58 +348,34 @@ def _safe_file_bytes(path: Path, maximum: int) -> bytes:
 
 
 class _StoreLock:
+    """The store's cross-process lock, held through ``exclusive_file_lock``.
+
+    ``acquire`` returns False instead of raising when the lock file is unsafe, cannot be
+    opened, or stays held for ``LOCK_TIMEOUT_SECONDS``. Callers keep the object while they need
+    the lock: if a held lock is garbage-collected, the helper releases it.
+    """
+
     def __init__(self, root: Path) -> None:
         self.path = root / _LOCK_NAME
-        self.descriptor: int | None = None
+        self._held: contextlib.AbstractContextManager[None] | None = None
 
     def acquire(self) -> bool:
+        if self._held is not None:
+            return False
+        held = exclusive_file_lock(self.path, timeout_seconds=LOCK_TIMEOUT_SECONDS)
         try:
-            descriptor = os.open(self.path, _open_flags(os.O_RDWR | os.O_CREAT), 0o600)
-            metadata = os.fstat(descriptor)
-            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
-                os.close(descriptor)
-                return False
-            if os.name != "nt" and metadata.st_uid != os.getuid():
-                os.close(descriptor)
-                return False
-            deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
-            while True:
-                try:
-                    if os.name == "nt":
-                        import msvcrt
-
-                        os.lseek(descriptor, 0, os.SEEK_SET)
-                        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
-                    else:
-                        import fcntl
-
-                        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    self.descriptor = descriptor
-                    return True
-                except (OSError, BlockingIOError):
-                    if time.monotonic() >= deadline:
-                        os.close(descriptor)
-                        return False
-                    time.sleep(0.01)
+            held.__enter__()
         except OSError:
             return False
+        self._held = held
+        return True
 
     def release(self) -> None:
-        if self.descriptor is None:
+        if self._held is None:
             return
-        descriptor, self.descriptor = self.descriptor, None
+        held, self._held = self._held, None
         with contextlib.suppress(OSError):
-            if os.name == "nt":
-                import msvcrt
-
-                os.lseek(descriptor, 0, os.SEEK_SET)
-                msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(descriptor, fcntl.LOCK_UN)
-        with contextlib.suppress(OSError):
-            os.close(descriptor)
+            held.__exit__(None, None, None)
 
 
 def _parse_id(value: uuid.UUID | str) -> uuid.UUID:
