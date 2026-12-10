@@ -89,6 +89,11 @@ They may explain:
 - grouping assignments that did not match exported rows, or
 - scope mismatches between the requested analysis and exported data.
 
+Measurements that cannot be used (blank, non-numeric, NaN or infinite values) are left out of the
+analysis. Each affected metric gets a warning such as "excluded 3 measurements (2 missing,
+1 non-finite) before analysis", so the number of compared values can differ from the number of
+exported rows.
+
 If a warning disagrees with a strong-looking chart, trust the warning and inspect the detail before
 acting.
 
