@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterator
 from uuid import UUID, uuid4
 
+from metroliza.shared.exclusive_file_lock import FileLockTimeout, exclusive_file_lock
 from metroliza.shared.local_app_paths import local_metroliza_directory
 
 from .contracts import (
@@ -133,31 +134,26 @@ class RecipeStore:
 
     @contextmanager
     def _lock(self) -> Iterator[None]:
+        """Hold the store's write lock through the shared helper, without waiting.
+
+        A lock held by another window or process gives ``store_busy``; a lock file that is a
+        link, not a private regular file, or cannot be opened gives ``unsafe_store``.
+        """
         self._ensure_root()
         path = self.root / ".write.lock"
         if path.is_symlink():
             raise RecipeError("unsafe_store")
-        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(path, flags, 0o600)
         try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise RecipeError("unsafe_store")
-            try:
-                if os.name == "nt":
-                    import msvcrt
-                    if os.fstat(fd).st_size == 0:
-                        os.write(fd, b"0")
-                    os.lseek(fd, 0, os.SEEK_SET)
-                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as exc:
-                raise RecipeError("store_busy") from exc
+            held = exclusive_file_lock(path, timeout_seconds=0)
+            held.__enter__()
+        except FileLockTimeout as exc:
+            raise RecipeError("store_busy") from exc
+        except OSError as exc:
+            raise RecipeError("unsafe_store") from exc
+        try:
             yield
         finally:
-            # Closing releases the OS lock, including after process termination.
-            os.close(fd)
+            held.__exit__(None, None, None)
 
     def load(self, recipe_id: str) -> StoredRecipe:
         path = self._path(recipe_id)
