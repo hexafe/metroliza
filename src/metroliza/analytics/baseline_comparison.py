@@ -1,10 +1,15 @@
-"""Pure current-versus-baseline comparison from caller-supplied sample statistics."""
+"""Pure current-versus-baseline comparison from caller-supplied sample statistics.
+
+Both samples' statistics and any engineering band must be in the baseline's unit.
+Standard deviations must be sample SDs (ddof=1).
+"""
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from math import isfinite
+from numbers import Real
 from typing import Literal
 
 from scipy.stats import ttest_ind_from_stats
@@ -30,6 +35,23 @@ class ComparisonMismatchError(BaselineError):
     """The stored comparison cannot be reproduced from the supplied inputs and current method."""
 
 
+class UnitChangeResolutionError(BaselineValidationError):
+    """A characteristic with a changed unit can only be excluded."""
+
+
+def _finite_float(value: object, name: str, *, nonnegative: bool = False) -> float:
+    requirement = "a finite nonnegative real number" if nonnegative else "a finite real number"
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise BaselineValidationError(f"{name} must be {requirement}.")
+    try:
+        normalized = float(value) + 0.0
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise BaselineValidationError(f"{name} must be {requirement}.") from exc
+    if not isfinite(normalized) or (nonnegative and value < 0):
+        raise BaselineValidationError(f"{name} must be {requirement}.")
+    return normalized
+
+
 @dataclass(frozen=True, slots=True)
 class SampleStatistics:
     n: int
@@ -37,10 +59,11 @@ class SampleStatistics:
     sd: float | None
 
     def __post_init__(self) -> None:
-        if type(self.n) is not int or self.n < 0:
-            raise BaselineValidationError("Sample size must be a nonnegative integer.")
-        if not isfinite(self.mean):
-            raise BaselineValidationError("Sample mean must be finite.")
+        if isinstance(self.n, bool) or not isinstance(self.n, int) or self.n < 1:
+            raise BaselineValidationError("Sample size must be a positive integer.")
+        object.__setattr__(self, "mean", _finite_float(self.mean, "Sample mean"))
+        if self.sd is not None:
+            object.__setattr__(self, "sd", _finite_float(self.sd, "Sample SD", nonnegative=True))
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,8 +77,8 @@ class CharacteristicStatistics:
 
     def __post_init__(self) -> None:
         _text(self.characteristic, "characteristic name", MAX_TEXT_LENGTH)
-        if self.band is not None and (not isfinite(self.band) or self.band < 0):
-            raise BaselineValidationError("Engineering band must be finite and nonnegative.")
+        if self.band is not None:
+            object.__setattr__(self, "band", _finite_float(self.band, "Engineering band", nonnegative=True))
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,8 +108,10 @@ class ComparisonInputs:
         _pattern(self.current_provenance_digest, "current_provenance_digest", _SHA256)
         object.__setattr__(self, "statistics", tuple(self.statistics))
         object.__setattr__(self, "resolutions", tuple(self.resolutions))
-        if not 0 < self.alpha < 1:
+        alpha = _finite_float(self.alpha, "Alpha")
+        if not 0 < alpha < 1:
             raise BaselineValidationError("Alpha must be strictly between zero and one.")
+        object.__setattr__(self, "alpha", alpha)
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +134,10 @@ class CharacteristicComparison:
     unit: str
     engineering: EngineeringResult | None  # None means no engineering threshold supplied.
     statistical: StatisticalResult
+    baseline: SampleStatistics
+    current: SampleStatistics
+    shift: float
+    resolutions: tuple[IssueResolution, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,23 +148,38 @@ class ComparisonResult:
     alpha: float
     compared: tuple[CharacteristicComparison, ...]
     excluded: tuple[str, ...]
+    excluded_resolutions: tuple[IssueResolution, ...]
+    extra_characteristics: tuple[str, ...]
 
     def to_json_bytes(self) -> bytes:
         return to_json_text(asdict(self), "comparison result", _COMPARISON_JSON_LIMIT).encode("utf-8")
 
 
-def _resolve(issues: tuple[CompatibilityIssue, ...], resolutions: tuple[IssueResolution, ...]) -> set[str]:
-    decisions = {record.issue: record.decision for record in resolutions}
-    if len(decisions) != len(resolutions):
+def _resolve(
+    issues: tuple[CompatibilityIssue, ...], resolutions: tuple[IssueResolution, ...]
+) -> tuple[set[str], dict[str, list[IssueResolution]]]:
+    records = {record.issue: record for record in resolutions}
+    if len(records) != len(resolutions):
         raise BaselineValidationError("Duplicate compatibility resolution.")
-    if unresolved := tuple(issue for issue in issues if issue not in decisions):
+    if unresolved := tuple(issue for issue in issues if issue not in records):
         raise UnresolvedCompatibilityError(unresolved)
-    if decisions.keys() - set(issues):
+    if records.keys() - set(issues):
         raise BaselineValidationError("Stale resolution does not match a current compatibility issue.")
+    excluded: set[str] = set()
+    by_characteristic: dict[str, list[IssueResolution]] = {}
     for issue in issues:
-        if issue.kind == CompatibilityIssueKind.MISSING_IN_DATASET and decisions[issue] != "exclude":
-            raise BaselineValidationError(f"Missing characteristic {issue.characteristic} must be excluded.")
-    return {issue.characteristic for issue, decision in decisions.items() if decision == "exclude"}
+        name = issue.characteristic
+        record = records[issue]
+        by_characteristic.setdefault(name, []).append(record)
+        if record.decision == "exclude":
+            excluded.add(name)
+        elif issue.kind == CompatibilityIssueKind.MISSING_IN_DATASET:
+            raise BaselineValidationError(f"Missing characteristic {name} must be excluded.")
+        elif issue.kind == CompatibilityIssueKind.UNIT_CHANGED:
+            raise UnitChangeResolutionError(
+                f"Unit change for {name} requires conversion. The characteristic must be excluded."
+            )
+    return excluded, by_characteristic
 
 
 def _welch(row: CharacteristicStatistics, shift: float, alpha: float) -> StatisticalResult:
@@ -143,7 +187,7 @@ def _welch(row: CharacteristicStatistics, shift: float, alpha: float) -> Statist
     baseline_sd, current_sd = baseline.sd, current.sd
     if min(baseline.n, current.n) < 2 or baseline_sd is None or current_sd is None:
         return StatisticalResult("not_assessable")
-    if not all(0 <= sd < float("inf") for sd in (baseline_sd, current_sd)) or baseline_sd == current_sd == 0:
+    if baseline_sd == current_sd == 0:
         return StatisticalResult("not_assessable")
     # Welch is invariant to common centering and scaling. Scaling avoids squaring large SDs.
     scale = max(baseline_sd, current_sd)
@@ -152,13 +196,15 @@ def _welch(row: CharacteristicStatistics, shift: float, alpha: float) -> Statist
         0.0, baseline_sd / scale, baseline.n, equal_var=False,
     )
     if not isfinite(p):
-        return StatisticalResult("not_assessable")
+        raise BaselineValidationError("Welch test did not produce a finite p-value.")
     effect = shift / baseline_sd if baseline_sd else None
     label = "difference_detected_at_alpha" if p < alpha else "no_difference_detected"
     return StatisticalResult(label, float(p), effect if effect is not None and isfinite(effect) else None)
 
 
-def _compare_characteristic(unit: str, row: CharacteristicStatistics, alpha: float) -> CharacteristicComparison:
+def _compare_characteristic(
+    unit: str, row: CharacteristicStatistics, alpha: float, resolutions: tuple[IssueResolution, ...]
+) -> CharacteristicComparison:
     shift = row.current.mean - row.baseline.mean
     if not isfinite(shift):
         raise BaselineValidationError("Mean shift must be finite.")
@@ -166,16 +212,10 @@ def _compare_characteristic(unit: str, row: CharacteristicStatistics, alpha: flo
     if row.band is not None:
         verdict = "within_band" if abs(shift) <= row.band else "outside_band"
         engineering = EngineeringResult(verdict, row.band, shift)
-    return CharacteristicComparison(row.characteristic, unit, engineering, _welch(row, shift, alpha))
-
-
-def _statistics_payload(row: CharacteristicStatistics) -> dict:
-    payload = asdict(row)
-    for sample in (payload["baseline"], payload["current"]):
-        sd = sample["sd"]
-        if sd is not None and not isfinite(sd):
-            sample["sd"] = str(sd)  # Keep invalid SDs distinct in canonical JSON.
-    return payload
+    return CharacteristicComparison(
+        row.characteristic, unit, engineering, _welch(row, shift, alpha),
+        row.baseline, row.current, shift, resolutions,
+    )
 
 
 def _fingerprint(inputs: ComparisonInputs, rows: dict[str, CharacteristicStatistics]) -> str:
@@ -184,7 +224,7 @@ def _fingerprint(inputs: ComparisonInputs, rows: dict[str, CharacteristicStatist
         "content_digest": inputs.manifest.content_digest,
         "dataset": asdict(inputs.dataset),
         "current_provenance_digest": inputs.current_provenance_digest,
-        "statistics": [_statistics_payload(rows[name]) for name in sorted(rows)],
+        "statistics": [asdict(rows[name]) for name in sorted(rows)],
         "resolutions": [asdict(record) for record in sorted(
             inputs.resolutions, key=lambda record: (record.issue.characteristic, record.issue.kind)
         )],
@@ -198,7 +238,8 @@ def compare_baseline(inputs: ComparisonInputs) -> ComparisonResult:
     """Compare only after every compatibility issue has been resolved. No conversion is applied."""
     manifest = inputs.manifest
     _require_status(manifest, "compare", BaselineStatus.APPROVED, BaselineStatus.SUPERSEDED)
-    excluded = _resolve(check_compatibility(manifest, inputs.dataset).issues, inputs.resolutions)
+    compatibility = check_compatibility(manifest, inputs.dataset)
+    excluded, resolutions = _resolve(compatibility.issues, inputs.resolutions)
     units = {item.name: item.unit for item in manifest.characteristics}
     rows = {row.characteristic: row for row in inputs.statistics}
     if len(rows) != len(inputs.statistics) or rows.keys() - units.keys():
@@ -206,12 +247,14 @@ def compare_baseline(inputs: ComparisonInputs) -> ComparisonResult:
     if missing := units.keys() - rows.keys() - excluded:
         raise BaselineValidationError(f"Missing statistics for: {', '.join(sorted(missing))}.")
     compared = tuple(
-        _compare_characteristic(unit, rows[name], inputs.alpha)
+        _compare_characteristic(unit, rows[name], inputs.alpha, tuple(resolutions.get(name, ())))
         for name, unit in units.items() if name not in excluded
     )
+    excluded_names = tuple(sorted(excluded))
     return ComparisonResult(
-        manifest.ref, _fingerprint(inputs, rows), COMPARISON_METHOD_VERSION,
-        inputs.alpha, compared, tuple(sorted(excluded)),
+        manifest.ref, _fingerprint(inputs, rows), COMPARISON_METHOD_VERSION, inputs.alpha, compared,
+        excluded_names, tuple(record for name in excluded_names for record in resolutions[name]),
+        compatibility.extra_characteristics,
     )
 
 
