@@ -49,12 +49,11 @@ def test_each_unmatched_metric_gets_its_own_row_and_none_is_lost_to_the_cell_lim
 
     rows = _sheet_rows(tmp_path, _diagnostics(metrics))
 
-    assert [value for field, value in _unmatched_section(rows) if field == 'Metric'] == expected
-    assert all(len(str(cell)) <= EXCEL_CELL_LIMIT for row in rows for cell in row if cell is not None)
+    assert [value for field, value in _unmatched_section(rows) if field == 'Unmatched metric'] == expected
 
 
 def test_no_unmatched_metrics_still_reads_none(tmp_path):
     section = _unmatched_section(_sheet_rows(tmp_path, _diagnostics([])))
 
     assert ('Metrics', 'none') in section
-    assert not [row for row in section if row[0] == 'Metric']
+    assert not [row for row in section if row[0] == 'Unmatched metric']

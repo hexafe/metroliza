@@ -2289,7 +2289,7 @@ def write_group_analysis_diagnostics_sheet(worksheet, diagnostics_payload):
     unmatched_rows.extend(
         [
             {
-                'Field': 'Metric',
+                'Field': 'Unmatched metric',
                 'Value': (
                     f"{entry.get('metric')}: "
                     f"present=[{', '.join(entry.get('present_references', []))}] "
