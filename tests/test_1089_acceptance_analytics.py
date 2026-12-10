@@ -332,7 +332,8 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         assert len(completion) == 1
         gui_scope = completion[0]["report_scope_text"]
         for field in ("Source database", "Report scope", "Filters", "Grouping", "Analysed measurement rows",
-                      "Analysis method", "Analysis method version", "Group Analysis effective scope",
+                      "Analysis method", "Analysis method version", "Capability method version",
+                      "Group Analysis effective scope",
                       "Selected source reports", "Parser IDs",
                       "Data through (report date)",
                       "Metroliza version"):

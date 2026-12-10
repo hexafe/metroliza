@@ -10,13 +10,14 @@ from metroliza.reports.report_query_service import (
     build_measurement_export_query,
     build_measurement_filter_query,
 )
+from metroliza.shared.capability_provenance import CAPABILITY_METHOD_VERSION
 
 REPORT_SCOPE_SHEET = "REPORT SCOPE"
 REPORT_SCOPE_KEY = "completed_report_scope"
 _COMPLETION_FIELDS = (
     "Source database", "Report scope", "Filters", "Grouping",
     "Selected source reports", "Parser IDs", "Data through (report date)",
-    "Analysed measurement rows", "Analysis method", "Analysis method version",
+    "Analysed measurement rows", "Analysis method", "Analysis method version", "Capability method version",
     "Group Analysis effective scope", "Metroliza version",
 )
 _TARGET_LABELS = {
@@ -146,6 +147,7 @@ def freeze_report_export_scope(
         entries["Analysed measurement rows"] = measurement_rows
         entries["Analysis method"] = "Reports measurements by reference or report, header and axis"
         entries["Analysis method version"] = 1
+        entries["Capability method version"] = CAPABILITY_METHOD_VERSION
     if effective_group_scope:
         entries["Group Analysis effective scope"] = effective_group_scope.replace("_", " ").title()
     if selection and measurement_rows is not None:

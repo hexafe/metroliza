@@ -8,6 +8,9 @@ those stored fields into text; they never recompute a statistic.
 from collections.abc import Mapping
 from math import isfinite
 
+# Bump when capability or distribution-fit conventions change.
+CAPABILITY_METHOD_VERSION = 1
+
 _LIMITS_LABELS = {
     'bilateral': 'Two-sided limits',
     'upper_only': 'Upper limit only',
