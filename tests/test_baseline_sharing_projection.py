@@ -59,11 +59,12 @@ def _assert_projection_fields(serialized, manifest, *, include_summary=False):
     projected = json.loads(serialized)
     assert set(original) == RETAINED_FIELDS | OMITTED_FIELDS | {"embedded_summary"}
     assert OMITTED_FIELDS.isdisjoint(projected)
-    expected_keys = RETAINED_FIELDS | {"kind"}
+    expected_keys = RETAINED_FIELDS | {"kind", "projection_version"}
     if include_summary:
         expected_keys.add("embedded_summary")
     assert set(projected) == expected_keys
     assert projected["kind"] == "baseline_sharing_projection"
+    assert projected["projection_version"] == 1
     for field in RETAINED_FIELDS - {"data_mode"}:
         assert projected[field] == original[field], field
     identifying_values = (
@@ -155,3 +156,11 @@ def test_projection_is_deterministic_and_leaves_manifest_unchanged(include_summa
         load_baseline_manifest(before), include_summaries=include_summaries
     )
     assert dump_baseline_manifest(manifest) == before
+
+
+def test_projection_refuses_a_manifest_whose_content_no_longer_matches_its_digest():
+    manifest = _approve(_draft())
+    object.__setattr__(manifest, "analysis_method", "tampered")
+
+    with pytest.raises(BaselineValidationError):
+        project_for_sharing(manifest)

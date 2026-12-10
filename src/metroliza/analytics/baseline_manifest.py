@@ -841,6 +841,9 @@ def dump_baseline_manifest(manifest: BaselineManifest) -> bytes:
     return _serialize(manifest)
 
 
+SHARING_PROJECTION_VERSION = 1
+
+
 def project_for_sharing(manifest: BaselineManifest, *, include_summaries: bool = False) -> bytes:
     """Return deterministic UTF-8 JSON for sharing an approved or superseded baseline.
 
@@ -856,6 +859,7 @@ def project_for_sharing(manifest: BaselineManifest, *, include_summaries: bool =
     mode = BaselineDataMode.PORTABLE if include_summaries else BaselineDataMode.REFERENCE_ONLY
     payload: dict[str, Any] = {
         "kind": "baseline_sharing_projection",
+        "projection_version": SHARING_PROJECTION_VERSION,
         "data_mode": mode.value,
         "baseline_id": manifest.baseline_id,
         "version": manifest.version,
