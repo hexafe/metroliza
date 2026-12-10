@@ -1358,15 +1358,16 @@ def compute_capability_payload(values, spec_payload):
 _ENGINE_WARNING_TEXT = {
     'ci_unavailable_n_lt_25': 'Capability confidence interval not shown: a group has fewer than 25 values.',
     'ci_approximate_n_lt_100': 'Capability confidence interval is approximate: a group has fewer than 100 values.',
-    'small_n': 'Small sample: treat the results for this metric as indicative only.',
+    'small_n': 'A group has a small sample: treat its results as indicative only.',
     'insufficient_n': 'Too few values for some calculations on this metric.',
     'contains_group_with_n_lt_2': 'A group has fewer than 2 values, so group tests are limited.',
     'fewer_than_two_non_empty_groups': 'Fewer than two groups have values, so groups cannot be compared.',
     'zero_variance': 'Values in a group do not vary, so capability cannot be calculated for it.',
-    'constant_values': 'All values in a group are identical.',
-    'constant_distribution': 'All values are identical, so no distribution can be fitted.',
-    'contains_constant_group': 'A group has identical values; the group test may be unreliable.',
-    'empty_after_nan_drop': 'No values remain after removing missing values.',
+    # A constant group raises all three codes; one shared sentence keeps it to one row.
+    'constant_values': 'A group has identical values, so its distribution and group test are not meaningful.',
+    'constant_distribution': 'A group has identical values, so its distribution and group test are not meaningful.',
+    'contains_constant_group': 'A group has identical values, so its distribution and group test are not meaningful.',
+    'empty_after_nan_drop': 'A group has no values left after removing missing values.',
     'normaltest_rejected': 'Values do not look normally distributed; normal-based capability may mislead.',
     'high_skew': 'The distribution is strongly skewed.',
     'high_kurtosis': 'The distribution has heavy tails or a sharp peak.',
@@ -1375,6 +1376,8 @@ _ENGINE_WARNING_TEXT = {
     'simulation_low_iterations': 'The simulation check used few iterations, so its result is rough.',
     'input_length_mismatch': 'Groups and values did not line up, so the test was not run.',
 }
+# Exception text from the engine is cut to keep one caution readable in a cell.
+_ENGINE_WARNING_DETAIL_LIMIT = 300
 _ENGINE_WARNING_PREFIX_TEXT = {
     'test_error': 'The statistical test failed',
     'posthoc_error': 'The post-hoc comparison failed',
@@ -1391,6 +1394,8 @@ def describe_engine_warning(warning):
     prefix, separator, detail = text.partition(':')
     if separator and prefix in _ENGINE_WARNING_PREFIX_TEXT:
         detail = detail.strip()
+        if len(detail) > _ENGINE_WARNING_DETAIL_LIMIT:
+            detail = detail[:_ENGINE_WARNING_DETAIL_LIMIT].rstrip() + '...'
         return f'{_ENGINE_WARNING_PREFIX_TEXT[prefix]}: {detail}' if detail else f'{_ENGINE_WARNING_PREFIX_TEXT[prefix]}.'
     if ' ' in text:
         return text
