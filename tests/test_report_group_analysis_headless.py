@@ -28,42 +28,12 @@ from metroliza.analytics.group_analysis_service import GroupAnalysisCancelled
 from metroliza.exporting.export_grouping_utils import prepare_grouping_dataframe
 from metroliza.exporting.export_query_service import build_export_dataframe
 from metroliza.exporting.report_group_analysis import analyze_report_groups, prepare_report_group_analysis
-from metroliza.parsing.cmm_report_parser import CMMReportParser
-from metroliza.parsing.report_batch import parse_new_reports
 from metroliza.reports.db import read_sql_query_result, sqlite_readonly_connection_scope
 from metroliza.reports.report_query_service import build_measurement_filter_query
-from metroliza.reports.report_repository import ReportRepository
-from metroliza.reports.report_schema import ensure_report_schema
-from tests.report_analysis_fixtures import persist_typed_value_controls, write_reference_pdf, write_reference_pdfs
+from tests.report_analysis_fixtures import build_headless_report_analysis_fixture
 
-root = Path(sys.argv[1])
-source = root / 'source'
-references, dates = write_reference_pdfs(source)
-write_reference_pdf(source / 'excluded.pdf', 4, '10.05', '0.05', axis='Y')
-references['excluded.pdf'] = 'REF-EXCLUDED'
-dates['excluded.pdf'] = '2026-05-04'
-database = str(root / 'reports.sqlite')
-ensure_report_schema(database)
-
-batch = parse_new_reports(
-    [source / name for name in references], set(),
-    parser_factory=lambda path: CMMReportParser(str(path), database, metadata_parsing_mode='light'),
-    persist_report=lambda parser: parser.import_report_if_absent(),
-    require_typed_persistence_outcome=True,
-)
-assert (batch.total_files, batch.imported_files, batch.failed_files) == (4, 4, 0), batch
-repo = ReportRepository(database)
-with sqlite_readonly_connection_scope(database) as connection:
-    report_ids = dict(connection.execute('SELECT file_name, report_id FROM vw_report_overview'))
-assert report_ids.keys() == references.keys(), report_ids
-for name, report_id in report_ids.items():
-    repo.update_report_metadata_fields(report_id, {'reference': references[name], 'report_date': dates[name]})
-persist_typed_value_controls(root, database)
-
-assignments = prepare_grouping_dataframe([
-    {'REPORT_ID': report_ids['source-1.pdf'], 'GROUP': 'Batch A'},
-    {'REPORT_ID': report_ids['source-2.pdf'], 'GROUP': 'Batch B'},
-])
+database, assignments = build_headless_report_analysis_fixture(Path(sys.argv[1]))
+assignments = prepare_grouping_dataframe(assignments)
 with sqlite_readonly_connection_scope(database) as connection:
     selected = read_sql_query_result(database, build_measurement_filter_query(ax_values=('X',)), connection=connection)
     rows = build_export_dataframe(selected.rows, selected.columns)

@@ -105,10 +105,13 @@ def _validate_assignments(assignments, report_ids: set[int]) -> dict[str, int]:
     groups = {}
     for row in assignments:
         label = row["GROUP"]
-        if not _valid_label(label) or label.casefold() == DEFAULT_GROUP_LABEL.casefold():
+        if label is None:
+            label = DEFAULT_GROUP_LABEL
+        elif not _valid_label(label) or label.casefold() == DEFAULT_GROUP_LABEL.casefold():
             raise InvalidReportAnalysisJob("Invalid group label.")
         groups.setdefault(label, len(groups) + 1)
-    if not 2 <= len(groups) <= _MAX_GROUPS:
+    named_group_count = len(groups) - (DEFAULT_GROUP_LABEL in groups)
+    if not 2 <= named_group_count <= _MAX_GROUPS:
         raise InvalidReportAnalysisJob("Choose two to twelve groups.")
     return groups
 
