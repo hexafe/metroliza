@@ -2750,6 +2750,20 @@ def _normalize_combined_sample(summary: Any) -> dict[str, Any]:
     return _normalize_rows_table([row])
 
 
+def _normalize_group_analysis_cautions(warnings, *, clean_copy, hide_copy) -> list[str]:
+    if not warnings:
+        return []
+
+    # Keep the Group Analysis service deferred until there are engine cautions to translate.
+    from metroliza.analytics.group_analysis_service import describe_engine_warning
+
+    cautions = (describe_engine_warning(warning) for warning in warnings)
+    return list(dict.fromkeys(
+        cleaned for caution in cautions
+        if (cleaned := clean_copy(caution)) and not hide_copy(caution)
+    ))
+
+
 def _normalize_group_analysis_manifest(
     payload: dict[str, Any] | None,
     plot_assets: dict[str, Any] | None,
@@ -2896,6 +2910,9 @@ def _normalize_group_analysis_manifest(
                     summary_rows=summary_rows,
                     clean_copy=clean_copy,
                     hide_copy=hide_copy,
+                ),
+                "cautions": _normalize_group_analysis_cautions(
+                    raw_metric.get("warnings"), clean_copy=clean_copy, hide_copy=hide_copy,
                 ),
                 "descriptive_stats": _normalize_rows_table(
                     _format_group_analysis_descriptive_rows(
@@ -4960,7 +4977,9 @@ def _render_group_analysis(group_analysis: dict[str, Any]) -> str:
         )
 
     metrics_markup = "".join(
-        _render_group_analysis_metric(metric, literal_group_labels=bool(definitions), clean_copy=clean_copy)
+        _render_group_analysis_metric(
+            metric, literal_group_labels=bool(definitions), clean_copy=clean_copy, hide_copy=hide_copy,
+        )
         for metric in metrics
     )
     details_row = ""
@@ -4989,7 +5008,8 @@ def _render_group_analysis(group_analysis: dict[str, Any]) -> str:
 
 
 def _render_group_analysis_metric(metric: dict[str, Any], *, literal_group_labels=False,
-                                  clean_copy=clean_dashboard_copy) -> str:
+                                  clean_copy=clean_dashboard_copy,
+                                  hide_copy=should_hide_dashboard_debug_text) -> str:
     summary_rows = metric.get("summary_rows") or []
     takeaways = metric.get("takeaways") or []
     descriptive_stats = metric.get("descriptive_stats") or {}
@@ -5005,11 +5025,18 @@ def _render_group_analysis_metric(metric: dict[str, Any], *, literal_group_label
     pill_markup = "".join(f'<span class="pill">{html.escape(item)}</span>' for item in pills)
     back_button = render_back_to_section("group-analysis", "Back to group comparison")
 
-    summary_panels = []
-    if takeaways:
-        summary_panels.append(_render_detail_panel("Key takeaways", _render_detail_cards(takeaways, clean_copy=clean_copy)))
-    if summary_rows:
-        summary_panels.append(_render_detail_panel("Metric summary", _render_summary_table(summary_rows, clean_copy=clean_copy)))
+    cautions_markup = _render_text_list(
+        metric.get("cautions") or [], clean_copy=clean_copy, hide_copy=hide_copy,
+    )
+    summary_panels = [
+        _render_detail_panel(title, content)
+        for title, content in (
+            ("Key takeaways", _render_detail_cards(takeaways, clean_copy=clean_copy)),
+            ("Metric summary", _render_summary_table(summary_rows, clean_copy=clean_copy)),
+            ("Cautions", cautions_markup),
+        )
+        if content
+    ]
     summary_grid_markup = (
         f'<div class="metric-summary-grid detail-grid">{"".join(summary_panels)}</div>'
         if summary_panels
