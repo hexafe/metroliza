@@ -25,6 +25,9 @@ from uuid import uuid4
 BASELINE_FORMAT_VERSION = 1
 
 MAX_MANIFEST_BYTES = 1024 * 1024
+# A draft must leave this much room before it can be approved: approval, supersession and
+# retirement add fields (digest, approver, times, successor) to a manifest that is already valid.
+LIFECYCLE_HEADROOM_BYTES = 4096
 MAX_TEXT_LENGTH = 200
 MAX_CREATOR_LENGTH = 120
 MAX_CHARACTERISTICS = 2000
@@ -499,11 +502,21 @@ def _require_status(manifest: BaselineManifest, action: str, *allowed: BaselineS
         )
 
 
+def _require_approval_headroom(draft: BaselineManifest) -> None:
+    limit = MAX_MANIFEST_BYTES - LIFECYCLE_HEADROOM_BYTES
+    if len(_serialize(draft)) > limit:
+        raise _fail(
+            f"The draft is too large to approve: it must stay under {limit} bytes so that "
+            "approval, supersession and retirement still fit in the file size limit."
+        )
+
+
 def approve(
     draft: BaselineManifest, *, approver: str, now: datetime | None = None
 ) -> BaselineManifest:
     """draft -> approved, recording who approved it and when, and binding its content digest."""
     _require_status(draft, "approve", BaselineStatus.DRAFT)
+    _require_approval_headroom(draft)
     return replace(
         draft,
         status=BaselineStatus.APPROVED,
@@ -563,8 +576,21 @@ _STATUS_RANK = {
 }
 
 
+def _copy_preference(item: BaselineManifest) -> tuple[bool, int, bytes]:
+    return (
+        item.content_digest is not None,
+        _STATUS_RANK[item.status],
+        dump_baseline_manifest(item),
+    )
+
+
 def _one_per_version(manifests: list[BaselineManifest]) -> list[BaselineManifest]:
-    """Keep the most advanced lifecycle copy of each (id, version); reject conflicting content."""
+    """Keep one copy of each (id, version); reject conflicting content digests.
+
+    A copy that carries a content digest (it was approved) always beats a copy that does not, so an
+    altered draft or never-approved retired copy cannot hide a verified one. Among equals the most
+    advanced lifecycle copy wins.
+    """
     groups: dict[BaselineRef, list[BaselineManifest]] = {}
     for manifest in manifests:
         groups.setdefault(manifest.ref, []).append(manifest)
@@ -572,9 +598,7 @@ def _one_per_version(manifests: list[BaselineManifest]) -> list[BaselineManifest
     for ref, copies in groups.items():
         if len({item.content_digest for item in copies if item.content_digest}) > 1:
             raise _fail(f"Conflicting copies of baseline {ref.baseline_id} version {ref.version}.")
-        chosen.append(
-            max(copies, key=lambda item: (_STATUS_RANK[item.status], dump_baseline_manifest(item)))
-        )
+        chosen.append(max(copies, key=_copy_preference))
     return chosen
 
 

@@ -811,3 +811,53 @@ def test_label_text_accepts_ordinary_unicode_and_empty_unit():
     assert BaselineCharacteristic("Średnica", "", "m").unit == ""
     with pytest.raises(BaselineValidationError):
         BaselineCharacteristic("n", " ", "m")
+
+
+# ------------------------------------------------------------------ slice 2 P3 fixes
+
+
+def _draft_of_size(size, **overrides):
+    base = draft(filters={"p": ""}, **overrides)
+    pad = size - len(dump_baseline_manifest(base))
+    assert pad >= 0
+    return draft(filters={"p": "x" * pad}, baseline_id=base.baseline_id, **overrides)
+
+
+def test_lifecycle_transitions_fit_for_a_draft_approved_at_the_size_limit(monkeypatch):
+    monkeypatch.setattr(bm, "MAX_MANIFEST_BYTES", 20_000)
+    limit = bm.MAX_MANIFEST_BYTES - bm.LIFECYCLE_HEADROOM_BYTES
+    wide_name = "\U0001f600" * 120  # 480 bytes, the longest allowed approver
+    first_draft = _draft_of_size(limit)
+    assert len(dump_baseline_manifest(first_draft)) == limit
+    first = approve(first_draft, approver=wide_name, now=T1)
+    successor = approve(
+        edit_draft(revise(first, creator=wide_name, now=T2), filters={}), approver=wide_name, now=T3
+    )
+    superseded = mark_superseded(first, successor=successor)
+    retired = retire(superseded, now=T3)
+    for manifest in (first, superseded, retired, retire(first, now=T3)):
+        data = dump_baseline_manifest(manifest)
+        assert len(data) <= bm.MAX_MANIFEST_BYTES
+        assert load_baseline_manifest(data) == manifest
+
+
+def test_approval_refuses_a_draft_without_lifecycle_headroom(monkeypatch):
+    monkeypatch.setattr(bm, "MAX_MANIFEST_BYTES", 20_000)
+    limit = bm.MAX_MANIFEST_BYTES - bm.LIFECYCLE_HEADROOM_BYTES
+    too_big = _draft_of_size(limit + 1)
+    assert len(dump_baseline_manifest(too_big)) <= bm.MAX_MANIFEST_BYTES
+    with pytest.raises(BaselineValidationError, match="too large to approve"):
+        approve(too_big, approver="Boris", now=T1)
+
+
+def test_unapproved_altered_copy_never_hides_a_digest_carrying_copy():
+    first = approved()
+    altered = edit_draft(draft(baseline_id=first.baseline_id), analysis_method="other")
+    retired_altered = retire(altered, now=T2)
+    assert retired_altered.ref == first.ref and retired_altered.content_digest is None
+    for copies in ([first, retired_altered], [retired_altered, first], [altered, first]):
+        assert select_baselines(copies) == (first,)
+        assert select_baselines(copies, include_retired=True, include_drafts=True) == (first,)
+    # A genuinely retired approved copy (it carries the digest) still beats the approved copy.
+    retired = retire(first, now=T2)
+    assert select_baselines([first, retired_altered, retired], include_retired=True) == (retired,)
