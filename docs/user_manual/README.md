@@ -77,6 +77,7 @@ These pages follow the main app workflows.
 
 These pages support the main workflows.
 
+- [Baselines (preview)](baselines.md)
 - [Characteristic Name Matching](characteristic_name_matching.md)
 - [Keyboard shortcuts](keyboard_shortcuts.md)
 - [Dashboard Visuals](dashboard_visuals.md)
