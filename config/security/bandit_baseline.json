@@ -67,7 +67,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "12204bed245bebadb652601f303fec47613d90c39dc12c768d16feb3c35c2481",
+      "fingerprint": "d459ca0fb0df2d6057529aa6e7199250d70621c495e2c9b710dd57b32b12f329",
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_data_thread.py",
       "owner": "Security review",
@@ -76,7 +76,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "a1da9c579b2cb3b7c93cae6cab5d5d63d535553ee0461d9422e7ff04f0f134dd",
+      "fingerprint": "67dd7a2107b2afbd8f578e14d3a7ec2e1baa48fa7425be1eb1feaa7d6ad2fe20",
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_data_thread.py",
       "owner": "Security review",

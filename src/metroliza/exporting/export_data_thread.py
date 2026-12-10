@@ -1982,7 +1982,9 @@ def _build_compact_histogram_note_lines(distribution_fit_result, *, summary_stat
         lines.append('Fit reliability: guarded (n<25)')
     elif fit_quality == 'medium':
         lines.append('Fit reliability: medium')
-    if fit_quality in {'medium', 'good', 'strong'} and not is_poor_fit:
+    # The NOK/PPM tooltip only applies when the modeled estimate is shown (see resolve_fit_risk_display).
+    shows_modeled_risk = resolve_fit_risk_display(fit_result, sample_size=sample_size).show_modeled_risk
+    if fit_quality in {'medium', 'good', 'strong'} and not is_poor_fit and shows_modeled_risk:
         lines.append('Tooltip: Fit reliability reflects distribution adequacy; lower reliability increases uncertainty in estimated NOK/PPM')
 
     gof_metrics = fit_result.get('gof_metrics') or {}

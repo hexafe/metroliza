@@ -102,3 +102,22 @@ def test_summary_and_histogram_share_existing_sample_size_guard(
     ax = Mock()
     render_modeled_tail_shading(ax, fit, lsl=lsl, usl=usl, sample_size=sample_size)
     assert ax.fill_between.call_count == (2 if shows_modeled_risk else 0)
+
+
+def test_rule_keeps_label_free_fits_and_withholds_weak_ones_without_a_sample_size():
+    from metroliza.exporting.export_summary_utils import resolve_fit_risk_display
+
+    assert resolve_fit_risk_display({}, sample_size=None).show_modeled_risk is True
+    assert resolve_fit_risk_display({'fit_quality': {'label': 'Weak'}}).show_modeled_risk is False
+    assert resolve_fit_risk_display({'fit_quality': {'label': 'weak'}}, sample_size=15).show_modeled_risk is False
+    assert resolve_fit_risk_display({'fit_quality': {'label': 'strong'}}, sample_size=15).quality == 'medium'
+
+
+@pytest.mark.parametrize(('sample_size', 'expects_tooltip'), [(8, False), (40, True)])
+def test_compact_note_mentions_estimated_nok_only_when_it_is_shown(sample_size, expects_tooltip):
+    from metroliza.exporting.export_data_thread import _build_compact_histogram_note_lines
+
+    fit = {'fit_quality': {'label': 'strong'}}
+    lines = _build_compact_histogram_note_lines(fit, summary_stats={'sample_size': sample_size})
+
+    assert any('estimated NOK/PPM' in line for line in lines) is expects_tooltip
