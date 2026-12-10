@@ -603,11 +603,11 @@ def _one_per_version(manifests: list[BaselineManifest]) -> list[BaselineManifest
 
 
 def _is_stale_approved(manifest: BaselineManifest, others: list[BaselineManifest]) -> bool:
-    """An approved copy is stale when a later approved/superseded version of it exists."""
+    """An approved copy is stale when a later version of it was ever approved."""
     return any(
         other.baseline_id == manifest.baseline_id
         and other.version > manifest.version
-        and other.status in (BaselineStatus.APPROVED, BaselineStatus.SUPERSEDED)
+        and other.content_digest is not None
         for other in others
     )
 
@@ -622,7 +622,7 @@ def select_baselines(
     """Approved baselines by default; other statuses only when requested explicitly.
 
     Returns one entry per (baseline_id, version). An approved copy is dropped when the input
-    holds its superseded or retired copy, or a newer approved or superseded version.
+    holds its superseded or retired copy, or a newer version that was ever approved.
     """
     if isinstance(manifests, (str, bytes)) or not isinstance(manifests, Iterable):
         raise _fail("manifests must be a collection of BaselineManifest values.")
