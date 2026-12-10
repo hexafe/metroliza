@@ -209,7 +209,11 @@ def _capability_from_values(
             'mean': None if arr.size == 0 else float(arr[0]),
             'capability_mode': mode,
         }
+    # Same zero-variance rule as the engine: floating-point noise must not read as a tiny sigma.
+    # The tolerance is absolute (np.isclose atol=1e-8), so it assumes mm/in-scale units; metres with
+    # micrometre resolution would need a relative rule here and in hexafe-groupstats together.
     sigma = float(np.std(arr, ddof=1))
+    sigma = 0.0 if np.isclose(sigma, 0.0) else sigma
     mean_value = float(np.mean(arr))
     if sigma <= 0.0 or not np.isfinite(sigma):
         return {
@@ -658,6 +662,87 @@ def _metric_capability_payload(result, grouped_values: Mapping[str, Sequence[Any
     return payload
 
 
+def _finite_grouped_values(
+    grouped_values: Mapping[str, Sequence[Any]],
+) -> tuple[Mapping[str, Sequence[Any]], dict[str, int]]:
+    """Drop NaN and infinite values per group, keeping group identity and order.
+
+    The engine drops NaN but keeps infinite values, which would give a group
+    such as ``[10.0, inf]`` two samples and no spread. Returns the mapping to
+    analyze and, per group, how many values were removed. All-finite input is
+    returned unchanged.
+    """
+    cleaned: dict[str, Sequence[Any]] = {}
+    removed: dict[str, int] = {}
+    for group_name, values in grouped_values.items():
+        try:
+            arr = np.asarray(values, dtype=float)
+        except (TypeError, ValueError):
+            cleaned[group_name] = values  # not numeric: leave the decision to the engine
+            continue
+        finite = arr[np.isfinite(arr)]
+        if finite.size != arr.size:
+            removed[group_name] = int(arr.size - finite.size)
+            cleaned[group_name] = finite
+        else:
+            cleaned[group_name] = values
+    return (cleaned if removed else grouped_values), removed
+
+
+def _non_finite_removed_warning(metric_identity: str, removed: Mapping[str, int]) -> list[str]:
+    if not removed:
+        return []
+    total = sum(removed.values())
+    noun = 'value' if total == 1 else 'values'
+    groups = ', '.join(str(name) for name in removed)
+    return [f'{metric_identity}: removed {total} non-finite {noun} (NaN or infinite) from groups: {groups}.']
+
+
+def _empty_group_row(group_name: Any, capability_mode: str | None) -> dict[str, Any]:
+    return {
+        'group': group_name,
+        'n': 0,
+        'mean': None,
+        'std': None,
+        'median': None,
+        'iqr': None,
+        'min': None,
+        'max': None,
+        'cp': None,
+        'capability': None,
+        'capability_type': None,
+        'capability_ci': {'cp': None, 'cpk': None},
+        **_descriptive_capability_provenance(capability_mode, None, None, 0),
+        'warnings': [],
+    }
+
+
+def _has_no_values(values: Sequence[Any]) -> bool:
+    try:
+        return np.asarray(values, dtype=float).size == 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _keep_emptied_groups(
+    rows: list[dict[str, Any]],
+    grouped_values: Mapping[str, Sequence[Any]],
+    capability_mode: str | None,
+) -> list[dict[str, Any]]:
+    """Restore every group without finite values as an ``n = 0`` row, in input order.
+
+    The engine drops such groups (literally empty ones and ones left empty by the
+    non-finite filter) from its descriptive rows.
+    """
+    present = {str(row.get('group')) for row in rows}
+    missing = [name for name, values in grouped_values.items() if str(name) not in present and _has_no_values(values)]
+    if not missing:
+        return rows
+    order = {str(name): index for index, name in enumerate(grouped_values)}
+    combined = [*rows, *(_empty_group_row(name, capability_mode) for name in missing)]
+    return sorted(combined, key=lambda row: order.get(str(row.get('group')), len(order)))
+
+
 def analyze_group_metric(
     metric_identity: str,
     grouped_values: Mapping[str, Sequence[Any]],
@@ -678,6 +763,7 @@ def analyze_group_metric(
 ) -> dict[str, Any]:
     """Analyze one metric through hexafe-groupstats and map results for Metroliza."""
 
+    grouped_values, removed_values = _finite_grouped_values(grouped_values)
     normalized_spec_records = [_normalize_spec_record(record) for record in spec_records]
     normalized_correction_method = _normalize_correction_method(correction_method)
     normalized_posthoc_method = _normalize_posthoc_method(posthoc_method)
@@ -714,9 +800,12 @@ def analyze_group_metric(
     metric_summary = _metric_summary_row(result)
     structured_insights = _structured_insight_payloads(result)
     legacy_insights = [str(item) for item in (getattr(result, 'insights', ()) or ()) if str(item).strip()]
-    descriptive_rows = _descriptive_rows(
-        result,
-        _capability_mode(statistical_spec_payload) if result.analysis_policy.allow_capability else None,
+    descriptive_mode = _capability_mode(statistical_spec_payload) if result.analysis_policy.allow_capability else None
+    # Engine-defined group_count / group_order count the analysed groups only; n = 0 rows are extra.
+    descriptive_rows = _keep_emptied_groups(
+        _descriptive_rows(result, descriptive_mode),
+        grouped_values,
+        descriptive_mode,
     )
     capability_rows = _package_rows(_package_adapter('capability_rows'), result)
     capability_payload = _metric_capability_payload(result, grouped_values, statistical_spec_payload)
@@ -775,7 +864,7 @@ def analyze_group_metric(
         'structured_insights': structured_insights,
         'primary_insight': structured_insights[0] if structured_insights else {},
         'insights': legacy_insights,
-        'warnings': list(result.warnings),
+        'warnings': [*result.warnings, *_non_finite_removed_warning(metric_identity, removed_values)],
     }
 
 

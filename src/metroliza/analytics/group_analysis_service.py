@@ -1273,7 +1273,11 @@ def compute_capability_payload(values, spec_payload):
             capability_mode=capability_mode,
         )
 
+    # Same zero-variance rule as the engine: floating-point noise must not read as a tiny sigma.
+    # The tolerance is absolute (np.isclose atol=1e-8), so it assumes mm/in-scale units; metres with
+    # micrometre resolution would need a relative rule here and in hexafe-groupstats together.
     sigma = float(np.std(arr, ddof=1))
+    sigma = 0.0 if np.isclose(sigma, 0.0) else sigma
     mean_value = float(np.mean(arr))
 
     if capability_mode == 'unusable':
