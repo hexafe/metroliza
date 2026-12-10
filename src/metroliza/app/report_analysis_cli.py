@@ -5,11 +5,15 @@ import os
 from pathlib import Path
 import stat
 import sys
+from unicodedata import normalize
 
 from metroliza.exporting.export_grouping_utils import prepare_grouping_dataframe
 from metroliza.exporting.export_query_service import build_export_dataframe
 from metroliza.exporting.report_group_analysis import analyze_report_groups, prepare_report_group_analysis
 from metroliza.shared.grouping_labels import DEFAULT_GROUP_LABEL
+
+# The names Reports reserves for its own groups (report_grouping_rules.ReportGroupingPreset).
+_RESERVED_GROUP_NAMES = frozenset({DEFAULT_GROUP_LABEL.casefold(), "population points", "ungrouped"})
 
 
 _MAX_BYTES = 1024 * 1024
@@ -107,11 +111,13 @@ def _validate_assignments(assignments, report_ids: set[int]) -> dict[str, int]:
         label = row["GROUP"]
         if label is None:
             label = DEFAULT_GROUP_LABEL
-        elif not _valid_label(label) or label.casefold() == DEFAULT_GROUP_LABEL.casefold():
+        elif not _valid_label(label) or normalize("NFKC", label).casefold() in _RESERVED_GROUP_NAMES:
             raise InvalidReportAnalysisJob("Invalid group label.")
         groups.setdefault(label, len(groups) + 1)
+    # As in Reports: one to twelve named groups, and unassigned reports form the default
+    # population, which counts as a compared group but not toward the named limit.
     named_group_count = len(groups) - (DEFAULT_GROUP_LABEL in groups)
-    if not 2 <= named_group_count <= _MAX_GROUPS:
+    if len(groups) < 2 or not 1 <= named_group_count <= _MAX_GROUPS:
         raise InvalidReportAnalysisJob("Choose two to twelve groups.")
     return groups
 

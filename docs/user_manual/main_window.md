@@ -94,9 +94,12 @@ aliases, or generating an export. Omit `--json` for a summary in the terminal.
 Choose `light` or `standard` for `analysis_level` and `single_reference`,
 `multi_reference` or `auto` for `reference_scope`. `auto` uses the number of
 known references to choose the scope. List exactly one assignment per selected
-report and use two to twelve distinct group names. Set `"GROUP": null` for an
-unassigned report. Reports treats these rows as the default population, which
-is separate from the named group limit. The group name `POPULATION` is reserved.
+report and use one to twelve distinct group names. Set `"GROUP": null` for an
+unassigned report. As in Reports, these reports form the default population,
+which is compared like a group but does not count toward the twelve names, so one
+named group can be compared with the unassigned reports. At least two groups are
+needed in total. The names `POPULATION`, `Population points` and `Ungrouped` are
+reserved, in any letter case.
 Report IDs are positive integers up to 2⁶³ − 1. Multiple measurements for one
 report must use the same reference. Use `null` for a missing reference, axis,
 reading or specification value. Numeric values must be finite JSON numbers.
