@@ -5,8 +5,8 @@ exits or crashes. Two handles on the same path conflict even inside one process.
 file itself is never removed, which avoids a delete race between competing processes.
 
 The lock file must be a regular file with one hard link and, on POSIX, owned by the current
-user; symbolic links are not followed, and on Windows a lock path that is a symbolic link or
-junction (a reparse point) is refused. The baseline store and the diagnostic store
+user; symbolic links are not followed, and on Windows a lock path that is any reparse point
+(symbolic links and junctions included) is refused. The baseline store and the diagnostic store
 (``diagnostic_store._StoreLock``) both take their locks through this helper.
 """
 
@@ -67,7 +67,7 @@ def _unlock(descriptor: int) -> None:
 
 
 def is_reparse_or_link(metadata: os.stat_result) -> bool:
-    """True for a symbolic link, or on Windows for any reparse point (symlink or junction)."""
+    """True for a symbolic link, or on Windows for any reparse point (symbolic links and junctions included)."""
     if stat.S_ISLNK(metadata.st_mode):
         return True
     attributes = getattr(metadata, "st_file_attributes", 0)
@@ -75,7 +75,21 @@ def is_reparse_or_link(metadata: os.stat_result) -> bool:
     return bool(attributes & reparse)
 
 
+def _refuse_link(path: Path) -> None:
+    """Refuse a lock path entry that is a link or reparse point; a missing entry is fine."""
+    try:
+        entry = os.lstat(path)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise FileLockUnsafe("The lock file cannot be checked.") from exc
+    if is_reparse_or_link(entry):
+        raise FileLockUnsafe("The lock file is a link.")
+
+
 def _open_lock_file(path: Path) -> int:
+    # Checked before the open too, so a planted link is not followed in the common case.
+    _refuse_link(path)
     try:
         descriptor = os.open(path, _open_flags(os.O_RDWR | os.O_CREAT), 0o600)
     except OSError as exc:

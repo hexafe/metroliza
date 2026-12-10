@@ -17,27 +17,57 @@ def _as_reparse_point(metadata):
     return SimpleNamespace(st_file_attributes=REPARSE, **{name: getattr(metadata, name) for name in fields})
 
 
-def test_a_lock_path_reported_as_a_reparse_point_is_refused_and_its_handle_closed(tmp_path, monkeypatch):
+def test_a_lock_path_reported_as_a_reparse_point_is_refused_and_never_opened(tmp_path, monkeypatch):
     path = tmp_path / "store.lock"
+    path.write_bytes(b"")
     real_lstat = os.lstat
-    closed = []
-    real_close = os.close
 
     def lstat(target, *args, **kwargs):
         metadata = real_lstat(target, *args, **kwargs)
         return _as_reparse_point(metadata) if os.fspath(target) == os.fspath(path) else metadata
+
+    def no_open(*_args, **_kwargs):
+        raise AssertionError("a reparse point must be refused before it is opened")
+
+    monkeypatch.setattr(lock_module.os, "lstat", lstat)
+    monkeypatch.setattr(lock_module, "_try_lock", no_open)
+    monkeypatch.setattr(lock_module.os, "open", no_open)
+
+    with pytest.raises(FileLockUnsafe, match="link"):
+        with exclusive_file_lock(path, timeout_seconds=0):
+            pass
+
+
+def test_a_path_that_turns_into_a_reparse_point_while_opening_is_refused_and_its_handle_closed(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "store.lock"
+    real_lstat, real_open, real_close = os.lstat, os.open, os.close
+    opened, closed = [], []
+
+    def lstat(target, *args, **kwargs):
+        metadata = real_lstat(target, *args, **kwargs)
+        # Plain before the open, a reparse point after it.
+        return _as_reparse_point(metadata) if opened and os.fspath(target) == os.fspath(path) else metadata
+
+    def open_(target, *args, **kwargs):
+        descriptor = real_open(target, *args, **kwargs)
+        if os.fspath(target) == os.fspath(path):
+            opened.append(descriptor)
+        return descriptor
 
     def close(descriptor):
         closed.append(descriptor)
         real_close(descriptor)
 
     monkeypatch.setattr(lock_module.os, "lstat", lstat)
+    monkeypatch.setattr(lock_module.os, "open", open_)
     monkeypatch.setattr(lock_module.os, "close", close)
 
     with pytest.raises(FileLockUnsafe, match="link"):
         with exclusive_file_lock(path, timeout_seconds=0):
             pass
-    assert len(closed) == 1
+    assert len(opened) == 1 and opened[0] in closed
 
 
 def test_a_plain_lock_file_is_still_taken_and_released(tmp_path):
