@@ -2242,9 +2242,14 @@ def write_group_analysis_diagnostics_sheet(worksheet, diagnostics_payload):
 
     warning_summary = diagnostics_payload.get('warning_summary', {})
     row = _write_section_title(worksheet, row, 'Warning summary')
+    # One row per message: joined into one cell, a large export could pass Excel's 32,767-character limit.
+    messages = list(warning_summary.get('messages') or [])
     warning_rows = [
         {'Field': 'Warning count', 'Value': warning_summary.get('count', 0)},
-        {'Field': 'Messages', 'Value': '; '.join(warning_summary.get('messages', [])) or 'none'},
+        *(
+            [{'Field': 'Message', 'Value': message} for message in messages]
+            or [{'Field': 'Messages', 'Value': 'none'}]
+        ),
         {
             'Field': 'Skip reason counts',
             'Value': '; '.join(
