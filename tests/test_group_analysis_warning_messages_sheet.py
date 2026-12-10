@@ -9,13 +9,14 @@ from metroliza.analytics import group_analysis_service
 from metroliza.exporting.export_backends import XlsxWorkbookAdapter
 from metroliza.exporting.group_analysis_writer import write_group_analysis_diagnostics_sheet
 from metroliza.exporting.report_group_analysis import analyze_report_groups
+from metroliza.exporting.xlsx_writer_policy import xlsxwriter_workbook_options
 
 EXCEL_CELL_LIMIT = 32767
 
 
 def _sheet_rows(tmp_path, diagnostics):
     path = tmp_path / 'diagnostics.xlsx'
-    with Workbook(path) as workbook:
+    with Workbook(path, xlsxwriter_workbook_options()) as workbook:
         worksheet = XlsxWorkbookAdapter(workbook).add_worksheet('Group Analysis Diagnostics')
         write_group_analysis_diagnostics_sheet(worksheet, diagnostics)
     saved = load_workbook(path, read_only=True)
