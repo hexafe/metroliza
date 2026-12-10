@@ -81,3 +81,27 @@ def test_dashboard_renders_escaped_cautions_only_in_the_affected_metric(tmp_path
     assert "ci_unavailable_n_lt_25" not in output
     assert "<tr><td>Warnings</td><td>0</td></tr>" in output
     assert "<h4>Warnings</h4>" not in output
+
+
+def test_translated_cautions_survive_a_second_clean_and_hidden_ones_leave_no_panel(tmp_path):
+    from metroliza.analytics.group_analysis_service import _ENGINE_WARNING_TEXT, describe_engine_warning
+    from metroliza.charts.export_html_dashboard import clean_dashboard_copy
+
+    for code in _ENGINE_WARNING_TEXT:
+        once = clean_dashboard_copy(describe_engine_warning(code))
+        assert once and clean_dashboard_copy(once) == once
+
+    dashboard = tmp_path / "hidden.html"
+    write_export_html_dashboard(
+        output_path=dashboard,
+        assets_dir=resolve_html_dashboard_assets_dir(dashboard),
+        sections=[],
+        dashboard_mode="html_only",
+        group_analysis_payload={
+            "status": "ready",
+            "metric_rows": [{"metric": "Diameter", "warnings": ["test_error: backend diagnostics"]}],
+            "diagnostics": {"warning_summary": {"count": 0, "messages": []}},
+        },
+    )
+
+    assert "<h4>Cautions</h4>" not in dashboard.read_text(encoding="utf-8")
