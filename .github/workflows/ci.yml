@@ -1500,6 +1500,11 @@ jobs:
           print("Native smoke checks passed for all modules (available + intentionally absent fallback).")
           PYCODE
 
+      - name: Native distribution-fit parity tests
+        env:
+          METROLIZA_REQUIRE_NATIVE_FIT: '1'
+        run: PYTHONPATH=src:. python -m pytest -q tests/test_distribution_fit_native_parity.py
+
       - name: Native chart renderer smoke test (compiled wheel)
         env:
           METROLIZA_CHART_RENDERER_BACKEND: auto
