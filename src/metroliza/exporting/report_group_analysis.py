@@ -174,5 +174,6 @@ def analyze_report_groups(
             'warning_summary', {'count': 0, 'messages': []}
         )
         warning_summary['messages'] = [*warning_summary.get('messages', []), *warnings]
-        warning_summary['count'] = len(warning_summary['messages'])
+        # The count also includes skipped metrics, so add to it rather than recounting the messages.
+        warning_summary['count'] = int(warning_summary.get('count') or 0) + len(warnings)
     return payload, warnings
