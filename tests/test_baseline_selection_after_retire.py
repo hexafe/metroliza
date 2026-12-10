@@ -65,3 +65,12 @@ def test_revision_that_was_never_approved_does_not_displace_predecessor(baseline
     first, revision = baseline_revision
     assert select_baselines([first, revision]) == (first,)
     assert select_baselines([first, retire(revision, now=RETIRED)]) == (first,)
+
+
+def test_retired_approved_successor_hides_predecessor_without_the_store(baseline_revision):
+    first, revision = baseline_revision
+    second = approve(revision, approver="Dora", now=REVISED)
+    retired = retire(second, now=RETIRED)
+
+    assert select_baselines([first, retired]) == ()
+    assert select_baselines([first, retired], include_retired=True) == (retired,)
