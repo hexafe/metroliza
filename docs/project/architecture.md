@@ -251,10 +251,10 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
   characteristics with a changed unit, a changed mapping or missing from the dataset. It never
   resolves anything; the caller must ask the user. `select_baselines` returns approved baselines
   unless superseded, retired or draft ones are requested explicitly. It returns one entry per
-  `(baseline_id, version)` (the most advanced lifecycle copy), drops an approved copy when a newer
-  approved or superseded version of the same baseline is in the input, and rejects copies of one
-  version whose content digests differ. A copy that carries a content digest always beats a copy
-  without one, so an altered draft or never-approved retired copy cannot hide a verified baseline.
+  `(baseline_id, version)` (the most advanced lifecycle copy) and rejects copies of one version
+  whose content digests differ. A newer version that was approved displaces older approved versions
+  of the same baseline even after it is retired. A copy that carries a content digest always beats a
+  copy without one, so an altered draft or never-approved retired copy cannot hide a verified baseline.
 - **File format.** `dump_baseline_manifest` and `load_baseline_manifest` use `format_version` 1:
   deterministic UTF-8 JSON, at most 1 MiB in total (validated when a manifest is created, so every
   valid manifest can be dumped; `approve` also requires 4096 bytes of headroom so that approval,
