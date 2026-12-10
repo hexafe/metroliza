@@ -90,7 +90,7 @@ They may explain:
 - scope mismatches between the requested analysis and exported data.
 
 Measurements that cannot be used (blank, non-numeric, NaN or infinite values) are left out of the
-analysis. Each affected metric gets a warning such as "excluded 3 measurements (2 missing,
+analysis. When the analysis runs, each affected metric gets a warning such as "excluded 3 measurements (2 missing,
 1 non-finite) before analysis", so the number of compared values can differ from the number of
 exported rows.
 

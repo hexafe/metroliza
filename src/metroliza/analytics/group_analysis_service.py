@@ -1469,11 +1469,18 @@ def _classify_meas_exclusion(raw_value, coerced_value):
 def _find_excluded_measurements(working, raw_meas_values):
     """List ``(canonical_metric, reference, reason)`` for rows the MEAS filter drops."""
     excluded = []
-    for row, raw_value in zip(_iter_row_mappings(working), raw_meas_values):
-        reason = _classify_meas_exclusion(raw_value, row['MEAS'])
+    coerced_values = _column_values(working, 'MEAS')
+    for index, (raw_value, coerced_value) in enumerate(zip(raw_meas_values, coerced_values)):
+        if coerced_value is not None and math.isfinite(coerced_value):
+            continue
+        reason = _classify_meas_exclusion(raw_value, coerced_value)
         if reason:
-            excluded.append((row.get('__canonical_metric__'), row.get('REFERENCE'), reason))
-    return excluded
+            excluded.append((index, reason))
+    if not excluded:
+        return []
+    metrics = _column_values(working, '__canonical_metric__')
+    references = _column_values(working, 'REFERENCE')
+    return [(metrics[index], references[index], reason) for index, reason in excluded]
 
 
 def _build_excluded_measurements_summary(excluded_rows, *, effective_scope, eligible_metrics=None):
