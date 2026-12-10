@@ -106,6 +106,7 @@ from metroliza.exporting.export_summary_utils import (
     build_sparse_unique_labels as _build_sparse_unique_labels,
     build_summary_panel_labels as _build_summary_panel_labels,
     build_trend_plot_payload as _build_trend_plot_payload,
+    resolve_fit_risk_display,
     resolve_histogram_bin_count,
     normalize_plot_axis_values as _normalize_plot_axis_values,
     resolve_nominal_and_limits,
@@ -1443,31 +1444,8 @@ def _resolve_capability_status(*, cp=None, cpk=None, ppk=None, nok_ratio=None):
     return {'label': 'Risk', 'palette_key': 'quality_risk'}
 
 
-def _fit_quality_sample_size_ceiling(sample_size):
-    if sample_size is None:
-        return None
-    n = max(0, int(sample_size or 0))
-    if 0 < n < 10:
-        return 'unreliable'
-    if n < 25:
-        return 'medium'
-    return None
-
-
-def _apply_fit_quality_sample_size_guard(quality_key, sample_size):
-    order = {'unreliable': 0, 'weak': 1, 'medium': 2, 'strong': 3}
-    normalized_quality = quality_key if quality_key in order else quality_key
-    if normalized_quality not in order:
-        return normalized_quality
-    ceiling = _fit_quality_sample_size_ceiling(sample_size)
-    if ceiling is None:
-        return normalized_quality
-    return min(normalized_quality, ceiling, key=lambda item: order[item])
-
-
 def _build_distribution_fit_table_rows(distribution_fit_result, *, lsl=None, usl=None, summary_stats=None):
     selected_model = distribution_fit_result.get('selected_model') or {}
-    fit_quality = distribution_fit_result.get('fit_quality') or {}
     risk_estimates = distribution_fit_result.get('risk_estimates') or {}
     inferred_support_mode = distribution_fit_result.get('inferred_support_mode')
 
@@ -1487,12 +1465,11 @@ def _build_distribution_fit_table_rows(distribution_fit_result, *, lsl=None, usl
         ('Model', selected_model.get('display_name', 'N/A')),
     ]
 
-    quality_key = str(fit_quality.get('label') or '').strip().lower()
-    display_quality = _apply_fit_quality_sample_size_guard(quality_key, sample_size)
-    show_modeled_risk_rows = display_quality not in {'weak', 'unreliable'}
+    fit_display = resolve_fit_risk_display(distribution_fit_result, sample_size=sample_size)
+    display_quality = fit_display.quality
 
     est_nok_value = None
-    if show_modeled_risk_rows:
+    if fit_display.show_modeled_risk:
         side_parts = []
         allow_lower_tail = (
             spec_type in {'bilateral', 'lower_only'}
@@ -1803,6 +1780,7 @@ def _build_histogram_native_visual_metadata(*, summary_stats, lsl, usl, nominal,
 
     overlay_rows = []
     fit_result = distribution_fit_result or {}
+    fit_display = resolve_fit_risk_display(fit_result, sample_size=(summary_stats or {}).get('sample_size'))
     one_sided_zero_bound_positive = (
         fit_result.get('inferred_support_mode') == 'one_sided_zero_bound_positive'
         and _is_effectively_zero(lsl)
@@ -1826,10 +1804,11 @@ def _build_histogram_native_visual_metadata(*, summary_stats, lsl, usl, nominal,
                 )
             )
             tail_masks = []
-            if lsl is not None and not one_sided_zero_bound_positive:
-                tail_masks.append((lsl, model_x <= float(lsl)))
-            if usl is not None:
-                tail_masks.append((usl, model_x >= float(usl)))
+            if fit_display.show_modeled_risk:
+                if lsl is not None and not one_sided_zero_bound_positive:
+                    tail_masks.append((lsl, model_x <= float(lsl)))
+                if usl is not None:
+                    tail_masks.append((usl, model_x >= float(usl)))
             for limit_value, mask in tail_masks:
                 if limit_value is None or mask is None or np.count_nonzero(mask) < 2:
                     continue
@@ -2003,7 +1982,9 @@ def _build_compact_histogram_note_lines(distribution_fit_result, *, summary_stat
         lines.append('Fit reliability: guarded (n<25)')
     elif fit_quality == 'medium':
         lines.append('Fit reliability: medium')
-    if fit_quality in {'medium', 'good', 'strong'} and not is_poor_fit:
+    # The NOK/PPM tooltip only applies when the modeled estimate is shown (see resolve_fit_risk_display).
+    shows_modeled_risk = resolve_fit_risk_display(fit_result, sample_size=sample_size).show_modeled_risk
+    if fit_quality in {'medium', 'good', 'strong'} and not is_poor_fit and shows_modeled_risk:
         lines.append('Tooltip: Fit reliability reflects distribution adequacy; lower reliability increases uncertainty in estimated NOK/PPM')
 
     gof_metrics = fit_result.get('gof_metrics') or {}
@@ -2034,11 +2015,9 @@ def _is_non_normal_capability_reference_model(distribution_fit_result):
 
 
 def _should_use_capability_reference_label(distribution_fit_result, *, summary_stats=None):
-    fit_quality = ((distribution_fit_result or {}).get('fit_quality') or {}).get('label')
-    quality_key = str(fit_quality or '').strip().lower()
     sample_size = (summary_stats or {}).get('sample_size')
-    display_quality = _apply_fit_quality_sample_size_guard(quality_key, sample_size)
-    return _is_non_normal_capability_reference_model(distribution_fit_result) or display_quality in {'weak', 'unreliable'}
+    fit_display = resolve_fit_risk_display(distribution_fit_result, sample_size=sample_size)
+    return _is_non_normal_capability_reference_model(distribution_fit_result) or not fit_display.show_modeled_risk
 
 
 def _apply_non_normal_cpk_reference_label(histogram_table_payload, distribution_fit_result, *, summary_stats=None):
@@ -3053,10 +3032,12 @@ def render_density_line(ax, x, p, *, color=None, alpha=1.0, linewidth=1.4, lines
     return ax
 
 
-def render_modeled_tail_shading(ax, distribution_fit_result, *, lsl=None, usl=None):
+def render_modeled_tail_shading(ax, distribution_fit_result, *, lsl=None, usl=None, sample_size=None):
     """Shade count-scaled modeled tails beyond active specification limits."""
 
     fit_result = distribution_fit_result or {}
+    if not resolve_fit_risk_display(fit_result, sample_size=sample_size).show_modeled_risk:
+        return
     selected_model_curve = fit_result.get('selected_model_pdf') or {}
     x_values = np.asarray(selected_model_curve.get('x', []), dtype=float)
     density_values = np.asarray(selected_model_curve.get('y', []), dtype=float)
@@ -7425,7 +7406,10 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                                 **selected_model_curve,
                                 'y': model_curve_y,
                             }
-                            render_modeled_tail_shading(plot_ax, distribution_fit_result, lsl=LSL, usl=USL)
+                            render_modeled_tail_shading(
+                                plot_ax, distribution_fit_result, lsl=LSL, usl=USL,
+                                sample_size=summary_stats.get('sample_size'),
+                            )
                         lock_histogram_y_axis_to_bar_heights(plot_ax)
 
                         fit_warning = distribution_fit_result.get('warning')
