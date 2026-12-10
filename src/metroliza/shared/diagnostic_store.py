@@ -351,7 +351,8 @@ class _StoreLock:
     """The store's cross-process lock, held through ``exclusive_file_lock``.
 
     ``acquire`` returns False instead of raising when the lock file is unsafe, cannot be
-    opened, or stays held for ``LOCK_TIMEOUT_SECONDS``.
+    opened, or stays held for ``LOCK_TIMEOUT_SECONDS``. Callers keep the object while they need
+    the lock: if a held lock is garbage-collected, the helper releases it.
     """
 
     def __init__(self, root: Path) -> None:
@@ -375,6 +376,7 @@ class _StoreLock:
         held, self._held = self._held, None
         with contextlib.suppress(OSError):
             held.__exit__(None, None, None)
+
 
 def _parse_id(value: uuid.UUID | str) -> uuid.UUID:
     if type(value) is uuid.UUID:

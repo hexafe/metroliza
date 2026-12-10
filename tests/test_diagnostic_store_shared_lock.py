@@ -76,3 +76,25 @@ def test_the_store_lock_is_taken_through_the_shared_helper(root, monkeypatch):
 
     assert diagnostic_store._StoreLock(root).acquire() is False
     assert calls == [(root / diagnostic_store._LOCK_NAME, diagnostic_store.LOCK_TIMEOUT_SECONDS)]
+
+
+def test_a_taken_lock_is_released_through_the_shared_helper_exactly_once(root, monkeypatch):
+    events = []
+
+    @contextlib.contextmanager
+    def recording(path, *, timeout_seconds):
+        events.append("enter")
+        try:
+            yield
+        finally:
+            events.append("exit")
+
+    monkeypatch.setitem(diagnostic_store._StoreLock.acquire.__globals__, "exclusive_file_lock", recording)
+    lock = diagnostic_store._StoreLock(root)
+
+    assert lock.acquire() is True
+    assert events == ["enter"]
+    lock.release()
+    assert events == ["enter", "exit"]
+    lock.release()
+    assert events == ["enter", "exit"]
