@@ -17,8 +17,10 @@ identify the exact reference.
 - **Retired** — Withdrawn from routine use and kept for traceability.
 
 The baseline store keeps superseded and retired versions in its listing and
-excludes them from default selection. Default selection only considers approved
-versions.
+excludes them from default selection. Default selection returns at most the newest
+approved version of each baseline, and can return none: an older approval stays hidden
+when a newer version was approved at any time, even if that newer version was later
+retired, and when a newer version's file cannot be read.
 
 Approval records a SHA-256 content digest to detect accidental changes to the
 baseline contents. The digest provides neither authentication nor a digital
@@ -43,5 +45,6 @@ units and mappings, filters, grouping, and the analysis method and its version.
 - **Treating a digest as a signature.** Verify the source and approver separately
   before relying on the baseline.
 - **Comparing across changed units or mappings.** A person must resolve any
-  change in units or in how a characteristic is mapped before comparing results.
-  The compatibility check flags these differences without resolving them.
+  change in units or in how a characteristic is mapped, and any characteristic
+  missing from the new data, before comparing results. The compatibility check
+  flags these differences without resolving them.
