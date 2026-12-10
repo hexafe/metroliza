@@ -3,7 +3,7 @@ from datetime import datetime
 import math
 import re
 import textwrap
-from typing import Any
+from typing import Any, NamedTuple
 
 from metroliza.charts.summary_plot_palette import SUMMARY_PLOT_PALETTE
 
@@ -218,13 +218,49 @@ def compute_measurement_summary(header_group, usl: float, lsl: float, nom: float
     }
 
 
-def compute_estimated_tail_metrics(distribution_fit_result, *, lsl=None, usl=None):
+def _fit_quality_sample_size_ceiling(sample_size):
+    if sample_size is None:
+        return None
+    n = max(0, int(sample_size or 0))
+    if 0 < n < 10:
+        return 'unreliable'
+    if n < 25:
+        return 'medium'
+    return None
+
+
+def _apply_fit_quality_sample_size_guard(quality_key, sample_size):
+    order = {'unreliable': 0, 'weak': 1, 'medium': 2, 'strong': 3}
+    if quality_key not in order:
+        return quality_key
+    ceiling = _fit_quality_sample_size_ceiling(sample_size)
+    if ceiling is None:
+        return quality_key
+    return min(quality_key, ceiling, key=lambda item: order[item])
+
+
+class FitRiskDisplay(NamedTuple):
+    quality: str
+    show_modeled_risk: bool
+
+
+def resolve_fit_risk_display(distribution_fit_result, *, sample_size=None):
+    """Apply the histogram fit table's quality guard to modeled risk output."""
+    fit_quality = (distribution_fit_result or {}).get('fit_quality') or {}
+    quality_key = str(fit_quality.get('label') or '').strip().lower()
+    display_quality = _apply_fit_quality_sample_size_guard(quality_key, sample_size)
+    return FitRiskDisplay(display_quality, display_quality not in {'weak', 'unreliable'})
+
+
+def compute_estimated_tail_metrics(distribution_fit_result, *, lsl=None, usl=None, sample_size=None):
     """Adapter layer for export summary consumers of canonical fit metrics."""
     from metroliza.analytics.distribution_fit_service import (
         compute_estimated_tail_metrics as compute_fit_tail_metrics,
     )
 
-    return compute_fit_tail_metrics(distribution_fit_result, lsl=lsl, usl=usl)
+    fit_display = resolve_fit_risk_display(distribution_fit_result, sample_size=sample_size)
+    supported_fit = distribution_fit_result if fit_display.show_modeled_risk else None
+    return compute_fit_tail_metrics(supported_fit, lsl=lsl, usl=usl)
 
 
 def compute_normality_status(measurements, *, one_sided=False, location_bound=None):

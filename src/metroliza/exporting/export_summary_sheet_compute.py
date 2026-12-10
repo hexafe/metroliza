@@ -338,7 +338,9 @@ def finalize_histogram_summary_payload(
     """Return a copy of summary stats enriched with modeled tail metrics."""
 
     updated_summary_stats = dict(summary_stats)
-    updated_summary_stats.update(compute_estimated_tail_metrics(distribution_fit_result, lsl=lsl, usl=usl))
+    updated_summary_stats.update(compute_estimated_tail_metrics(
+        distribution_fit_result, lsl=lsl, usl=usl, sample_size=summary_stats.get('sample_size'),
+    ))
     histogram_table_payload = build_histogram_table_data(updated_summary_stats)
     summary_table_composition = build_summary_table_composition(updated_summary_stats, histogram_table_payload)
     return {
