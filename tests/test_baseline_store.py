@@ -64,7 +64,8 @@ def next_approved(previous, *, creator="Carl", approver="Dora"):
 
 
 def names(directory: Path) -> list[str]:
-    return sorted(item.name for item in directory.iterdir())
+    # The process lock file (.baseline-store.lock) is store plumbing, not a baseline or leftover.
+    return sorted(item.name for item in directory.iterdir() if item.name != ".baseline-store.lock")
 
 
 # ------------------------------------------------------------------ save and load
@@ -383,7 +384,7 @@ def test_a_new_version_needs_a_stored_approved_predecessor(tmp_path):
     save_baseline(draft(baseline_id=first.baseline_id), directory=tmp_path)  # only a draft v1
     with pytest.raises(BaselineStoreConflict, match="version 1"):
         save_baseline(second_draft, directory=tmp_path)
-    assert [item.name for item in tmp_path.iterdir()] == [f"{first.baseline_id}-v1.json"]
+    assert names(tmp_path) == [f"{first.baseline_id}-v1.json"]
 
     save_baseline(first, directory=tmp_path)
     save_baseline(second_draft, directory=tmp_path)

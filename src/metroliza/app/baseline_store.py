@@ -10,7 +10,8 @@ The content digest in an approved manifest detects accidental edits. It is not a
 
 from __future__ import annotations
 
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -30,12 +31,15 @@ from metroliza.analytics.baseline_manifest import (
     revise,
     select_baselines,
 )
+from metroliza.shared.exclusive_file_lock import FileLockTimeout, exclusive_file_lock
 from metroliza.shared.local_app_paths import local_metroliza_directory
 
 _NAME = re.compile(r"([0-9a-f]{32})-v([1-9][0-9]{0,8})\.json")
 _BASELINE_ID = re.compile(r"[0-9a-f]{32}")
 _MAX_LISTED_FILES = 5000
 _SAVE_LOCK = threading.Lock()
+_LOCK_NAME = ".baseline-store.lock"
+_LOCK_TIMEOUT_SECONDS = 5.0
 
 _PREDECESSOR_STATUSES = frozenset({BaselineStatus.APPROVED, BaselineStatus.SUPERSEDED})
 _NEXT_STATUS = {
@@ -120,6 +124,41 @@ def _read_file(path: Path) -> bytes:
     return data
 
 
+def _sync_directory(root: Path) -> None:
+    """Flush the folder entry so a crash cannot lose a finished rename or delete (POSIX only)."""
+    if os.name == "nt":
+        return
+    # The file change is already in place; a folder that cannot be synced must not fail the call.
+    with suppress(OSError):
+        descriptor = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+@contextmanager
+def _process_lock(root: Path) -> Iterator[None]:
+    """Serialise writers in different Metroliza processes that share one baseline folder."""
+    with ExitStack() as stack:
+        try:
+            root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            stack.enter_context(
+                exclusive_file_lock(root / _LOCK_NAME, timeout_seconds=_LOCK_TIMEOUT_SECONDS)
+            )
+        except FileLockTimeout as exc:
+            raise BaselineStoreWriteError(
+                "Another Metroliza window or command is saving baselines in this folder. "
+                "Nothing was changed. Try again in a moment."
+            ) from exc
+        except OSError as exc:
+            raise BaselineStoreWriteError(
+                "The baselines folder cannot be locked for writing. Nothing was changed. "
+                "Check that the folder is writable and that its lock file is a plain file."
+            ) from exc
+        yield
+
+
 def _write_atomic(root: Path, target: Path, content: bytes) -> None:
     temporary = None
     try:
@@ -139,6 +178,7 @@ def _write_atomic(root: Path, target: Path, content: bytes) -> None:
         if temporary is not None:
             with suppress(OSError):
                 temporary.unlink(missing_ok=True)
+    _sync_directory(root)
 
 
 def _parse_stored(data: bytes, name: str) -> BaselineManifest:
@@ -244,7 +284,7 @@ def save_baseline(manifest: BaselineManifest, *, directory=None) -> Path:
     content = dump_baseline_manifest(manifest)
     root = _root(directory)
     target = root / _file_name(manifest.baseline_id, manifest.version)
-    with _SAVE_LOCK:
+    with _SAVE_LOCK, _process_lock(root):
         stored = _stored_copy(target)
         if stored is not None and stored[0] == content:
             return target
@@ -259,8 +299,11 @@ def discard_draft(baseline_id: str, version: int, *, directory=None) -> None:
         raise BaselineValidationError("baseline_id has an invalid format.")
     if type(version) is not int or version < 1:
         raise BaselineValidationError("version must be a positive integer.")
-    target = _root(directory) / _file_name(baseline_id, version)
-    with _SAVE_LOCK:
+    root = _root(directory)
+    target = root / _file_name(baseline_id, version)
+    if not root.is_dir():
+        raise _conflict("No stored draft with this id and version exists.")
+    with _SAVE_LOCK, _process_lock(root):
         stored = _stored_copy(target)
         if stored is None:
             raise _conflict("No stored draft with this id and version exists.")
@@ -274,6 +317,7 @@ def discard_draft(baseline_id: str, version: int, *, directory=None) -> None:
             raise BaselineStoreWriteError(
                 f"The draft file {target.name} could not be deleted. Nothing was changed."
             ) from exc
+        _sync_directory(root)
 
 
 # --------------------------------------------------------------------------- load and select
