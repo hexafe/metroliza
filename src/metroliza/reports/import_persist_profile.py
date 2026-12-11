@@ -203,7 +203,10 @@ class ImportPersistProfile:
                 dict(journal_mode=mode, synchronous=sync, wal_autocheckpoint=pages, connections=count)
                 for (mode, sync, pages), count in sorted(self.sqlite_settings.items())
             ],
-            "checkpoint_accounting": "close includes final checkpoint; auto-checkpoint included in commit",
+            "checkpoint_accounting": (
+                "explicit checkpoints (including tail) are measured in checkpoint, "
+                "SQLite close in checkpoint_close, and auto-checkpoints in commit"
+            ),
             "passive_checkpoints": [
                 dict(busy=busy, wal_frames=frames, checkpointed_frames=written, calls=count)
                 for (busy, frames, written), count in sorted(self.checkpoint_results.items())

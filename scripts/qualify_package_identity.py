@@ -442,8 +442,8 @@ def run_scenarios(ctx: Context, *, keep: bool = False,
             result.status, result.detail = STATUS_SKIPPED, str(reason)
         except Unsupported as reason:
             result.status, result.detail = STATUS_UNSUPPORTED, str(reason)
-        except Exception as error:
-            result.status, result.detail = STATUS_ERROR, f"{type(error).__name__}: {error}"
+        except Exception:
+            result.status, result.detail = STATUS_ERROR, "scenario_failed"
         finally:
             if result.elapsed_seconds is None:
                 result.elapsed_seconds = round(time.monotonic() - started, 2)

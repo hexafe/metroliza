@@ -537,6 +537,11 @@ class _LazySQLiteConnection:
             )
         self.opened_database = binding.path, binding.identity
 
+    def rollback(self) -> None:
+        # A failed open leaves no transaction to roll back.
+        if self._connection is not None:
+            self._connection.rollback()
+
     def close(self):
         if self._connection is not None:
             # SQLite checkpoints on close only for the last connection to the database, so
@@ -612,6 +617,17 @@ def lazy_sqlite_connection_scope(
                 finally:
                     if not retained:
                         created.close()
+
+
+def is_unopened_import_database_absent(connection) -> bool:
+    """Check whether a lazy import targets a new database without opening it."""
+    if not isinstance(connection, _LazySQLiteConnection) or connection._connection is not None:
+        return False
+    binding = connection._selected_database
+    if connection._existing_identity is not None or (binding is not None and binding.identity is not None):
+        return False
+    database = connection._db_path
+    return str(database) == ":memory:" or not Path(database).exists()
 
 
 def _checkpoint_import_connection(connection):

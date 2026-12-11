@@ -233,7 +233,7 @@ def test_unexpected_scenario_error_is_recorded_and_next_scenarios_still_run(oned
     assert [(item.key, item.status) for item in results] == [
         ("baseline", "recorded"), ("modified_component", "recorded"), ("supervised_smoke", "error"),
     ]
-    assert "smoke exploded" in results[2].detail
+    assert results[2].detail == "scenario_failed"
 
 
 def test_clone_default_copies_only_identity_files_and_full_copies_everything(onedir, tmp_path):

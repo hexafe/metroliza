@@ -12,7 +12,12 @@ import json
 import os
 from typing import Any, Callable, Iterable
 
-from metroliza.reports.db import run_transaction_with_retry, sqlite_connection_scope, sqlite_readonly_connection_scope
+from metroliza.reports.db import (
+    is_unopened_import_database_absent,
+    run_transaction_with_retry,
+    sqlite_connection_scope,
+    sqlite_readonly_connection_scope,
+)
 import math
 import re
 from metroliza.reports.import_persist_profile import measure_persist_stage, persist_stage
@@ -512,6 +517,8 @@ class ReportRepository:
 
     def _import_schema_is_ready(self) -> bool:
         if self.connection is not None:
+            if is_unopened_import_database_absent(self.connection):
+                return False
             return is_report_schema_ready_cached(self.connection)
         if Path(self.database).is_file():
             try:

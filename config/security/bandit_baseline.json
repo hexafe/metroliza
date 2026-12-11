@@ -697,7 +697,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "e44090c59d89037ea20f83a64be50b5a01be6d9695f982755679d4d5dd21e021",
+      "fingerprint": "fd825e89b4bce2aa8bd5e1b6c5df3275666a432e27cfd2b846155c4bdbeace69",
       "test_id": "B608",
       "path": "src/metroliza/reports/db.py",
       "owner": "Security review",
