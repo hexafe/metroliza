@@ -1434,6 +1434,11 @@ jobs:
         run: |
           python -m pip install dist/native/*.whl
 
+      - name: Verify the native wheel product stamps
+        env:
+          METROLIZA_REQUIRE_NATIVE_VERSION_STAMP: '1'
+        run: PYTHONPATH=src:. python -m pytest -q tests/test_native_product_version.py::test_native_product_version_stamp
+
       - name: Native module import + smoke checks
         env:
           METROLIZA_GROUP_STATS_BACKEND: native
@@ -1627,6 +1632,11 @@ jobs:
             exit 1
           fi
           python -m pip install --force-reinstall "${wheels[0]}"
+
+      - name: Verify the CMM performance wheel product stamp
+        env:
+          METROLIZA_REQUIRE_NATIVE_VERSION_STAMP: '1'
+        run: PYTHONPATH=src:. python -m pytest -q 'tests/test_native_product_version.py::test_native_product_version_stamp[cmm_parser]'
 
       - name: Warmup CMM benchmark
         run: |
