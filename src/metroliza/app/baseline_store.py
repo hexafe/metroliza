@@ -355,8 +355,21 @@ def load_baselines(*, directory=None) -> StoreListing:
 
 
 def select_stored_baselines(*, directory=None, **kwargs) -> tuple[BaselineManifest, ...]:
-    """``select_baselines`` over the stored manifests; superseded and retired copies stay stored."""
-    return select_baselines(load_baselines(directory=directory).manifests, **kwargs)
+    """Select stored manifests, withholding approvals with a higher-version store problem.
+
+    When the listing itself was cut short, every approval is withheld: a newer version may be unread.
+
+    ``load_baselines`` exposes the file and reason for each store problem.
+    """
+    listing = load_baselines(directory=directory)
+    # A problem not tied to one stored file (the listing was cut short) may hide any newer version.
+    store_problem = any(_NAME.fullmatch(problem.name) is None for problem in listing.problems)
+    return tuple(
+        item
+        for item in select_baselines(listing.manifests, **kwargs)
+        if item.status is not BaselineStatus.APPROVED
+        or not (store_problem or _higher_problem_exists(listing, item.baseline_id, item.version))
+    )
 
 
 def _higher_problem_exists(listing: StoreListing, baseline_id: str, version: int) -> bool:
