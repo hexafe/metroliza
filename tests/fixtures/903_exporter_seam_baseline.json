@@ -1,0 +1,237 @@
+{
+  "provenance": {
+    "baseline_sha": "27616278c6e34f6a7a0cc6aa1548487f7db49632",
+    "baseline_dev_sha": "96a973591ce22f4759dc500805ea46e9c8854d53",
+    "pre_extraction_sha": "f438a5ec77e28a2ae0be45453aa271d1f21c342d",
+    "entry_point": "ExportDataThread.run()",
+    "pre_extraction_vs_baseline": "different",
+    "immediate_post_extraction_sha": "f34f3e78bf977df034fe9fc729934fb29da3f6d2",
+    "pre_extraction_vs_immediate_post_extraction": {
+      "standard": "equal",
+      "summary_warning": "equal",
+      "isolated_summary_warning": "equal"
+    },
+    "replay": {
+      "cwd": "/tmp",
+      "variables": {
+        "harness": "Absolute path to issue-903-close containing this replay helper",
+        "checkout": "Absolute path to tmp-903-pre, tmp-903-post, or an unpacked src tree from baseline_dev_sha",
+        "python": "Absolute path to dev/.venv/bin/python",
+        "output": "Absolute path to a separate JSON file under /tmp for each revision"
+      },
+      "command": "env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=\"$checkout/src:$harness\" \"$python\" \"$harness/tests/test_903_exporter_seam_characterization.py\" \"$checkout\" \"$output\""
+    },
+    "pre_extraction_vs_baseline_workbook_differences": {
+      "Group Analysis": {
+        "shape": {"pre_extraction": [26, 15], "baseline": [32, 15]},
+        "tables_removed": {"A17:O19": [3, 15], "A22:O23": [2, 15]},
+        "tables_added": {"A18:O20": [3, 15], "A23:E24": [2, 5], "A27:O28": [2, 15]},
+        "features": [
+          {"issue": 933, "pr": 1355, "sha": "7d6a87299571b84af2f427c72fc468b3688aa834",
+           "effect": "Added the four-row Combined sample section and the pairwise sample-count row."},
+          {"issue": 934, "pr": 1378, "sha": "c4144247468d16c954b5e5e7f68cb33ecd9c2308",
+           "effect": "Added the Capability method highlight before Descriptive stats."}
+        ]
+      },
+      "REPORT SCOPE": {
+        "shape": {"pre_extraction": [24, 2], "baseline": [25, 2]},
+        "tables_removed": {"A1:B24": [24, 2]},
+        "tables_added": {"A1:B25": [25, 2]},
+        "features": [
+          {"issue": 934, "pr": 1398, "sha": "8709d831b5f99f994c877e7440d9776adfa9182a",
+           "effect": "Added the Capability method version row to the frozen report scope."}
+        ]
+      }
+    }
+  },
+  "workbook": [
+    {
+      "name": "REF-SHARED",
+      "shape": [25, 5],
+      "tables": {"A21:E25": [5, 5]},
+      "excel_tables": {},
+      "embedded_images": 0,
+      "charts": [
+        {
+          "kind": "lineChart",
+          "grouping": "standard",
+          "anchor": "A8",
+          "series_count": 3,
+          "series": [
+            {"name": "SMOKE FEATURE - X", "name_ref": "'REF-SHARED'!$C$21",
+             "category_ref": "'REF-SHARED'!$B22:B25", "value_ref": "'REF-SHARED'!$C22:C25"},
+            {"name": "USL", "name_ref": null,
+             "category_ref": "'REF-SHARED'!$B22:B25", "value_ref": "'REF-SHARED'!$D22:D25"},
+            {"name": "LSL", "name_ref": null,
+             "category_ref": "'REF-SHARED'!$B22:B25", "value_ref": "'REF-SHARED'!$E22:E25"}
+          ],
+          "title": "SMOKE FEATURE - X",
+          "x_axis": null,
+          "y_axis": null
+        }
+      ]
+    },
+    {
+      "name": "REF-SHARED_summary",
+      "shape": [1, 2],
+      "tables": {},
+      "excel_tables": {},
+      "embedded_images": 4,
+      "charts": []
+    },
+    {
+      "name": "Report 3 (no reference)",
+      "shape": [22, 5],
+      "tables": {"A21:E22": [2, 5]},
+      "excel_tables": {},
+      "embedded_images": 0,
+      "charts": [
+        {
+          "kind": "lineChart",
+          "grouping": "standard",
+          "anchor": "A8",
+          "series_count": 3,
+          "series": [
+            {"name": "SMOKE FEATURE - X", "name_ref": "'Report 3 (no reference)'!$C$21",
+             "category_ref": "'Report 3 (no reference)'!$B22", "value_ref": "'Report 3 (no reference)'!$C22"},
+            {"name": "USL", "name_ref": null,
+             "category_ref": "'Report 3 (no reference)'!$B22", "value_ref": "'Report 3 (no reference)'!$D22"},
+            {"name": "LSL", "name_ref": null,
+             "category_ref": "'Report 3 (no reference)'!$B22", "value_ref": "'Report 3 (no reference)'!$E22"}
+          ],
+          "title": "SMOKE FEATURE - X",
+          "x_axis": null,
+          "y_axis": null
+        }
+      ]
+    },
+    {
+      "name": "Report 3 (no reference)_summary",
+      "shape": [1, 2],
+      "tables": {},
+      "excel_tables": {},
+      "embedded_images": 4,
+      "charts": []
+    },
+    {
+      "name": "MEASUREMENTS",
+      "shape": [6, 38],
+      "tables": {"A1:AL6": [6, 38]},
+      "excel_tables": {},
+      "embedded_images": 0,
+      "charts": []
+    },
+    {
+      "name": "Group Analysis",
+      "shape": [32, 15],
+      "tables": {"A5:O6": [2, 15], "A18:O20": [3, 15], "A23:E24": [2, 5], "A27:O28": [2, 15]},
+      "excel_tables": {},
+      "embedded_images": 0,
+      "charts": []
+    },
+    {
+      "name": "Group Analysis Plots",
+      "shape": [11, 15],
+      "tables": {},
+      "excel_tables": {},
+      "embedded_images": 0,
+      "charts": []
+    },
+    {
+      "name": "REPORT SCOPE",
+      "shape": [25, 2],
+      "tables": {"A1:B25": [25, 2]},
+      "excel_tables": {},
+      "embedded_images": 0,
+      "charts": []
+    }
+  ],
+  "completed": {
+    "local_outcome": "completed",
+    "status": "complete_with_omissions",
+    "signals": ["completed"],
+    "artifacts": {
+      "workbook": "complete",
+      "summary_charts": "complete",
+      "group_analysis": "partial"
+    },
+    "locations": {"workbook": "<workbook>"},
+    "warnings": {
+      "summary_sheet_warnings": [],
+      "group_analysis_warnings": [
+        "Reports without a reference remain in measurement charts, but reference-specific Group Analysis cannot compare them; complete reference metadata to include those reports in grouped comparisons."
+      ],
+      "html_dashboard_warnings": [],
+      "conversion_warnings": []
+    },
+    "summary_plot_counts": {
+      "distribution": 2,
+      "iqr": 2,
+      "histogram": 2,
+      "trend": 2
+    },
+    "plot_observability": {
+      "chart_backend_distribution": {
+        "counts": {"native": 0, "matplotlib": 8},
+        "rates": {"native": 0.0, "matplotlib": 1.0}
+      },
+      "per_chart_type_backend_distribution": {
+        "distribution": {"counts": {"native": 0, "matplotlib": 2}, "rates": {"native": 0.0, "matplotlib": 1.0}},
+        "iqr": {"counts": {"native": 0, "matplotlib": 2}, "rates": {"native": 0.0, "matplotlib": 1.0}},
+        "histogram": {"counts": {"native": 0, "matplotlib": 2}, "rates": {"native": 0.0, "matplotlib": 1.0}},
+        "trend": {"counts": {"native": 0, "matplotlib": 2}, "rates": {"native": 0.0, "matplotlib": 1.0}}
+      },
+      "high_header_cardinality_scenario": {"threshold": 64, "max_headers_per_partition": 1, "detected": false},
+      "backend_selection": {
+        "selected_mode": "matplotlib",
+        "effective_backend": "matplotlib",
+        "histogram_effective_backend": "matplotlib",
+        "distribution_effective_backend": "matplotlib",
+        "iqr_effective_backend": "matplotlib",
+        "trend_effective_backend": "matplotlib"
+      }
+    }
+  },
+  "canceled": {
+    "local_outcome": "canceled",
+    "status": "cancelled",
+    "signals": ["canceled"],
+    "artifacts": {
+      "workbook": "cancelled",
+      "summary_charts": "cancelled",
+      "group_analysis": "cancelled"
+    },
+    "locations": {},
+    "warnings": {
+      "summary_sheet_warnings": [],
+      "group_analysis_warnings": [],
+      "html_dashboard_warnings": [],
+      "conversion_warnings": []
+    },
+    "previous_workbook_preserved": true,
+    "staged_workbooks_remaining": 0
+  },
+  "fallback": {
+    "local_outcome": "completed",
+    "status": "complete_with_omissions",
+    "signals": ["completed"],
+    "artifacts": {
+      "workbook": "complete",
+      "group_analysis": "partial",
+      "google_sheet": "omitted"
+    },
+    "locations": {"workbook": "<workbook>"},
+    "warnings": {
+      "summary_sheet_warnings": [],
+      "group_analysis_warnings": [
+        "Reports without a reference remain in measurement charts, but reference-specific Group Analysis cannot compare them; complete reference metadata to include those reports in grouped comparisons."
+      ],
+      "html_dashboard_warnings": [],
+      "conversion_warnings": [
+        "Synthetic network failure"
+      ]
+    },
+    "reason": "network",
+    "message": "Google export failed; using local .xlsx fallback: <workbook> (network: Synthetic network failure)"
+  }
+}

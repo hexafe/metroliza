@@ -442,6 +442,11 @@ model.
 3. Stabilize #935 presets only after the accepted filter/group/analysis contracts.
 4. Split exporter/dashboard concentration through the #903/#904 behavior-preserving seams. Phase 4
    applies the closed #952 envelope to its workflow-specific evidence.
+   - #903 completed the local export stage seam, which owns backend outcome normalization and
+     final workbook verification. [Extraction record](https://github.com/hexafe/metroliza/pull/1353)
+   - Extract summary-sheet write coordination next. `summary_sheet_fill()` is the largest remaining
+     method in `export_data_thread.py` at about 1,100 lines and combines chart rendering, layout,
+     and worksheet writes.
 5. Reuse the closed #936 Excel and #937 offline dashboard contracts over the same result structures.
    #937 records baseline accessibility. #946 hardening and #947 recipes remain downstream.
 6. Treat #938 Google conversion as optional post-processing after local workbook validation.
