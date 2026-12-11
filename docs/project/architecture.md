@@ -236,6 +236,17 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
   embedded summary data. It does not mean "fingerprints only": filters, grouping, characteristic
   names, units, mapping ids and labels are still stored and may contain identifying text.
   `portable` may embed a bounded summary object.
+- **Sharing projection.** `project_for_sharing` emits deterministic JSON for approved or superseded
+  baselines, with `kind` set to `baseline_sharing_projection`. It keeps `baseline_id`, `version`,
+  `status`, `supersedes`, `superseded_by`, characteristic names, units and mapping IDs, and the
+  analysis method and version, plus its own `projection_version`. It omits creator and approver labels, all lifecycle timestamps,
+  dataset and schema fingerprints, the run receipt ID and the original content digest. Filters
+  and grouping stay local because their unrestricted JSON can contain identifiers or measurement
+  values. The shared `data_mode` defaults to `reference_only`. Explicit `include_summaries=True`
+  requires a portable source and shares its summary if present; the projection then says
+  `portable` even when the source has no summary. Shared comparison labels and
+  consented summaries retain their supplied values, which can include identifying text. Only
+  stored manifests carry `format_version`, and the manifest loader rejects the projection.
 - **Content digest.** Approving a draft stores a SHA-256 over the canonical JSON of the content
   fields (identity, provenance, filters, grouping, characteristics, summary, `supersedes`) and
   excludes the lifecycle fields (status, approver, approved time, `superseded_by`, retirement).
@@ -246,10 +257,13 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
 - **Lifecycle.** Functions return new objects: `approve` (draft to approved, records approver and
   time), `revise` (approved to a new draft with `version + 1` and `supersedes`), `mark_superseded`
   (needs the approved successor), `retire` and `edit_draft` (drafts only). Illegal transitions raise
-  `BaselineTransitionError`. An approved manifest never changes in place.
+  `BaselineTransitionError`. An approved manifest never changes in place. Retirement must be at or
+  after creation and, when there is an approval, at or after approval.
 - **Compatibility.** `check_compatibility` compares the baseline with a `DatasetDescriptor` and lists
-  characteristics with a changed unit, a changed mapping or missing from the dataset. It never
-  resolves anything; the caller must ask the user. `select_baselines` returns approved baselines
+  characteristics with changed units or mappings or that are missing from the dataset. It also
+  reports differences in the schema fingerprint, analysis method and method version when the
+  descriptor supplies those fields. Each discrepancy requires an explicit user decision.
+  `select_baselines` returns approved baselines
   unless superseded, retired or draft ones are requested explicitly. It returns one entry per
   `(baseline_id, version)` (the most advanced lifecycle copy) and rejects copies of one version
   whose content digests differ. A newer version that was approved displaces older approved versions
@@ -296,13 +310,24 @@ and recomputes the digest is not detected. Selection also withholds an approved 
 higher version of the same baseline is listed as a problem, or while the listing was cut short, so an
 unreadable newer file cannot reactivate an older approval.
 
-Known gaps left to later slices:
+**Comparison (first slice).** `metroliza.analytics.baseline_comparison` compares supplied sample
+statistics against a verified approved or superseded baseline after every compatibility issue has
+an explicit decision. Callers supply statistics in the baseline's unit and a digest of current
+dataset and workspace configuration provenance. The result separates the optional engineering
+verdict from the descriptive Welch-test label. A versioned input fingerprint and canonical result
+support replay verification. Dataset-wide issues (schema fingerprint, analysis method, method
+version) are decided at dataset scope: they can only be accepted as equivalent with a reason, never
+excluded, and accepted ones are recorded in `dataset_resolutions` (comparison method version 2).
 
-- The compatibility check ignores `schema_fingerprint` and the analysis method and version for now.
-- Only `approved_at >= created_at` is checked; there is no ordering check for `retired_at`.
+**Analysis bundles.** `bundle_analysis(..., baseline_manifests=...)` can add baselines to a #953
+results ZIP, but only as their default sharing projection (`reference_only`, no summary) under
+`baselines/<id>-v<version>.json`, listed in the bundle's SHA-256 index. Without the argument the ZIP
+is unchanged. Besides the checksum, the bundle verifier requires each projection to have the
+expected kind and projection version, `reference_only` with no summary, a bounded size, and a
+baseline id and version that match its member name.
 
-Not built yet: any UI, applying a baseline to an analysis, statistical comparison against a
-baseline, and import/export of baseline files. Those belong to the later #948 slices.
+Later #948 slices cover UI, applying the baseline to an analysis, import of baseline files, export
+of both dataset identities and date ranges, and distribution and capability comparisons.
 
 ## 5. Dependency direction
 
