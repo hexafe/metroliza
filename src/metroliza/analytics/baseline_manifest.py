@@ -124,6 +124,11 @@ def _optional_pattern(value: object, name: str, pattern: re.Pattern[str]) -> str
     return None if value is None else _pattern(value, name, pattern)
 
 
+def _validate_analysis_method_version(value: int) -> None:
+    if not _is_int(value) or value < 1:
+        raise _fail("analysis_method_version must be a positive integer.")
+
+
 def _timestamp(value: object, name: str) -> str:
     text = _pattern(value, name, _TIMESTAMP)
     try:
@@ -266,14 +271,22 @@ def _sorted_characteristics(values: object, name: str) -> tuple[BaselineCharacte
 
 @dataclass(frozen=True, slots=True)
 class DatasetDescriptor:
-    """What the current dataset offers: units and mapping identity per characteristic."""
+    """Current characteristics and any supplied schema and analysis provenance."""
 
     characteristics: tuple[BaselineCharacteristic, ...]
+    schema_fingerprint: str | None = field(default=None, kw_only=True)
+    analysis_method: str | None = field(default=None, kw_only=True)
+    analysis_method_version: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(
             self, "characteristics", _sorted_characteristics(self.characteristics, "descriptor")
         )
+        _optional_pattern(self.schema_fingerprint, "schema_fingerprint", _SHA256)
+        if self.analysis_method is not None:
+            _text(self.analysis_method, "analysis_method", MAX_TEXT_LENGTH)
+        if self.analysis_method_version is not None:
+            _validate_analysis_method_version(self.analysis_method_version)
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,8 +359,7 @@ def _validate_provenance(m: BaselineManifest) -> None:
     _optional_pattern(m.run_receipt_id, "run_receipt_id", _RECEIPT_ID)
     object.__setattr__(m, "characteristics", _sorted_characteristics(m.characteristics, "manifest"))
     _text(m.analysis_method, "analysis_method", MAX_TEXT_LENGTH)
-    if not _is_int(m.analysis_method_version) or m.analysis_method_version < 1:
-        raise _fail("analysis_method_version must be a positive integer.")
+    _validate_analysis_method_version(m.analysis_method_version)
     object.__setattr__(
         m, "filters_json", _normalized_json_text(m.filters_json, "filters", MAX_JSON_FIELD_BYTES)
     )
@@ -383,6 +395,11 @@ def _validate_lifecycle(m: BaselineManifest) -> None:
     _validate_status_fields(m)
     if m.approved_at is not None and m.approved_at < m.created_at:
         raise _fail("approved_at is before created_at.")
+    if m.retired_at is not None:
+        if m.retired_at < m.created_at:
+            raise _fail("retired_at is before created_at.")
+        if m.approved_at is not None and m.retired_at < m.approved_at:
+            raise _fail("retired_at is before approved_at.")
 
 
 def _validate_status_fields(m: BaselineManifest) -> None:
@@ -563,7 +580,14 @@ def retire(manifest: BaselineManifest, *, now: datetime | None = None) -> Baseli
     _require_status(
         manifest, "retire", BaselineStatus.DRAFT, BaselineStatus.APPROVED, BaselineStatus.SUPERSEDED
     )
-    return replace(manifest, status=BaselineStatus.RETIRED, retired_at=_format_time(now))
+    retired_at = _format_time(now)
+    earliest = max(manifest.created_at, manifest.approved_at or manifest.created_at)
+    if retired_at < earliest:
+        raise BaselineTransitionError(
+            f"Cannot retire version {manifest.version} at {retired_at}: it was created or "
+            f"approved at {earliest}. Check the clock and retire it later."
+        )
+    return replace(manifest, status=BaselineStatus.RETIRED, retired_at=retired_at)
 
 
 # --------------------------------------------------------------------------- selection
@@ -654,10 +678,15 @@ class CompatibilityIssueKind(StrEnum):
     UNIT_CHANGED = "unit_changed"
     MAPPING_CHANGED = "mapping_changed"
     MISSING_IN_DATASET = "missing_in_dataset"
+    SCHEMA_FINGERPRINT_CHANGED = "schema_fingerprint_changed"
+    ANALYSIS_METHOD_CHANGED = "analysis_method_changed"
+    ANALYSIS_METHOD_VERSION_CHANGED = "analysis_method_version_changed"
 
 
 @dataclass(frozen=True, slots=True)
 class CompatibilityIssue:
+    """For a dataset-wide issue, ``characteristic`` names the provenance field."""
+
     characteristic: str
     kind: CompatibilityIssueKind
     baseline_value: str | None
@@ -680,7 +709,7 @@ class CompatibilityResult:
 def check_compatibility(
     manifest: BaselineManifest, dataset: DatasetDescriptor
 ) -> CompatibilityResult:
-    """List baseline characteristics whose unit or mapping differs, or that are missing."""
+    """Report characteristic and supplied provenance discrepancies for explicit resolution."""
     _require_manifest(manifest)
     if type(dataset) is not DatasetDescriptor:
         raise _fail("A DatasetDescriptor is required.")
@@ -710,6 +739,22 @@ def check_compatibility(
                     found.mapping_id,
                 )
             )
+    for name, kind, baseline_value, current_value in (
+        (
+            "schema_fingerprint", CompatibilityIssueKind.SCHEMA_FINGERPRINT_CHANGED,
+            manifest.schema_fingerprint, dataset.schema_fingerprint,
+        ),
+        (
+            "analysis_method", CompatibilityIssueKind.ANALYSIS_METHOD_CHANGED,
+            manifest.analysis_method, dataset.analysis_method,
+        ),
+        (
+            "analysis_method_version", CompatibilityIssueKind.ANALYSIS_METHOD_VERSION_CHANGED,
+            manifest.analysis_method_version, dataset.analysis_method_version,
+        ),
+    ):
+        if current_value is not None and current_value != baseline_value:
+            issues.append(CompatibilityIssue(name, kind, str(baseline_value), str(current_value)))
     known = {item.name for item in manifest.characteristics}
     extra = tuple(sorted(name for name in current if name not in known))
     return CompatibilityResult(manifest.ref, tuple(issues), extra)
