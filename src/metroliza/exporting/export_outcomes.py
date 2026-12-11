@@ -165,6 +165,18 @@ _KNOWN_DIAGNOSTIC_ID = re.compile(
     r"^(?:terminal_failure|summary_chart-\d+|dashboard-\d+|"
     r"google_conversion-\d+|google_fallback|diagnostic-\d+)$"
 )
+_GROUP_ANALYSIS_DIAGNOSTIC_CODES = frozenset({
+    "forced_multi_reference_scope_mismatch",
+    "forced_single_reference_scope_mismatch",
+    "group_analysis_failed",
+    "grouping_not_applied",
+    "insufficient_groups",
+    "missing_numeric_meas",
+    "missing_reference_metadata",
+    "no_comparable_metrics",
+    "no_eligible_metrics",
+    "reports_missing_reference",
+})
 _SAFE_DETAIL_KEYS = {
     "chart": "chart",
     "code": "code",
@@ -348,6 +360,9 @@ def sanitize_export_diagnostics(value) -> str:
             continue
         prefix, separator, payload = line.partition(":")
         diagnostic_id = prefix.strip() if separator else ""
+        if diagnostic_id in _GROUP_ANALYSIS_DIAGNOSTIC_CODES:
+            safe_lines.append(f"{diagnostic_id}: detail=redacted")
+            continue
         if not _KNOWN_DIAGNOSTIC_ID.fullmatch(diagnostic_id):
             diagnostic_id = f"diagnostic-{index}"
             payload = line
@@ -920,7 +935,7 @@ def build_export_run_message(result: ExportRunResult) -> tuple[str, str, str]:
     return result.level, result.title, "\n".join(lines)
 
 
-def format_export_diagnostics(result: ExportRunResult) -> str:
+def format_export_diagnostics(result: ExportRunResult, *, group_analysis_diagnostics=()) -> str:
     """Return copyable technical details kept out of primary completion copy."""
 
     lines = list(result.diagnostics)
@@ -929,4 +944,9 @@ def format_export_diagnostics(result: ExportRunResult) -> str:
             lines.append(render_export_failure(result.failure_diagnostic))
         except Exception:
             pass
+    for diagnostic in _detail_values(group_analysis_diagnostics):
+        if isinstance(diagnostic, Mapping):
+            code = _safe_diagnostic_value(diagnostic.get("code"))
+            if code in _GROUP_ANALYSIS_DIAGNOSTIC_CODES:
+                lines.append(f"{code}: detail=redacted")
     return sanitize_export_diagnostics("\n".join(lines))

@@ -304,7 +304,7 @@ def test_report_grouping_rules_save_reopen_and_export_real_outputs(database, sel
         assert export._build_export_request().grouping_df == preview.assignments
 
         worker = ExportDataThread(request)
-        original_analysis = report_group_analysis.analyze_report_groups
+        original_analysis = report_group_analysis.run_report_group_analysis
         analyzed_groups = []
 
         def capture_analysis(prepared, **kwargs):
@@ -312,7 +312,7 @@ def test_report_grouping_rules_save_reopen_and_export_real_outputs(database, sel
             analyzed_groups.append(set(zip(rows["REPORT_ID"], rows["GROUP"], strict=True)))
             return original_analysis(prepared, **kwargs)
 
-        monkeypatch.setattr(report_group_analysis, "analyze_report_groups", capture_analysis)
+        monkeypatch.setattr(report_group_analysis, "run_report_group_analysis", capture_analysis)
         failures = []
         worker.error_occurred.connect(failures.append)
         source_bytes = database.read_bytes()

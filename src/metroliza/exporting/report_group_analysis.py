@@ -31,6 +31,41 @@ class ReportGroupAnalysisPreview:
     workbook_sheet_name: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class ReportGroupAnalysisDiagnostic:
+    """A stable Reports analysis code with display copy and optional domain context."""
+
+    code: str
+    message: str
+    context: tuple[tuple[str, str | int], ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, 'context', tuple(
+            (key, value if type(value) is int else str(value)) for key, value in self.context
+        ))
+
+
+@dataclass(frozen=True, slots=True)
+class ReportGroupAnalysisResult:
+    """The rendering payload, its Reports-level warnings, and any reason analysis skipped."""
+
+    payload: dict
+    warnings: tuple[ReportGroupAnalysisDiagnostic, ...]
+    skip: ReportGroupAnalysisDiagnostic | None = None
+
+    @property
+    def diagnostics(self) -> tuple[ReportGroupAnalysisDiagnostic, ...]:
+        """Include a skip reason once, even when it also serves as a warning."""
+        if self.skip is not None and self.skip not in self.warnings:
+            return (self.skip, *self.warnings)
+        return self.warnings
+
+    @property
+    def warning_messages(self) -> list[str]:
+        """Project the existing warning text in its original order."""
+        return [warning.message for warning in self.warnings]
+
+
 def _preview_label(value):
     text = str(value or "Unavailable")
     if len(text) > _PREVIEW_LABEL_LIMIT:
@@ -129,14 +164,18 @@ def prepare_report_group_analysis(
     )
 
 
-def analyze_report_groups(
+def run_report_group_analysis(
     prepared: ReportGroupAnalysisInput, *, alias_db_path=None, alias_connection=None,
     group_descriptors=(), progress_callback=None, should_cancel=None,
-) -> tuple[dict, list[str]]:
-    """Build the existing analysis payload and the Reports scope warnings."""
+) -> ReportGroupAnalysisResult:
+    """Build the analysis payload and expose Reports warnings and skips as diagnostics."""
     if prepared.has_unmatched_assignments:
         payload = _unmatched_assignments_payload(prepared.analysis_level, prepared.requested_scope)
-        return payload, [payload['skip_reason']['message']]
+        reason = payload['skip_reason']
+        skip = ReportGroupAnalysisDiagnostic(
+            reason['code'], reason['message'], (('requested_scope', prepared.requested_scope),),
+        )
+        return ReportGroupAnalysisResult(payload, (skip,), skip)
 
     from metroliza.analytics.group_analysis_service import (
         LARGE_EXPORT_DISTRIBUTION_FIT_POLICY,
@@ -157,23 +196,45 @@ def analyze_report_groups(
         include_pooled_descriptive_stats=True,
         group_descriptors=group_descriptors,
     )
+    scope_context = (('requested_scope', prepared.requested_scope),)
     warnings = []
     if not payload.get('metric_rows'):
-        warnings.append(
+        warnings.append(ReportGroupAnalysisDiagnostic(
+            'no_comparable_metrics',
             'Group Analysis has no metric with measurements from two groups '
-            'in the selected reference scope; review group assignments.'
-        )
+            'in the selected reference scope; review group assignments.',
+            scope_context,
+        ))
     if prepared.has_missing_reference:
-        warnings.append(
+        warnings.append(ReportGroupAnalysisDiagnostic(
+            'reports_missing_reference',
             'Reports without a reference remain in measurement charts, but '
             'reference-specific Group Analysis cannot compare them; complete '
-            'reference metadata to include those reports in grouped comparisons.'
-        )
+            'reference metadata to include those reports in grouped comparisons.',
+            scope_context,
+        ))
+    reason = payload.get('skip_reason')
+    skip = ReportGroupAnalysisDiagnostic(
+        reason['code'], reason['message'], tuple(reason['diagnostics'].items()),
+    ) if reason else None
+    result = ReportGroupAnalysisResult(payload, tuple(warnings), skip)
     if warnings:
         warning_summary = payload.setdefault('diagnostics', {}).setdefault(
             'warning_summary', {'count': 0, 'messages': []}
         )
-        warning_summary['messages'] = [*warning_summary.get('messages', []), *warnings]
+        warning_summary['messages'] = [*warning_summary.get('messages', []), *result.warning_messages]
         # The count also includes skipped metrics, so add to it rather than recounting the messages.
         warning_summary['count'] = int(warning_summary.get('count') or 0) + len(warnings)
-    return payload, warnings
+    return result
+
+
+def analyze_report_groups(
+    prepared: ReportGroupAnalysisInput, *, alias_db_path=None, alias_connection=None,
+    group_descriptors=(), progress_callback=None, should_cancel=None,
+) -> tuple[dict, list[str]]:
+    """Adapt the structured result for callers that still take a list of warning strings."""
+    result = run_report_group_analysis(
+        prepared, alias_db_path=alias_db_path, alias_connection=alias_connection,
+        group_descriptors=group_descriptors, progress_callback=progress_callback, should_cancel=should_cancel,
+    )
+    return result.payload, result.warning_messages

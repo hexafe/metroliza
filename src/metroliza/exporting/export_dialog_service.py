@@ -184,7 +184,10 @@ def build_export_completion_diagnostics(
         cancelled=cancelled,
         terminal_failure=terminal_failure,
     )
-    return format_export_diagnostics(result)
+    return format_export_diagnostics(
+        result,
+        group_analysis_diagnostics=dict(completion_metadata or {}).get("group_analysis_diagnostics"),
+    )
 
 
 def build_export_directory_link_line(excel_file):
