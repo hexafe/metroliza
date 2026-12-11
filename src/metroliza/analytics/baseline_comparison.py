@@ -6,7 +6,8 @@ Standard deviations must be sample SDs (ddof=1).
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from hashlib import sha256
 from math import isfinite
 from numbers import Real
@@ -17,10 +18,10 @@ from scipy.stats import ttest_ind_from_stats
 from .baseline_manifest import (
     MAX_TEXT_LENGTH, BaselineError, BaselineManifest, BaselineRef, BaselineStatus,
     BaselineValidationError, CompatibilityIssue, CompatibilityIssueKind, DatasetDescriptor,
-    _pattern, _require_status, _SHA256, _text, check_compatibility, to_json_text,
+    _data_range_payload, _pattern, _require_status, _SHA256, _text, check_compatibility, to_json_text,
 )
 
-COMPARISON_METHOD_VERSION = 2
+COMPARISON_METHOD_VERSION = 3
 _COMPARISON_JSON_LIMIT = 16 * 1024 * 1024  # Includes characteristic and dataset-wide issue records.
 _DATASET_WIDE_ISSUE_KINDS = frozenset({
     CompatibilityIssueKind.SCHEMA_FINGERPRINT_CHANGED,
@@ -146,6 +147,23 @@ class CharacteristicComparison:
 
 
 @dataclass(frozen=True, slots=True)
+class DatasetIdentity:
+    """Local identity and supplied data coverage for one comparison input."""
+
+    dataset_fingerprint: str | None
+    schema_fingerprint: str | None
+    data_from: datetime | None
+    data_through: datetime | None
+
+    def to_payload(self) -> dict[str, str | None]:
+        return {
+            "dataset_fingerprint": self.dataset_fingerprint,
+            "schema_fingerprint": self.schema_fingerprint,
+            **_data_range_payload(self.data_from, self.data_through),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ComparisonResult:
     baseline: BaselineRef
     fingerprint: str
@@ -156,9 +174,14 @@ class ComparisonResult:
     excluded_resolutions: tuple[IssueResolution, ...]
     extra_characteristics: tuple[str, ...]
     dataset_resolutions: tuple[IssueResolution, ...] = ()
+    baseline_dataset: DatasetIdentity = field(kw_only=True)
+    current_dataset: DatasetIdentity = field(kw_only=True)
 
     def to_json_bytes(self) -> bytes:
-        return to_json_text(asdict(self), "comparison result", _COMPARISON_JSON_LIMIT).encode("utf-8")
+        payload = asdict(self)
+        payload["baseline_dataset"] = self.baseline_dataset.to_payload()
+        payload["current_dataset"] = self.current_dataset.to_payload()
+        return to_json_text(payload, "comparison result", _COMPARISON_JSON_LIMIT).encode("utf-8")
 
 
 def _resolve(
@@ -234,10 +257,12 @@ def _compare_characteristic(
 
 
 def _fingerprint(inputs: ComparisonInputs, rows: dict[str, CharacteristicStatistics]) -> str:
+    dataset = asdict(inputs.dataset)
+    dataset.update(_data_range_payload(inputs.dataset.data_from, inputs.dataset.data_through))
     payload = {
         "baseline": inputs.manifest.ref,
         "content_digest": inputs.manifest.content_digest,
-        "dataset": asdict(inputs.dataset),
+        "dataset": dataset,
         "current_provenance_digest": inputs.current_provenance_digest,
         "statistics": [asdict(rows[name]) for name in sorted(rows)],
         "resolutions": [asdict(record) for record in sorted(
@@ -266,10 +291,17 @@ def compare_baseline(inputs: ComparisonInputs) -> ComparisonResult:
         for name, unit in units.items() if name not in excluded
     )
     excluded_names = tuple(sorted(excluded))
+    dataset = inputs.dataset
     return ComparisonResult(
         manifest.ref, _fingerprint(inputs, rows), COMPARISON_METHOD_VERSION, inputs.alpha, compared,
         excluded_names, tuple(record for name in excluded_names for record in characteristic_resolutions[name]),
         compatibility.extra_characteristics, dataset_resolutions,
+        baseline_dataset=DatasetIdentity(
+            manifest.dataset_fingerprint, manifest.schema_fingerprint, manifest.data_from, manifest.data_through,
+        ),
+        current_dataset=DatasetIdentity(
+            dataset.dataset_fingerprint, dataset.schema_fingerprint, dataset.data_from, dataset.data_through,
+        ),
     )
 
 
