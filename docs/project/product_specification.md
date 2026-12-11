@@ -730,6 +730,9 @@ requires the recipe definition ID, recipe format version and recipe method versi
 the analysis and source facts from earlier revisions when available. Application version comes
 from the run.
 The version of the analysis method changes when the calculation or population contract changes.
+`Capability method version` covers capability calculations and distribution fitting and changes
+when either convention changes. It is an optional field of revisions 2 to 4, written wherever the
+analysis method version is, and its absence in an older export means unknown.
 The scope schema version tracks changes to the report metadata fields. Older outputs remain
 readable with their original fields. A missing method version in an older export is unknown.
 
