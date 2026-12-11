@@ -69,7 +69,7 @@ PYTHONPATH=src python -B -m metroliza.app.cli analyze-reports "job.json" --json
 ```
 
 Supply a UTF-8 JSON file (a byte-order mark, as Windows PowerShell 5 writes, is accepted)
-with measurements you have already selected and the group
+with measurements you have already selected and a group assignment entry
 for each report. The command uses the same Group Analysis calculation as Reports.
 It reads the job file and returns a result on stdout, without opening a database,
 applying saved workspace filters or grouping rules, looking up characteristic
@@ -94,7 +94,14 @@ aliases, or generating an export. Omit `--json` for a summary in the terminal.
 Choose `light` or `standard` for `analysis_level` and `single_reference`,
 `multi_reference` or `auto` for `reference_scope`. `auto` uses the number of
 known references to choose the scope. List exactly one assignment per selected
-report and use two to twelve distinct group names. `POPULATION` is reserved.
+report and use one to twelve distinct group names. As in Reports, names that differ
+only in letter case or Unicode form (for example full-width letters) count as the
+same name and are refused. Set `"GROUP": null` for an
+unassigned report. As in Reports, these reports form the default population,
+which is compared like a group but does not count toward the twelve names, so one
+named group can be compared with the unassigned reports. At least two groups are
+needed in total. The names `POPULATION`, `Population points` and `Ungrouped` are
+reserved in any letter case or Unicode form.
 Report IDs are positive integers up to 2⁶³ − 1. Multiple measurements for one
 report must use the same reference. Use `null` for a missing reference, axis,
 reading or specification value. Numeric values must be finite JSON numbers.
@@ -110,7 +117,8 @@ few samples for a statistical test. Default output omits paths, names and measur
 With `--json --include-statistics`, `statistics` lists the descriptive metrics in
 analysis order with a `pairwise_eligible` flag and Reports' `n` and `mean` for each
 group. `group_number` starts at 1 and follows the first occurrence of each group
-in `assignments`. Reports rounds available means to three decimal places, so a
+in `assignments`, with all null assignments sharing one group number.
+Reports rounds available means to three decimal places, so a
 small nonzero reading in a group with `n` of 1 can have a displayed mean of `0.0`.
 `mean_status` is `unavailable` when `mean` is `null`, and `available` for a
 numeric mean, including `0.0`.
