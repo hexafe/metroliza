@@ -20,8 +20,13 @@ from .baseline_manifest import (
     _pattern, _require_status, _SHA256, _text, check_compatibility, to_json_text,
 )
 
-COMPARISON_METHOD_VERSION = 1
-_COMPARISON_JSON_LIMIT = 16 * 1024 * 1024  # Includes up to two issue records per characteristic.
+COMPARISON_METHOD_VERSION = 2
+_COMPARISON_JSON_LIMIT = 16 * 1024 * 1024  # Includes characteristic and dataset-wide issue records.
+_DATASET_WIDE_ISSUE_KINDS = frozenset({
+    CompatibilityIssueKind.SCHEMA_FINGERPRINT_CHANGED,
+    CompatibilityIssueKind.ANALYSIS_METHOD_CHANGED,
+    CompatibilityIssueKind.ANALYSIS_METHOD_VERSION_CHANGED,
+})
 
 
 class UnresolvedCompatibilityError(BaselineValidationError):
@@ -150,6 +155,7 @@ class ComparisonResult:
     excluded: tuple[str, ...]
     excluded_resolutions: tuple[IssueResolution, ...]
     extra_characteristics: tuple[str, ...]
+    dataset_resolutions: tuple[IssueResolution, ...] = ()
 
     def to_json_bytes(self) -> bytes:
         return to_json_text(asdict(self), "comparison result", _COMPARISON_JSON_LIMIT).encode("utf-8")
@@ -157,7 +163,7 @@ class ComparisonResult:
 
 def _resolve(
     issues: tuple[CompatibilityIssue, ...], resolutions: tuple[IssueResolution, ...]
-) -> tuple[set[str], dict[str, list[IssueResolution]]]:
+) -> tuple[set[str], dict[str, list[IssueResolution]], tuple[IssueResolution, ...]]:
     records = {record.issue: record for record in resolutions}
     if len(records) != len(resolutions):
         raise BaselineValidationError("Duplicate compatibility resolution.")
@@ -167,9 +173,18 @@ def _resolve(
         raise BaselineValidationError("Stale resolution does not match a current compatibility issue.")
     excluded: set[str] = set()
     by_characteristic: dict[str, list[IssueResolution]] = {}
+    dataset_resolutions: list[IssueResolution] = []
     for issue in issues:
-        name = issue.characteristic
         record = records[issue]
+        if issue.kind in _DATASET_WIDE_ISSUE_KINDS:
+            if record.decision == "exclude":
+                raise BaselineValidationError(
+                    "This dataset-wide change cannot be excluded. "
+                    "Accept it as equivalent with a reason or use a matching baseline."
+                )
+            dataset_resolutions.append(record)
+            continue
+        name = issue.characteristic
         by_characteristic.setdefault(name, []).append(record)
         if record.decision == "exclude":
             excluded.add(name)
@@ -179,7 +194,7 @@ def _resolve(
             raise UnitChangeResolutionError(
                 f"Unit change for {name} requires conversion. The characteristic must be excluded."
             )
-    return excluded, by_characteristic
+    return excluded, by_characteristic, tuple(sorted(dataset_resolutions, key=lambda record: record.issue.kind))
 
 
 def _welch(row: CharacteristicStatistics, shift: float, alpha: float) -> StatisticalResult:
@@ -239,7 +254,7 @@ def compare_baseline(inputs: ComparisonInputs) -> ComparisonResult:
     manifest = inputs.manifest
     _require_status(manifest, "compare", BaselineStatus.APPROVED, BaselineStatus.SUPERSEDED)
     compatibility = check_compatibility(manifest, inputs.dataset)
-    excluded, resolutions = _resolve(compatibility.issues, inputs.resolutions)
+    excluded, characteristic_resolutions, dataset_resolutions = _resolve(compatibility.issues, inputs.resolutions)
     units = {item.name: item.unit for item in manifest.characteristics}
     rows = {row.characteristic: row for row in inputs.statistics}
     if len(rows) != len(inputs.statistics) or rows.keys() - units.keys():
@@ -247,14 +262,14 @@ def compare_baseline(inputs: ComparisonInputs) -> ComparisonResult:
     if missing := units.keys() - rows.keys() - excluded:
         raise BaselineValidationError(f"Missing statistics for: {', '.join(sorted(missing))}.")
     compared = tuple(
-        _compare_characteristic(unit, rows[name], inputs.alpha, tuple(resolutions.get(name, ())))
+        _compare_characteristic(unit, rows[name], inputs.alpha, tuple(characteristic_resolutions.get(name, ())))
         for name, unit in units.items() if name not in excluded
     )
     excluded_names = tuple(sorted(excluded))
     return ComparisonResult(
         manifest.ref, _fingerprint(inputs, rows), COMPARISON_METHOD_VERSION, inputs.alpha, compared,
-        excluded_names, tuple(record for name in excluded_names for record in resolutions[name]),
-        compatibility.extra_characteristics,
+        excluded_names, tuple(record for name in excluded_names for record in characteristic_resolutions[name]),
+        compatibility.extra_characteristics, dataset_resolutions,
     )
 
 

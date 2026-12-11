@@ -176,7 +176,7 @@ def test_replay_checks_identity_inputs_method_and_output(inputs, monkeypatch):
         bc.verify_comparison(replace(result, excluded=("A",)).to_json_bytes(), inputs)
     with pytest.raises(bc.ComparisonMismatchError):
         bc.verify_comparison(replace(result, fingerprint="0" * 64).to_json_bytes(), inputs)
-    monkeypatch.setattr(bc, "COMPARISON_METHOD_VERSION", 2)
+    monkeypatch.setattr(bc, "COMPARISON_METHOD_VERSION", result.method_version + 1)
     with pytest.raises(bc.ComparisonMismatchError):
         bc.verify_comparison(stored, inputs)
 
