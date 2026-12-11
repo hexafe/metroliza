@@ -56,6 +56,24 @@ must have an alert from the configured specification rule.
 | Missing values and reset | Skip missing values according to the input contract and keep counters or warnings for skipped live rows. A fresh replay starts with empty rolling history. Live restart resumes the durable source and consumer checkpoints, and rolling detection reconstructs its history from persisted samples. The stream validity and offset rules apply during a deliberate reset or reseed. |
 | Alert evidence | New built-in alerts retain source, sample, signal, detector and algorithm identities alongside observed value, threshold, severity and explanation. Versioned `detector_evidence` in the event context preserves effective decision parameters and their deterministic SHA-256 revision. Specification limits keep the nominal value in the existing expected-value field where the scorer uses it. The evidence identifies the trigger sample, stored baseline, rolling history or source observation window as applicable. Rolling evidence lists the configured partition fields and records the actual segment digest, count, last sample and timestamp, and a digest of the ordered values. Earlier events retain their original evidence. |
 
+### Supported alert kinds
+
+| Detector key | Evidence shown in Event details | Saved configuration fields | Algorithm version |
+| --- | --- | --- | --- |
+| `spec_limits` | Observed value and the breached lower or upper specification or warning limit. The decision window is the triggering sample. | `lsl`, `usl`, `lower_warning`, `upper_warning`, `warning_severity` | 1 |
+| `iqr` | Observed value and lower and upper IQR fences. The decision window shows the saved baseline version, interval and sample count when recorded. | `min_n`, `fence_multiplier` | 1 |
+| `mad_zscore` | Observed value, robust z-score and absolute score limit. The decision window shows the saved baseline version, interval and sample count when recorded. | `min_n`, `threshold`, `scale` | 1 |
+| `rolling_zscore` | Observed value, rolling z-score and absolute score limit. The decision window shows the prior sample count, last sample ID and time when recorded, and ordered history digest. | `min_n`, `threshold`, `max_window`, `segment_fields` | 1 |
+| `stale_source` | Seconds since the last sample, warning and major age limits, last sample time and evaluation time. | `warning_seconds`, `major_seconds` | 1 |
+
+These alerts use evidence schema version 1. The SHA-256 configuration revision identifies
+the saved detector key, algorithm version and effective parameters. Event details and the
+exported HTML dashboard display the saved explanation and configuration provenance. Older
+alerts without a saved configuration display “detector configuration not recorded (alert
+saved by an older version)” alongside their saved explanation.
+
+### Input modes
+
 | Input mode | Ordering, recovery and tradeoff |
 | --- | --- |
 | Ordered CSV replay | A repeatable local fixture and a bounded batch size support detector comparisons. The file is already ordered and acquisition lateness is outside this path. |

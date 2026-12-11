@@ -20,6 +20,10 @@ from metroliza.reports.db import run_transaction_with_retry, sqlite_connection_s
 _SEVERITY_RANKS = {"info": 1, "warning": 2, "major": 3, "critical": 4}
 _SEVERITY_BY_RANK = {rank: severity for severity, rank in _SEVERITY_RANKS.items()}
 _MAX_EVENT_CONTEXT_BYTES = 16 * 1024
+_BOUNDED_DECISION_CONTEXT = (
+    f"CASE WHEN length(CAST(events.context_json AS BLOB)) <= {_MAX_EVENT_CONTEXT_BYTES} "
+    "THEN CAST(events.context_json AS BLOB) END"
+)
 _DECISION_WINDOW_FIELDS = {
     "trigger_sample": (),
     "stored_baseline": ("version", "start", "end", "count"),
@@ -58,6 +62,9 @@ class DashboardAnomalyEvent:
     revision: str | None = None
     work_order: str | None = None
     batch_lot: str | None = None
+    algorithm_version: int | None = None
+    configuration_revision: str | None = None
+    configuration_unreadable: bool = False
 
 
 @dataclass(frozen=True)
@@ -69,6 +76,7 @@ class OpenAnomalyDecisionEvidence:
     configuration_revision: str | None = None
     window_kind: str | None = None
     window_fields: tuple[tuple[str, str | int], ...] = ()
+    configuration_unreadable: bool = False
 
 
 @dataclass(frozen=True)
@@ -183,7 +191,7 @@ class RealtimeDashboardService:
             params.append(_positive_limit(limit))
             cursor.execute(
                 f"""
-                {_DASHBOARD_EVENT_SELECT}
+                {_DASHBOARD_EVENT_SUMMARY_SELECT}
                 WHERE {' AND '.join(where)}
                 ORDER BY events.event_time DESC, events.id DESC
                 LIMIT ?
@@ -292,7 +300,7 @@ class RealtimeDashboardService:
             params.append(_positive_limit(limit))
             cursor.execute(
                 f"""
-                {_DASHBOARD_EVENT_SELECT}
+                {_DASHBOARD_EVENT_SUMMARY_SELECT}
                 WHERE {' AND '.join(where)}
                 ORDER BY events.event_time DESC, events.id DESC
                 LIMIT ?
@@ -624,7 +632,7 @@ _RECENT_SIGNAL_TIMELINE_SQL = """
 """
 
 
-_DASHBOARD_EVENT_SELECT = """
+_DASHBOARD_EVENT_SELECT_TEMPLATE = """
     SELECT
         events.id,
         events.sample_id,
@@ -651,12 +659,16 @@ _DASHBOARD_EVENT_SELECT = """
         samples.part_number,
         samples.revision,
         samples.work_order,
-        samples.batch_lot
+        samples.batch_lot{extra_columns}
     FROM industrial_anomaly_events AS events
     JOIN industrial_samples AS samples ON samples.id = events.sample_id
     JOIN industrial_signal_definitions AS signals ON signals.id = events.signal_id
     JOIN industrial_source_profiles AS profiles ON profiles.id = samples.source_profile_id
 """
+_DASHBOARD_EVENT_SUMMARY_SELECT = _DASHBOARD_EVENT_SELECT_TEMPLATE.format(extra_columns="")
+_DASHBOARD_EVENT_SELECT = _DASHBOARD_EVENT_SELECT_TEMPLATE.format(
+    extra_columns=f", {_BOUNDED_DECISION_CONTEXT}",
+)
 
 
 def _dashboard_snapshot_from_cursor(
@@ -676,7 +688,7 @@ def _dashboard_snapshot_from_cursor(
         """,
         (open_event_limit,),
     )
-    open_events = [_dashboard_event_from_row(row) for row in cursor.fetchall()]
+    open_events = [_dashboard_event_from_row(row) for row in cursor]
 
     source_health = _source_lag_health_from_cursor(
         cursor,
@@ -1043,7 +1055,7 @@ def _snapshot_recent_events(
         """,
         (*signal_ids, limit),
     )
-    for row in cursor.fetchall():
+    for row in cursor:
         event = _dashboard_event_from_row(row)
         events_by_signal[event.signal_id].append(event)
     return events_by_signal
@@ -1099,6 +1111,8 @@ def _positive_lag_limit(value: float) -> float:
 
 
 def _dashboard_event_from_row(row) -> DashboardAnomalyEvent:
+    # Only export queries project the bounded context. Review fetches it for the selected row.
+    decision = _decode_anomaly_decision(row[10], row[26]) if len(row) > 26 else OpenAnomalyDecisionEvidence()
     return DashboardAnomalyEvent(
         id=int(row[0]),
         sample_id=int(row[1]),
@@ -1126,6 +1140,9 @@ def _dashboard_event_from_row(row) -> DashboardAnomalyEvent:
         revision=row[23],
         work_order=row[24],
         batch_lot=row[25],
+        algorithm_version=decision.algorithm_version,
+        configuration_revision=decision.configuration_revision,
+        configuration_unreadable=decision.configuration_unreadable,
     )
 
 
@@ -1161,19 +1178,22 @@ def _decision_digest(value):
 
 def _decode_anomaly_decision(detector_key, stored_context):
     try:
-        parsed = from_json(stored_context, {})
+        parsed = from_json(stored_context, None)
     except RecursionError:
-        parsed = {}
+        parsed = None
+    if isinstance(parsed, dict) and "detector_evidence" not in parsed:
+        return OpenAnomalyDecisionEvidence()
+    unreadable = OpenAnomalyDecisionEvidence(configuration_unreadable=True)
     evidence = parsed.get("detector_evidence") if isinstance(parsed, dict) else None
     if not isinstance(evidence, dict) or type(evidence.get("schema_version")) is not int or evidence["schema_version"] != 1:
-        return OpenAnomalyDecisionEvidence()
+        return unreadable
     configuration = evidence.get("configuration")
     if not isinstance(configuration, dict) or configuration.get("detector") != detector_key:
-        return OpenAnomalyDecisionEvidence()
+        return unreadable
     version = configuration.get("algorithm_version")
     algorithm = _decision_text(detector_key)
     if algorithm is None or type(version) is not int or not 1 <= version <= 2**63 - 1:
-        return OpenAnomalyDecisionEvidence()
+        return unreadable
     kind, fields = _decision_window(evidence.get("window"))
     return OpenAnomalyDecisionEvidence(
         algorithm, version, _decision_digest(evidence.get("configuration_revision")), kind, fields,

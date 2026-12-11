@@ -553,7 +553,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "6f7e178a1e4d77368b99b47849c6407a58e2eb5cb1e4ff40cbf2a318e94bccdc",
+      "fingerprint": "e391860180a21ede868cd43a18e13e31a63ee9bf72b72ac52c51e73217f18fbb",
       "test_id": "B608",
       "path": "src/metroliza/industrial/realtime/realtime_dashboard_service.py",
       "owner": "Security review",
@@ -562,7 +562,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "2501f72b1dc1c34a0b82746341a493cee2475bc6906f95592364255a0a5f61be",
+      "fingerprint": "e27ff290e997137e034632995fc06f25098d275c647b2db466cd3ccb11a85b4e",
       "test_id": "B608",
       "path": "src/metroliza/industrial/realtime/realtime_dashboard_service.py",
       "owner": "Security review",
@@ -571,7 +571,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "d5a7296cbf84e81683b5fc76faf68ef16cabffceb4a86cfe3acbf762547f08a3",
+      "fingerprint": "ca4644fadd3e1b039b6150b4c3d8372ce68cbc70226c597123ee0859faddb77e",
       "test_id": "B608",
       "path": "src/metroliza/industrial/realtime/realtime_dashboard_service.py",
       "owner": "Security review",
@@ -580,7 +580,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "fdd9abcf66b014b7e25b33ce01d38037537644e5040d42a195d28d476c006cb6",
+      "fingerprint": "742b448d2844f04b6180ffa3b41c1321e21a9999f36637b677a98a0af372341c",
       "test_id": "B608",
       "path": "src/metroliza/industrial/realtime/realtime_dashboard_service.py",
       "owner": "Security review",
@@ -589,7 +589,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "34bd8df9318e406f3f8fcf4674c9ff48c1745fe26d7b23e5cf9c0606572b6318",
+      "fingerprint": "476c2d7d04f9c90ea2eba0cf6e88ccc16e17fd701e383436b2cf3b22ef61e54a",
       "test_id": "B608",
       "path": "src/metroliza/industrial/realtime/realtime_dashboard_service.py",
       "owner": "Security review",
@@ -598,7 +598,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "2d47a01990d53b0284deec3c58cea39ec1cec0273f0dda22bf4a08af64e4f459",
+      "fingerprint": "0a55dcd044b7aeec863866146f904755a8528396ad567409b79e2a36cef6be5d",
       "test_id": "B608",
       "path": "src/metroliza/industrial/realtime/realtime_dashboard_service.py",
       "owner": "Security review",

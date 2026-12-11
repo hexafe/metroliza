@@ -18,6 +18,7 @@ from metroliza.charts.dashboard_html_controls import (
     render_dashboard_snapshot_metadata,
     resolve_dashboard_freshness,
 )
+from metroliza.industrial.realtime.alert_evidence import detector_configuration_lines
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,9 @@ class DashboardAnomalyEvent:
     expected_value: float | None = None
     score: float | None = None
     status: str = "open"
+    algorithm_version: int | None = None
+    configuration_revision: str | None = None
+    configuration_unreadable: bool = False
 
 
 @dataclass(frozen=True)
@@ -429,6 +433,7 @@ def _normalize_event(
 
     signal_id = _to_int(_field(raw, "signal_id")) or default_signal_id
     signal_key = _raw_text(_field(raw, "signal_key"), default=default_signal_key)
+    algorithm_version = _field(raw, "algorithm_version")
     return DashboardAnomalyEvent(
         event_id=_to_int(_field(raw, "event_id", "id")),
         sample_id=_to_int(_field(raw, "sample_id")),
@@ -442,6 +447,9 @@ def _normalize_event(
         score=_to_float(_field(raw, "score")),
         explanation=_raw_text(_field(raw, "explanation", "message", "detail"), default=""),
         status=_raw_text(_field(raw, "status"), default="open").lower(),
+        algorithm_version=algorithm_version if type(algorithm_version) is int and algorithm_version > 0 else None,
+        configuration_revision=_optional_text(_field(raw, "configuration_revision")),
+        configuration_unreadable=_field(raw, "configuration_unreadable") is True,
     )
 
 
@@ -597,6 +605,7 @@ def _render_open_events_table(events: tuple[DashboardAnomalyEvent, ...]) -> str:
         f"<td>{_safe_text(event.detector_key)}</td>"
         f"<td>{_safe_text(_format_optional_number(event.observed_value))}</td>"
         f"<td>{_safe_text(_format_optional_number(event.expected_value))}</td>"
+        f"<td>{_safe_text(_event_configuration_text(event))}</td>"
         f"<td>{_safe_text(event.explanation)}</td>"
         "</tr>"
         for event in events
@@ -608,7 +617,7 @@ def _render_open_events_table(events: tuple[DashboardAnomalyEvent, ...]) -> str:
         "<table>"
         "<thead><tr>"
         "<th>Time</th><th>Severity</th><th>Signal</th><th>Detector</th>"
-        "<th>Observed</th><th>Expected</th><th>Explanation</th>"
+        "<th>Observed</th><th>Expected</th><th>Detector configuration</th><th>Explanation</th>"
         "</tr></thead>"
         f"<tbody>{rows}</tbody>"
         "</table>"
@@ -1061,11 +1070,17 @@ def _aggregate_signal_title(row: DashboardAggregateRow) -> str:
     return title
 
 
+def _event_configuration_text(event: DashboardAnomalyEvent) -> str:
+    return " | ".join(detector_configuration_lines(
+        event.algorithm_version, event.configuration_revision, unreadable=event.configuration_unreadable,
+    ))
+
+
 def _event_title(event: DashboardAnomalyEvent) -> str:
     observed = _format_optional_number(event.observed_value)
     return (
         f"{event.severity} {event.detector_key} at {event.event_time}; "
-        f"observed {observed}; {event.explanation}"
+        f"observed {observed}; {event.explanation} | {_event_configuration_text(event)}"
     )
 
 
