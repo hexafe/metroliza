@@ -20,6 +20,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_PACKAGE = REPO_ROOT / "src" / "metroliza"
 
 EXPECTED_EXPORTING_TO_ANALYTICS_EDGES = {
+    # Type-only import (TYPE_CHECKING) of the comparison result it formats.
+    ("exporting/baseline_comparison_rows.py", "metroliza.analytics.baseline_comparison"),
     ("exporting/export_data_thread.py", "metroliza.analytics.group_analysis_service"),
     ("exporting/export_data_thread.py", "metroliza.analytics.distribution_fit_service"),
     ("exporting/export_group_comparison_writer.py", "metroliza.analytics.comparison_stats"),
