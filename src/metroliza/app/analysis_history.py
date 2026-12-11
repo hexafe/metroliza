@@ -1,12 +1,13 @@
 """Private successful-run receipts and portable bundles of generated outputs."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from enum import StrEnum
 import hashlib
 from heapq import heappush, heappushpop
 from html.parser import HTMLParser
-from io import BufferedReader, TextIOWrapper
+from io import BufferedReader, BytesIO, TextIOWrapper
 import json
 import os
 import re
@@ -19,6 +20,11 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zlib import error as ZlibError
 
+from metroliza.analytics.baseline_manifest import (
+    SHARING_PROJECTION_VERSION,
+    BaselineManifest,
+    project_for_sharing,
+)
 from metroliza.app.analysis_history_policy import history_recording_enabled
 from metroliza.exporting.output_publication import publish_output
 from metroliza.shared.local_app_paths import local_metroliza_directory
@@ -36,6 +42,7 @@ _MAX_LIST_SECONDS = 3
 _RECEIPT_TIME_FORMAT = "%Y%m%dT%H%M%S%fZ"
 _RECEIPT_NAME = re.compile(r"[0-9]{8}T[0-9]{12}Z-[0-9a-f]{32}\.json")
 _BUNDLE_MANIFEST_NAME = "metroliza-results.json"
+_BASELINE_MEMBER_NAME = re.compile(r"baselines/[0-9a-f]{32}-v[1-9][0-9]*\.json")
 _BUNDLE_VERSION = 1
 _BUNDLE_CHUNK_BYTES = 1024**2
 # Allow space beyond the bounded history receipt for escaped names, digests and ZIP metadata.
@@ -303,9 +310,9 @@ def _archive_member(name, raw_path, stamp):
     return path
 
 
-def _copy_to_archive(archive, name, path):
+def _copy_to_archive(archive, name, data):
     digest = hashlib.sha256()
-    with path.open("rb") as data, archive.open(name, "w", force_zip64=True) as member:
+    with archive.open(name, "w", force_zip64=True) as member:
         for block in iter(lambda: data.read(_BUNDLE_CHUNK_BYTES), b""):
             digest.update(block)
             member.write(block)
@@ -343,7 +350,24 @@ def _verify_dashboard_resources(archive, names):
                 raise ValueError("A dashboard resource is missing from the results. Run the analysis again to package it.")
 
 
-def _write_bundle(staged, entries):
+def _prepare_baseline_projections(baseline_manifests):
+    projections = {}
+    remaining = _MAX_BUNDLE_METADATA_BYTES
+    for baseline in baseline_manifests:
+        payload = project_for_sharing(baseline)
+        name = f"baselines/{baseline.baseline_id}-v{baseline.version}.json"
+        if not _BASELINE_MEMBER_NAME.fullmatch(name):
+            raise ValueError("Invalid baseline projection member name.")
+        if name in projections:
+            raise ValueError("The bundle contains a duplicate baseline version.")
+        remaining -= len(payload)
+        if remaining < 0:
+            raise ValueError("Baseline projections exceed the results ZIP metadata size limit.")
+        projections[name] = payload
+    return projections
+
+
+def _write_bundle(staged, entries, projections):
     manifest = {}
     with ZipFile(staged, "w", compression=ZIP_DEFLATED, compresslevel=3) as archive:
         names = {_BUNDLE_MANIFEST_NAME}
@@ -351,25 +375,42 @@ def _write_bundle(staged, entries):
             if name.casefold() in names:
                 raise ValueError("Two results have the same name. Save them with different names before packaging.")
             path = _archive_member(name, raw_path, stamp)
-            manifest[name] = _copy_to_archive(archive, name, path)
+            with path.open("rb") as data:
+                manifest[name] = _copy_to_archive(archive, name, data)
             _archive_member(name, raw_path, stamp)
             names.add(name.casefold())
-        archive.writestr(_BUNDLE_MANIFEST_NAME, json.dumps({"version": _BUNDLE_VERSION, "sha256": manifest}, indent=2))
-    with ZipFile(staged) as archive:
+        for name, payload in projections.items():
+            if name.casefold() in names:
+                raise ValueError("A baseline projection has the same name as a result resource.")
+            with BytesIO(payload) as data:
+                manifest[name] = _copy_to_archive(archive, name, data)
+        index = json.dumps({"version": _BUNDLE_VERSION, "sha256": manifest}, indent=2).encode("utf-8")
+        if projections and len(index) > _MAX_BUNDLE_METADATA_BYTES:
+            raise ValueError("Results manifest exceeds the size limit.")
+        archive.writestr(_BUNDLE_MANIFEST_NAME, index)
+    with (
+        (_BundleArchiveReader(staged.open("rb", buffering=0)) if projections else staged.open("rb")) as source,
+        ZipFile(source) as archive,
+    ):
         if archive.testzip() is not None:
             raise ValueError("The packaged outputs could not be verified.")
-        _verify_dashboard_resources(archive, manifest)
+        output_names = manifest.keys() - projections.keys() if projections else manifest
+        _verify_dashboard_resources(archive, output_names)
 
 
-def bundle_analysis(receipt, destination, consents=()):
+def bundle_analysis(
+    receipt, destination, consents=(), *, baseline_manifests: Iterable[BaselineManifest] = (),
+):
+    """Package published outputs and any explicitly selected baseline sharing projections."""
     target = Path(destination)
     entries = receipt["entries"]
     if not entries:
         raise ValueError("No published outputs are available for this analysis.")
+    projections = _prepare_baseline_projections(baseline_manifests)
     with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
         staged = Path(stream.name)
     try:
-        _write_bundle(staged, entries)
+        _write_bundle(staged, entries, projections)
         publish_output(staged, target, consents=consents)
     finally:
         staged.unlink(missing_ok=True)
@@ -404,21 +445,33 @@ def _bundle_members(archive):
     return entries
 
 
-def _unique_bundle_manifest_fields(pairs):
+def _unique_bundle_json_fields(pairs):
     fields = dict(pairs)
     if len(fields) != len(pairs):
-        raise ValueError("Duplicate results manifest field.")
+        raise ValueError("Duplicate results ZIP JSON field.")
     return fields
 
 
-def _read_bundle_manifest(archive, member):
+def _reject_bundle_json_constant(token):
+    raise ValueError(f"Invalid results ZIP JSON constant: {token}.")
+
+
+def _read_bundle_json(archive, member, *, parse_constant=None):
     if member.file_size > _MAX_BUNDLE_METADATA_BYTES:
-        raise ValueError("Results manifest exceeds the size limit.")
+        raise ValueError("Results ZIP JSON exceeds the size limit.")
     with archive.open(member) as stream:
         payload = stream.read(_MAX_BUNDLE_METADATA_BYTES + 1)
     if len(payload) > _MAX_BUNDLE_METADATA_BYTES:
-        raise ValueError("Results manifest exceeds the size limit.")
-    document = json.loads(payload, object_pairs_hook=_unique_bundle_manifest_fields)
+        raise ValueError("Results ZIP JSON exceeds the size limit.")
+    return json.loads(
+        payload,
+        object_pairs_hook=_unique_bundle_json_fields,
+        parse_constant=parse_constant,
+    )
+
+
+def _read_bundle_manifest(archive, member):
+    document = _read_bundle_json(archive, member)
     version = document.get("version") if isinstance(document, dict) else None
     if type(version) is not int or version < 1:
         raise ValueError("Invalid results manifest version.")
@@ -436,6 +489,36 @@ def _bundle_member_checksum(archive, member, cancelled):
     return None
 
 
+def _readable_baseline_projection(document, member_name):
+    # Bundles carry only the default projection: no summaries, and the id/version named by the member.
+    return (
+        isinstance(document, dict)
+        and document.get("kind") == "baseline_sharing_projection"
+        and type(document.get("projection_version")) is int
+        and document["projection_version"] == SHARING_PROJECTION_VERSION
+        and document.get("data_mode") == "reference_only"
+        and "embedded_summary" not in document
+        and type(document.get("version")) is int
+        and member_name == f"baselines/{document.get('baseline_id')}-v{document['version']}.json"
+    )
+
+
+def _verify_bundle_member(archive, member, expected, cancelled):
+    is_projection = _BASELINE_MEMBER_NAME.fullmatch(member.filename) is not None
+    if is_projection and member.file_size > _MAX_BUNDLE_METADATA_BYTES:
+        return BundleVerification.INVALID
+    checksum = _bundle_member_checksum(archive, member, cancelled)
+    if checksum is None:
+        return BundleVerification.CANCELLED
+    if checksum != expected:
+        return BundleVerification.HASH_MISMATCH
+    if is_projection:
+        projection = _read_bundle_json(archive, member, parse_constant=_reject_bundle_json_constant)
+        if not _readable_baseline_projection(projection, member.filename):
+            return BundleVerification.INVALID
+    return BundleVerification.VERIFIED
+
+
 def _verify_bundle_contents(archive, cancelled):
     entries = _bundle_members(archive)
     manifest = entries.pop(_BUNDLE_MANIFEST_NAME, None)
@@ -451,11 +534,9 @@ def _verify_bundle_contents(archive, cancelled):
     if entries.keys() != digests.keys():
         return BundleVerification.MEMBER_MISMATCH
     for name, member in entries.items():
-        checksum = _bundle_member_checksum(archive, member, cancelled)
-        if checksum is None:
-            return BundleVerification.CANCELLED
-        if checksum != digests[name]:
-            return BundleVerification.HASH_MISMATCH
+        result = _verify_bundle_member(archive, member, digests[name], cancelled)
+        if result is not BundleVerification.VERIFIED:
+            return result
     return BundleVerification.VERIFIED
 
 
