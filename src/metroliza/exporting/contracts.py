@@ -16,6 +16,7 @@ from metroliza.tabular.contracts import (
 )
 
 if TYPE_CHECKING:
+    from metroliza.analytics.baseline_comparison import ComparisonResult
     from metroliza.reports.db import SQLiteSnapshotBinding
     from metroliza.reports.report_grouping_rules import ReportGroupingSource
     from metroliza.reports.report_typed_filter import ReportTypedFilterScope
@@ -97,6 +98,7 @@ class ExportRequest:
     grouping_rule_source: ReportGroupingSource | None = field(default=None, repr=False)
     workspace_filter_source: SQLiteSnapshotBinding | None = field(default=None, repr=False)
     recipe_identity: RecipeExportIdentity | None = field(default=None, repr=False, kw_only=True)
+    baseline_comparison: ComparisonResult | None = field(default=None, repr=False, kw_only=True)
 
 
 _ALLOWED_EXPORT_TYPES = {"line", "scatter"}
@@ -176,6 +178,7 @@ def validate_export_request(request: ExportRequest) -> ExportRequest:
         grouping_rule_source=request.grouping_rule_source,
         workspace_filter_source=request.workspace_filter_source,
         recipe_identity=request.recipe_identity,
+        baseline_comparison=request.baseline_comparison,
     )
 
 

@@ -409,6 +409,8 @@ class RecipeRunnerPage(QWidget):
         messages = {
             ResultCode.SOURCE_CHANGED: "Źródło zmieniło się. Wybierz Powtórz, aby sprawdzić aktualny zbiór.",
             ResultCode.DATABASE_UNAVAILABLE: "Sprawdź, czy wybrana baza nadal istnieje i jest gotowa do pracy w Reports.",
+            ResultCode.BASELINE_UNAVAILABLE: "Wybrana wersja bazy odniesienia nie istnieje lub nie jest już zatwierdzona.",
+            ResultCode.BASELINE_COMPARISON_INVALID: "Sprawdź ustawienia porównania, statystyki i zgodność danych.",
             ResultCode.EXPORT_FAILED: "Nie udało się zapisać wyniku. Sprawdź plik docelowy i jego uprawnienia.",
             ResultCode.OUTPUT_MISSING: "Nie udało się potwierdzić zapisu oczekiwanego pliku wynikowego.",
             ResultCode.WORKBOOK_NOT_PUBLISHED: "Wynik częściowy. Zapisano HTML. Brakuje nowego pliku Excel.",

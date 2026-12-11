@@ -6,12 +6,13 @@ Standard deviations must be sample SDs (ddof=1).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from hashlib import sha256
 from math import isfinite
 from numbers import Real
-from typing import Literal
+from typing import Literal, TYPE_CHECKING
 
 from scipy.stats import ttest_ind_from_stats
 
@@ -20,6 +21,9 @@ from .baseline_manifest import (
     BaselineValidationError, CompatibilityIssue, CompatibilityIssueKind, DatasetDescriptor,
     _data_range_payload, _pattern, _require_status, _SHA256, _text, check_compatibility, to_json_text,
 )
+
+if TYPE_CHECKING:
+    from hexafe_groupstats import DescriptiveStats
 
 COMPARISON_METHOD_VERSION = 3
 _COMPARISON_JSON_LIMIT = 16 * 1024 * 1024  # Includes characteristic and dataset-wide issue records.
@@ -63,6 +67,11 @@ class SampleStatistics:
     n: int
     mean: float
     sd: float | None
+
+    @classmethod
+    def from_descriptive_stats(cls, stats: DescriptiveStats) -> SampleStatistics:
+        """Project the shared Groupstats sample count, mean and sample SD."""
+        return cls(stats.n, stats.mean, stats.std)
 
     def __post_init__(self) -> None:
         if isinstance(self.n, bool) or not isinstance(self.n, int) or self.n < 1:
@@ -109,6 +118,31 @@ class ComparisonInputs:
     statistics: tuple[CharacteristicStatistics, ...]
     resolutions: tuple[IssueResolution, ...] = ()
     alpha: float = 0.05
+
+    @classmethod
+    def from_analysis(
+        cls, manifest: BaselineManifest, dataset: DatasetDescriptor, current_provenance_digest: str,
+        current: Mapping[str, DescriptiveStats], *, bands: Mapping[str, float] | None = None,
+        resolutions: tuple[IssueResolution, ...] = (), alpha: float = 0.05,
+    ) -> ComparisonInputs:
+        """Rebuild inputs from a portable sample summary and one selected group per characteristic."""
+        summary = manifest.embedded_summary
+        if summary is None:
+            raise BaselineValidationError("Replay from saved statistics requires a portable baseline sample summary.")
+        bands = bands or {}
+        excluded, _, _ = _resolve(check_compatibility(manifest, dataset).issues, resolutions)
+        rows = []
+        for item in manifest.characteristics:
+            name = item.name
+            if name in excluded:
+                continue
+            try:
+                baseline_sample = SampleStatistics(**summary[name])
+                current_sample = SampleStatistics.from_descriptive_stats(current[name])
+            except (KeyError, TypeError) as exc:
+                raise BaselineValidationError(f"Missing or invalid sample statistics for {name}.") from exc
+            rows.append(CharacteristicStatistics(name, baseline_sample, current_sample, bands.get(name)))
+        return cls(manifest, dataset, current_provenance_digest, tuple(rows), resolutions, alpha)
 
     def __post_init__(self) -> None:
         _pattern(self.current_provenance_digest, "current_provenance_digest", _SHA256)

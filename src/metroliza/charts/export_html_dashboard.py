@@ -17,6 +17,7 @@ import shutil
 from threading import local, Lock, RLock
 from time import perf_counter, sleep
 from typing import Any, Iterator
+from collections.abc import Sequence
 from unicodedata import normalize
 from uuid import uuid4
 from weakref import WeakValueDictionary
@@ -534,6 +535,7 @@ def write_export_html_dashboard(
     dashboard_visual_settings: dict[str, Any] | None = None,
     report_scope: dict[str, Any] | None = None,
     report_warnings: tuple[str, ...] = (),
+    baseline_comparison_rows: Sequence[tuple[str, str | int | float]] = (),
     diagnostic_stage=None,
 ) -> dict[str, Any]:
     """Publish one serialized dashboard generation without mixing writer assets."""
@@ -570,6 +572,7 @@ def write_export_html_dashboard(
                 dashboard_visual_settings=dashboard_visual_settings,
                 report_scope=report_scope,
                 report_warnings=report_warnings,
+                baseline_comparison_rows=baseline_comparison_rows,
                 diagnostic_stage=diagnostic_stage,
             )
             observe_export_stage(diagnostic_stage, ExportFailureStage.HTML_PUBLICATION)
@@ -594,87 +597,89 @@ def write_export_html_dashboard(
         return result
 
 
-def _write_export_html_dashboard_generation(
+def _section_chart_entry(
+    raw_section: dict[str, Any],
+    raw_chart: dict[str, Any],
+    section_index: int,
+    chart_index: int,
     *,
-    excel_file: str | Path | None = None,
-    output_path: str | Path,
-    assets_dir: str | Path,
-    sections: list[dict[str, Any]],
-    chart_observability_summary: dict[str, Any] | None = None,
-    backend_diagnostics_lines: list[str] | None = None,
-    group_analysis_payload: dict[str, Any] | None = None,
-    group_analysis_plot_assets: dict[str, Any] | None = None,
-    source_label: str | None = None,
-    dashboard_mode: str = "workbook_sidecar",
-    plotly_spec_count_budget: int | None = _DEFAULT_PLOTLY_SPEC_COUNT_BUDGET,
-    plotly_serialized_json_bytes_budget: int | None = _DEFAULT_PLOTLY_SERIALIZED_JSON_BYTES_BUDGET,
-    plotly_visual_settings: dict[str, Any] | None = None,
-    dashboard_visual_settings: dict[str, Any] | None = None,
-    report_scope: dict[str, Any] | None = None,
-    report_warnings: tuple[str, ...] = (),
-    diagnostic_stage=None,
+    asset_directory: Path,
+    timings_s: dict[str, float],
+    plotly_visual_settings: dict[str, Any] | None,
+    diagnostic_stage,
 ) -> dict[str, Any]:
-    """Build one isolated HTML dashboard generation."""
+    """Write one section chart image and return its dashboard manifest entry."""
 
-    total_start = perf_counter()
-    timings_s = _new_dashboard_timing_summary()
+    observe_export_stage(diagnostic_stage, ExportFailureStage.PNG_WRITE)
+    image_bytes = _coerce_image_bytes(raw_chart.get("image_buffer"))
+    image_name = _bounded_dashboard_component(
+        f"section_{section_index:03d}_{_slugify(raw_section.get('header') or 'header')}_"
+        f"{_slugify(raw_chart.get('chart_type') or 'chart')}_{chart_index:02d}",
+        suffix=".png", max_bytes=_DASHBOARD_IMAGE_COMPONENT_MAX_BYTES,
+        identity=json.dumps([
+            section_index, str(raw_section.get("header") or "header"),
+            str(raw_chart.get("chart_type") or "chart"), chart_index,
+        ]),
+    )
+    image_path = asset_directory / image_name
+    asset_start = perf_counter()
+    image_path.write_bytes(image_bytes)
+    image_write_elapsed = perf_counter() - asset_start
+    timings_s["image_asset_writes"] += image_write_elapsed
+    timings_s["image_asset_writes_section_charts"] += image_write_elapsed
+    metadata_start = perf_counter()
+    payload_summary = summarize_dashboard_chart_payload(raw_chart.get("payload"))
+    payload_details = extract_dashboard_chart_details(raw_chart.get("payload"))
+    timings_s["payload_metadata"] += perf_counter() - metadata_start
+    spec_start = perf_counter()
+    observe_export_stage(diagnostic_stage, ExportFailureStage.PLOTLY_SPEC)
+    plotly_spec = _build_plotly_chart_spec_bundle(
+        raw_chart.get("payload"),
+        title=str(raw_chart.get("title") or raw_chart.get("chart_type") or "Chart"),
+        plotly_visual_settings=plotly_visual_settings,
+    )
+    spec_elapsed = perf_counter() - spec_start
+    timings_s["plotly_spec_generation"] += spec_elapsed
+    timings_s["plotly_spec_generation_section_charts"] += spec_elapsed
+    return (
+        {
+            "chart_type": str(raw_chart.get("chart_type") or ""),
+            "title": str(raw_chart.get("title") or ""),
+            "backend": str(raw_chart.get("backend") or ""),
+            "note": str(raw_chart.get("note") or ""),
+            "image_path": f"{asset_directory.name}/{image_name}",
+            "payload_summary": payload_summary,
+            "payload_details": payload_details,
+            "plotly_spec": plotly_spec,
+            "plotly_chart_key": f"section-{section_index:03d}:chart-{chart_index:02d}",
+        }
+    )
+
+
+def _build_section_entries(
+    sections: list[dict[str, Any]],
+    *,
+    asset_directory: Path,
+    timings_s: dict[str, float],
+    plotly_visual_settings: dict[str, Any] | None,
+    diagnostic_stage,
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Return section manifest entries, the chart count and the Plotly spec count."""
+
     plotly_spec_count = 0
-    dashboard_path = Path(str(output_path))
-    asset_directory = Path(str(assets_dir))
-    dashboard_path.parent.mkdir(parents=True, exist_ok=True)
-    asset_directory.mkdir(parents=True, exist_ok=True)
-
     section_entries: list[dict[str, Any]] = []
     chart_count = 0
     for section_index, raw_section in enumerate(sections, start=1):
         charts: list[dict[str, Any]] = []
         for chart_index, raw_chart in enumerate(raw_section.get("charts") or [], start=1):
-            observe_export_stage(diagnostic_stage, ExportFailureStage.PNG_WRITE)
-            image_bytes = _coerce_image_bytes(raw_chart.get("image_buffer"))
-            image_name = _bounded_dashboard_component(
-                f"section_{section_index:03d}_{_slugify(raw_section.get('header') or 'header')}_"
-                f"{_slugify(raw_chart.get('chart_type') or 'chart')}_{chart_index:02d}",
-                suffix=".png", max_bytes=_DASHBOARD_IMAGE_COMPONENT_MAX_BYTES,
-                identity=json.dumps([
-                    section_index, str(raw_section.get("header") or "header"),
-                    str(raw_chart.get("chart_type") or "chart"), chart_index,
-                ]),
+            chart = _section_chart_entry(
+                raw_section, raw_chart, section_index, chart_index,
+                asset_directory=asset_directory, timings_s=timings_s,
+                plotly_visual_settings=plotly_visual_settings, diagnostic_stage=diagnostic_stage,
             )
-            image_path = asset_directory / image_name
-            asset_start = perf_counter()
-            image_path.write_bytes(image_bytes)
-            image_write_elapsed = perf_counter() - asset_start
-            timings_s["image_asset_writes"] += image_write_elapsed
-            timings_s["image_asset_writes_section_charts"] += image_write_elapsed
-            metadata_start = perf_counter()
-            payload_summary = summarize_dashboard_chart_payload(raw_chart.get("payload"))
-            payload_details = extract_dashboard_chart_details(raw_chart.get("payload"))
-            timings_s["payload_metadata"] += perf_counter() - metadata_start
-            spec_start = perf_counter()
-            observe_export_stage(diagnostic_stage, ExportFailureStage.PLOTLY_SPEC)
-            plotly_spec = _build_plotly_chart_spec_bundle(
-                raw_chart.get("payload"),
-                title=str(raw_chart.get("title") or raw_chart.get("chart_type") or "Chart"),
-                plotly_visual_settings=plotly_visual_settings,
-            )
-            spec_elapsed = perf_counter() - spec_start
-            timings_s["plotly_spec_generation"] += spec_elapsed
-            timings_s["plotly_spec_generation_section_charts"] += spec_elapsed
-            if plotly_spec:
+            if chart["plotly_spec"]:
                 plotly_spec_count += 1
-            charts.append(
-                {
-                    "chart_type": str(raw_chart.get("chart_type") or ""),
-                    "title": str(raw_chart.get("title") or ""),
-                    "backend": str(raw_chart.get("backend") or ""),
-                    "note": str(raw_chart.get("note") or ""),
-                    "image_path": f"{asset_directory.name}/{image_name}",
-                    "payload_summary": payload_summary,
-                    "payload_details": payload_details,
-                    "plotly_spec": plotly_spec,
-                    "plotly_chart_key": f"section-{section_index:03d}:chart-{chart_index:02d}",
-                }
-            )
+            charts.append(chart)
             chart_count += 1
 
         section_entries.append(
@@ -693,6 +698,45 @@ def _write_export_html_dashboard_generation(
                 "charts": charts,
             }
         )
+    return section_entries, chart_count, plotly_spec_count
+
+
+def _write_export_html_dashboard_generation(
+    *,
+    excel_file: str | Path | None = None,
+    output_path: str | Path,
+    assets_dir: str | Path,
+    sections: list[dict[str, Any]],
+    chart_observability_summary: dict[str, Any] | None = None,
+    backend_diagnostics_lines: list[str] | None = None,
+    group_analysis_payload: dict[str, Any] | None = None,
+    group_analysis_plot_assets: dict[str, Any] | None = None,
+    source_label: str | None = None,
+    dashboard_mode: str = "workbook_sidecar",
+    plotly_spec_count_budget: int | None = _DEFAULT_PLOTLY_SPEC_COUNT_BUDGET,
+    plotly_serialized_json_bytes_budget: int | None = _DEFAULT_PLOTLY_SERIALIZED_JSON_BYTES_BUDGET,
+    plotly_visual_settings: dict[str, Any] | None = None,
+    dashboard_visual_settings: dict[str, Any] | None = None,
+    report_scope: dict[str, Any] | None = None,
+    report_warnings: tuple[str, ...] = (),
+    baseline_comparison_rows: Sequence[tuple[str, str | int | float]] = (),
+    diagnostic_stage=None,
+) -> dict[str, Any]:
+    """Build one isolated HTML dashboard generation."""
+
+    total_start = perf_counter()
+    timings_s = _new_dashboard_timing_summary()
+    plotly_spec_count = 0
+    dashboard_path = Path(str(output_path))
+    asset_directory = Path(str(assets_dir))
+    dashboard_path.parent.mkdir(parents=True, exist_ok=True)
+    asset_directory.mkdir(parents=True, exist_ok=True)
+
+    section_entries, chart_count, section_spec_count = _build_section_entries(
+        sections, asset_directory=asset_directory, timings_s=timings_s,
+        plotly_visual_settings=plotly_visual_settings, diagnostic_stage=diagnostic_stage,
+    )
+    plotly_spec_count += section_spec_count
 
     group_analysis_start = perf_counter()
     normalized_group_analysis = _normalize_group_analysis_manifest(
@@ -798,6 +842,8 @@ def _write_export_html_dashboard_generation(
         "backend_diagnostics_lines": [str(line) for line in (backend_diagnostics_lines or []) if str(line).strip()],
     }
     manifest.update(_report_scope_manifest(report_scope, report_warnings))
+    if baseline_comparison_rows:
+        manifest["baseline_comparison_rows"] = baseline_comparison_rows
     observe_export_stage(diagnostic_stage, ExportFailureStage.HTML_RENDER)
     render_start = perf_counter()
     html_text = _render_dashboard_html(
@@ -3313,6 +3359,9 @@ def _render_dashboard_html(
         )
     group_analysis_block = _render_group_analysis(group_analysis)
     report_scope_markup = _render_report_scope(manifest)
+    baseline_comparison_markup = _render_baseline_comparison(manifest.get("baseline_comparison_rows") or ())
+    if baseline_comparison_markup:
+        nav_items.append({"id": "baseline-comparison", "label": "Baseline comparison"})
     overview_cards = _render_overview_cards(manifest)
     nav_markup = render_section_nav(nav_items)
     plotly_js_path = str(manifest.get("plotly_js_path") or "").strip()
@@ -4077,6 +4126,7 @@ def _render_dashboard_html(
       {report_scope_markup}
       {section_blocks}
       {group_analysis_block}
+      {baseline_comparison_markup}
     </main>
   </div>
   <dialog id="chart-lightbox" class="lightbox" aria-label="Enlarged chart" data-dashboard-key-component tabindex="-1">
@@ -4633,6 +4683,17 @@ def _render_dashboard_html(
 
 def _report_scope_manifest(report_scope, warnings):
     return {"report_scope": report_scope, "report_warnings": warnings} if report_scope else {}
+
+
+def _render_baseline_comparison(rows: Sequence[tuple[str, str | int | float]]) -> str:
+    if not rows:
+        return ""
+    markup = "".join(f"<tr><td>{html.escape(label)}</td><td>{html.escape(str(value))}</td></tr>" for label, value in rows)
+    return (
+        '<section id="baseline-comparison" class="measurement-section" aria-labelledby="baseline-comparison-title">'
+        '<h2 id="baseline-comparison-title">Baseline comparison</h2>'
+        f'<table class="summary-table">{markup}</table></section>'
+    )
 
 
 def _render_report_scope(manifest: dict[str, Any]) -> str:

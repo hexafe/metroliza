@@ -19,7 +19,7 @@ from metroliza.parsing.preflight import (
     ReviewedReportOcr, SelectedReportIdentity,
 )
 from metroliza.parsing.report_folder_revision import revision_from_preflight
-from metroliza.recipes.contracts import ParameterKey, RecipeError, ResolvedRunPlan, StepKind
+from metroliza.recipes.contracts import ParameterKey, RecipeError, ReportBaselineError, ResolvedRunPlan, StepKind
 from metroliza.recipes.ports import PreparationPhase, PreflightResult, ResultCode, StepContext, StepResult, StepStatus
 from metroliza.reports.report_metadata_review import ReviewRow, build_overrides
 from metroliza.reports.db import sqlite_file_identity, sqlite_readonly_connection_scope
@@ -99,7 +99,10 @@ class ReportsRecipeService:
     def preflight(self, plan: ResolvedRunPlan, context: StepContext) -> PreflightResult:
         self._cancelled.clear()
         from metroliza.recipes.report_configuration_adapter import validate_report_configuration
-        validate_report_configuration(plan)
+        try:
+            validate_report_configuration(plan)
+        except ReportBaselineError as exc:
+            return PreflightResult(False, ResultCode(exc.code))
         if plan.database_file is None or plan.output_file is None:
             return PreflightResult(False, ResultCode.INVALID_PLAN)
         if not any(s.kind is StepKind.IMPORT_REPORTS for s in plan.definition.steps):
@@ -241,8 +244,7 @@ class ReportsRecipeService:
         if review is None or not review.approved:
             return StepResult(StepStatus.FAILED, ResultCode.REVIEW_REQUIRED)
         if step.kind in (StepKind.OPEN_DATABASE, StepKind.FILTER, StepKind.GROUP):
-            from metroliza.recipes.report_configuration_adapter import validate_report_configuration
-            validate_report_configuration(plan)
+            # Preflight validated the frozen plan. Export rechecks the baseline reference.
             return StepResult(StepStatus.COMPLETED)
         if step.kind in {StepKind.PREPARE_DATABASE, StepKind.PREPARE_EXISTING_DATABASE}:
             return self._verify_import_source(review, context)
@@ -369,6 +371,8 @@ class ReportsRecipeService:
                 source_digests=review.export_digests,
                 existing_identity=review.database_identity if plan.appends_to_database else None,
             )
+        except ReportBaselineError as exc:
+            return StepResult(StepStatus.FAILED, ResultCode(exc.code))
         except (sqlite3.Error, OSError, RecipeError):
             if plan.appends_to_database:
                 return StepResult(StepStatus.FAILED, ResultCode.DATABASE_UNAVAILABLE)

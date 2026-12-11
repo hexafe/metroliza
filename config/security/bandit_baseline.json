@@ -67,7 +67,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "e97d37e89748f8ef6f05a2ea432c5bd1f87f559680d42b83b47093d2ba5bf363",
+      "fingerprint": "6c0644c4f1a720fcb3ddfdcbe7873d4386867da0cc35446e22932acdec638cf7",
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_data_thread.py",
       "owner": "Security review",
@@ -76,7 +76,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "08a74dc0deb92ce91b08070dcef34ec3d01343d2d860d1aa393703b1b2a7557c",
+      "fingerprint": "0fd15b2966199c7e1e45be20d6333843139e62b49a0946434a7185ff573ba931",
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_data_thread.py",
       "owner": "Security review",
@@ -1512,6 +1512,15 @@
       "path": "src/metroliza/reports/report_edit_service.py",
       "owner": "Security review",
       "rationale": "_check_expected_record_values: record_sample_targets maps reviewed fields to known table/key and column choices for each storage flavor. Projection, table and key identifiers are double-quote escaped and the record ID is bound. The optimistic guard requires exactly one row with the original values and rejects incomplete targets. Confirmed edit tests cover stale original values, missing records and transaction rollback.",
+      "expires_on": "2027-04-30"
+    },
+    {
+      "repository": "metroliza",
+      "fingerprint": "4847e6d0f1a0c6a44f630ab07fb7b2c2137fed94a50384d8f80e721d1bd221f2",
+      "test_id": "B608",
+      "path": "src/metroliza/recipes/report_baseline.py",
+      "owner": "Security review",
+      "rationale": "_selected_rows: query is the measurement filter query produced by build_measurement_filter_query from the validated recipe filter state (the same builder the Reports export and grouping paths use); it is embedded as a subquery of validated builder output (filter values stay bound parameters inside the builder), and the row limit is bound as a parameter.",
       "expires_on": "2027-04-30"
     }
   ]

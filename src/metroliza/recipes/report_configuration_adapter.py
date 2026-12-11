@@ -30,9 +30,10 @@ from metroliza.tabular.contracts import GroupingAssignment
 GROUPING_COLUMNS = frozenset({"REFERENCE", "PART_NAME", "REVISION", "TEMPLATE_VARIANT", "DATE", "SAMPLE_NUMBER"})
 MAX_GROUPING_REPORTS = 100_000
 _OPTION_FIELDS = {f.name for f in fields(ExportOptions)}
+_BASELINE_FIELD = "baseline_comparison"
 
 
-def _json_object(raw: str, allowed: set[str] | frozenset[str]) -> dict:
+def _json_object(raw: str, required: set[str] | frozenset[str], *, optional=frozenset()) -> dict:
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -44,7 +45,7 @@ def _json_object(raw: str, allowed: set[str] | frozenset[str]) -> dict:
         value = json.loads(raw, object_pairs_hook=unique)
     except (ValueError, TypeError) as exc:
         raise RecipeError("invalid_configuration") from exc
-    if type(value) is not dict or set(value) != allowed:
+    if type(value) is not dict or not required <= value.keys() <= required | optional:
         raise RecipeError("unsupported_configuration_fields")
     return value
 
@@ -73,17 +74,22 @@ def _filter_state(plan: ResolvedRunPlan) -> FilterState:
     return state
 
 
-def _options(plan: ResolvedRunPlan) -> ExportOptions:
+def _export_configuration(plan):
     raw = plan.value(ParameterKey.EXPORT_OPTIONS)
-    if raw is None:
+    if raw is not None and type(raw) is not str:
+        raise RecipeError("invalid_export_configuration")
+    return {} if raw is None else _json_object(raw, _OPTION_FIELDS, optional={_BASELINE_FIELD})
+
+
+def _options(plan: ResolvedRunPlan) -> ExportOptions:
+    values = _export_configuration(plan)
+    if not values:
         from metroliza.exporting.export_preset_utils import build_export_options_for_preset
         preset = str(plan.value(ParameterKey.EXPORT_PRESET, "fast_diagnostics"))
         values = build_export_options_for_preset(preset)
         options = ExportOptions(preset=preset, **values)
         return _apply_grouping_contract(plan, validate_export_options(options))
-    if type(raw) is not str:
-        raise RecipeError("invalid_export_configuration")
-    values = _json_object(raw, _OPTION_FIELDS)
+    values.pop(_BASELINE_FIELD, None)
     defaults = asdict(ExportOptions())
     for key, value in values.items():
         if key == "dashboard_visual_settings":
@@ -106,20 +112,24 @@ def _apply_grouping_contract(plan, options):
     return options
 
 
+def _serialize_options(binding, options):
+    return json.dumps({**_export_configuration(binding), **asdict(options)}, sort_keys=True)
+
+
 def grouped_export_configuration(binding):
     """Apply the manual grouping contract while retaining every other native option."""
     options = replace(_options(binding), group_analysis_level="standard", generate_html_dashboard=True)
-    return json.dumps(asdict(options), sort_keys=True)
+    return _serialize_options(binding, options)
 
 
 def ungrouped_export_configuration(binding, *, additional_html):
     """Mirror manual Clear grouping; retain unrelated captured export settings."""
     options = replace(_options(binding), group_analysis_level="off", group_analysis_scope="auto",
                       generate_html_dashboard=additional_html)
-    return json.dumps(asdict(options), sort_keys=True)
+    return _serialize_options(binding, options)
 
 
-def validate_report_configuration(plan: ResolvedRunPlan) -> None:
+def validate_report_configuration(plan: ResolvedRunPlan):
     _filter_state(plan)
     _options(plan)
     rules = plan.value(ParameterKey.GROUPING_RULES, ())
@@ -127,6 +137,12 @@ def validate_report_configuration(plan: ResolvedRunPlan) -> None:
         raise RecipeError("unsupported_grouping_rule")
     if len(rules) != len(set(rules)):
         raise RecipeError("duplicate_grouping_rule")
+    configuration = _export_configuration(plan)
+    if _BASELINE_FIELD in configuration:
+        from metroliza.recipes.report_baseline import resolve_report_baseline
+
+        return resolve_report_baseline(plan, configuration[_BASELINE_FIELD])
+    return None
 
 
 def _group_label(key: tuple[str, ...]) -> str:
@@ -166,7 +182,7 @@ def _grouping(plan: ResolvedRunPlan, query: str, *, existing_identity=None, sour
 
 def build_export_request(plan: ResolvedRunPlan, step_kind: StepKind, *, consents=(),
                          source_digests=(), existing_identity=None) -> ExportRequest:
-    validate_report_configuration(plan)
+    baseline = validate_report_configuration(plan)
     if plan.database_file is None or plan.output_file is None:
         raise RecipeError("missing_output")
     state = _filter_state(plan)
@@ -184,6 +200,11 @@ def build_export_request(plan: ResolvedRunPlan, step_kind: StepKind, *, consents
         backend_target="html" if html else "excel", generate_html_dashboard=html,
         generate_summary_sheet=True if html else options.generate_summary_sheet)
     definition = plan.definition
+    comparison = comparison_source = None
+    if baseline is not None:
+        from metroliza.recipes.report_baseline import build_report_baseline
+
+        comparison, comparison_source = build_report_baseline(str(plan.database_file), query, baseline)
     return validate_export_request(ExportRequest(
         AppPaths(str(plan.database_file), excel_file=None if html else str(output),
                  html_dashboard_file=str(output) if html else None), options, query,
@@ -195,6 +216,8 @@ def build_export_request(plan: ResolvedRunPlan, step_kind: StepKind, *, consents
         recipe_identity=RecipeExportIdentity(
             definition.recipe_id, definition.format_version, definition.method_version,
         ),
+        baseline_comparison=comparison,
+        workspace_filter_source=comparison_source,
     ))
 
 
