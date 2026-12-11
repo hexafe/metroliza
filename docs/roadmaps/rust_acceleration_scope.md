@@ -22,6 +22,51 @@ Qt workflows and worksheet I/O are outside the current Rust scope. A new
 candidate needs a current profile, a stable interface and a declared performance
 target on a representative workload.
 
+## Workbook compositor measurement (#907)
+
+Run the [workbook benchmark](../../scripts/benchmark_workbook_chart_families.py) from the worktree
+with the chart wheel for that source installed in the selected Python environment.
+
+```bash
+ulimit -c 0
+powerprofilesctl get
+cat /proc/loadavg
+env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen PYTHONPATH=src:. \
+  PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  python -m scripts.benchmark_workbook_chart_families
+cat /proc/loadavg
+```
+
+The seeded Reports fixture has 80 reports, four references and two features per report, for 160
+measurements and eight summary images per workbook. Each family runs the XLSX export with only
+that summary chart enabled, from export initialization through workbook close. The script runs
+one warm-up per backend and four timed exports per backend, alternating the order. It verifies
+actual renderer usage and the saved workbook's image count and ZIP integrity. The Plotstats-first
+route is disabled for both arms. The compiled wheel dispatches to the non-Matplotlib compositor,
+so the comparison measures the alternate export path as a whole.
+
+The 2026-12-11 attempt used a ThinkPad P15 with a Xeon W-10855M (12 logical CPUs), AC online,
+platform profile `low-power`, governor `powersave` and energy performance preference `power`.
+`powerprofilesctl get` exited 1 because the sandbox could not connect to the system daemon.
+The worktree was based on `96a973591ce22f4759dc500805ea46e9c8854d53`, with the #907 changes
+uncommitted. The CPython 3.11 chart wheel built offline from that source with `maturin 1.15.0`
+and `--locked --offline`. Wheel SHA-256
+`8d923bfd09aeb675a1b809cf770f8f6f9a2be344b9ebdced03486bb47d2f5eb9`.
+
+No timing run was admitted. The first and last `/proc/loadavg` readings were `9.01 6.85 4.74`
+and `6.06 5.83 4.94`. Across 250 seconds of preflight sampling, `/proc/stat` showed background
+activity equivalent to 2.78–6.53 logical CPUs. Every sample exceeded the quiet-window limit of
+one busy logical CPU used for this run.
+An untimed check verified eight builds, one workbook for each family and backend combination.
+Each workbook passed the renderer-count, image-count and ZIP checks.
+
+| Chart family | Matplotlib median | Native median | Rollout decision |
+| --- | --- | --- | --- |
+| Histogram | Not measured | Not measured | Defer expansion until a quiet run establishes the workbook export cost. |
+| Distribution (violin) | Not measured | Not measured | Defer until a quiet run establishes the workbook export cost and visual parity is verified. |
+| IQR | Not measured | Not measured | Defer until a quiet run establishes the workbook export cost and visual parity is verified. |
+| Trend | Not measured | Not measured | Defer until a quiet run establishes the workbook export cost and visual parity is verified. |
+
 ## Promotion gates
 
 1. Compare Python and the actual compiled backend using the same representative

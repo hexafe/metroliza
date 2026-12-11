@@ -174,8 +174,34 @@ tests compare the returned percentile endpoints with the Python implementation f
 - For those summary worksheet images, set `METROLIZA_PLOTSTATS_EXPORT_CHARTS=0` together with `METROLIZA_CHART_RENDERER_BACKEND=matplotlib` to select Matplotlib. The Industrial/CSV workbook's ungrouped histogram can still use its separate Plotstats adapter. [Industrial/CSV worksheet charts](../src/metroliza/industrial/industrial_analytics_workbook_charts.py)
 - For standard HTML summary charts, the shared distribution and IQR Plotly builders run before the Plotstats flag gates the generic package attempt. The dashboard can still build Python Plotly specs when no earlier attempt returns a spec. The Group Analysis violin checks the flag before its separate package attempt and can fall back to its Python Plotly builder. [Dashboard chart dispatch](../src/metroliza/charts/export_html_dashboard.py)
 - With the plotstats-first path disabled, `auto` re-enables native selection for enabled chart kinds when the extension is present and otherwise falls back to matplotlib.
-- CI's native-artifacts job now runs `tests/test_native_chart_renderer_smoke.py` against the compiled wheel so histogram, distribution, IQR, and trend all prove native dispatch with planner-built resolved specs attached, and it also runs a focused export-runtime fast-path contract smoke for the extended summary-sheet charts.
+- CI's native-artifacts job runs the [compiled-wheel smoke](../tests/test_native_chart_renderer_smoke.py), the [live histogram parity gate](../tests/test_histogram_visual_parity.py) and a focused export-runtime fast-path smoke.
 - In the export runtime, histogram, distribution, IQR, and trend use planner-driven resolved specs on the native fast-path only when native mode is opted in and the chart kind is enabled for rollout.
+
+The workbook histogram gate detects the axes frame separately in each 960 × 540 PNG. It checks
+both horizontal edges of each bar, the fill height at interior columns, and the mean and limit
+line positions within 2 px of the planned geometry. The planner starts the y-axis at zero and
+omits empty bins. The gate checks their interior columns for fill. The drawing controls
+omit the mean stroke, shorten a bar, and shift one bar 6 px horizontally during compositing.
+[Mean and height controls](../tests/test_histogram_rendered_geometry.py) ·
+[Horizontal shift control](../tests/test_histogram_shifted_bar.py)
+
+The line mask accepts pixels with at least 25% of the stroke's configured opacity and at most
+6 RGB levels of residual error per channel after blending over white or bar fill. With
+Matplotlib 3.11.2 (Agg), partially covered stroke pixels matched at about 26% coverage with
+residuals below 1.2 RGB levels in the measured fixtures. A single mean-line column must contain
+matching pixels totaling at least half the axes height. The live fixtures measured at least
+262 matching mean pixels in a 403 px frame for both renderers.
+
+CI sets `METROLIZA_REQUIRE_NATIVE_HISTOGRAM=1` so a missing compiled histogram backend fails the gate.
+The compiled Rust histogram entry point delegates rendering to
+`metroliza.charts.native_chart_compositor` in Python. The gate exercises that packaged compositor
+path. [Rust entry point](../src/metroliza/native/chart_renderer/src/lib.rs)
+
+The 17.2% image-wide pixel cap is a smoke check. It counts pixels where any RGB channel differs
+by more than 40 levels out of 255. The local Linux x86-64 CPython 3.11 run used the
+`metroliza_chart_native` 0.1.0 wheel with Matplotlib 3.11.2 and Pillow 13.0.0. The differing-pixel
+share was **8.2733%** (42,889 of 518,400) for the two-sided fixture and **8.5783%**
+(44,470 of 518,400) for the upper-limit-only fixture.
 
 #### Plotstats ownership and migration checks
 
@@ -195,7 +221,7 @@ Plotly adapter and has a local fallback for supported payloads if both package p
 
 | Chart family | Current decision and evidence |
 | --- | --- |
-| Histogram | Keep grouped dashboard artifacts. The synthetic two-group fixture checks the same three bin centres and frequencies in the primary and local fallback specs, along with group labels, the frequency range and the exact positions of shared LSL, nominal and USL lines. The fallback includes additional overall statistic traces. The separate workbook-image fixture verifies a 1350 × 780 PNG from the package and figure cleanup. Defer replacing the local statistics and annotation adapters until their presentation differences have explicit parity evidence. |
+| Histogram | Keep grouped dashboard artifacts. The [trace geometry gate](../tests/test_histogram_visual_parity.py) checks bins, heights, limits, group means and all six overall statistic traces against the local fallback, including their legend visibility. Dashboard Plotly traces have interactive legend controls, so the gate compares data coordinates and visibility. The separate workbook-image fixture checks the package's 1350 × 780 PNG and figure cleanup. |
 | Distribution/violin and IQR | Keep the current workbook artifact attempt and fallback. Summary tests compare PNGs, workbook placement and dashboard output with the earlier call order on success and forced failure. Keep the existing specialized dashboard builders until trace, annotation and axis parity is shown for their rendered outputs. |
 | Trend/scatter and time series | Keep the supported package routes and Metroliza's axis and reference-line normalization. The summary trend follows the same success and fallback controls. Defer moving the Industrial time-series variants and raw/aggregate presentation until their own output comparisons are available. |
 | Group Analysis and Industrial workbooks | Keep the existing package calls and local placement and editable-workbook chart code. Defer wider migration until tests cover the affected workbook data and companion dashboard together. |

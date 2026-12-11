@@ -439,20 +439,18 @@ def _histogram_reference_traces_from_values(
     return traces
 
 
-def _append_absent_histogram_limit_traces(data: list[Any], limits: Any) -> None:
-    """Use the normalized specification when Plotstats supplies only shapes."""
-    limit_traces = _histogram_reference_traces_from_values(
-        _histogram_limit_reference_values(limits), mean_precision=None,
-    )
-    if not limit_traces:
-        return
+def _append_absent_histogram_reference_traces(
+    data: list[Any], values: np.ndarray, *, limits: Any, mean_precision: int,
+) -> None:
+    """Supply the overall references omitted by grouped Plotstats artifacts."""
     present = {
         _histogram_reference_trace_label_and_value(trace)[0]
         for trace in data
         if isinstance(trace, Mapping)
+        and not _is_group_prefixed_legend_label(_semantic_trace_label_base(trace.get("name")))
     }
     data.extend(
-        trace for trace in limit_traces
+        trace for trace in _histogram_reference_traces(values, limits=limits, mean_precision=mean_precision)
         if _histogram_reference_trace_label_and_value(trace)[0] not in present
     )
 
@@ -636,7 +634,7 @@ def build_plotstats_dashboard_spec(
     _normalize_payload_limit_trace_labels(spec, payload)
     _apply_payload_histogram_bins_to_spec(spec, payload)
     _normalize_payload_group_stat_trace_names(spec, payload)
-    _ensure_group_histogram_mean_annotations(spec, payload, include_limits=True)
+    _ensure_group_histogram_mean_annotations(spec, payload, include_references=True)
     normalized = _trim_plotly_spec(spec)
     if not _is_histogram_plotly_spec(normalized):
         _normalize_reference_trace_names_and_annotations(
@@ -1988,7 +1986,7 @@ def _semantic_trace_label_base(label: str) -> str:
 
 
 def _ensure_group_histogram_mean_annotations(
-    spec: Mapping[str, Any], payload: Mapping[str, Any], *, include_limits: bool = False,
+    spec: Mapping[str, Any], payload: Mapping[str, Any], *, include_references: bool = False,
 ) -> None:
     if str(payload.get("type") or "").strip().casefold() != "histogram":
         return
@@ -2027,8 +2025,13 @@ def _ensure_group_histogram_mean_annotations(
             }
         )
         existing_names.add(name)
-    if include_limits:
-        _append_absent_histogram_limit_traces(data, payload.get("limits"))
+    if include_references:
+        _append_absent_histogram_reference_traces(
+            data,
+            np.concatenate([values for _label, values in groups]),
+            limits=payload.get("limits"),
+            mean_precision=_mean_precision_from_payload(payload),
+        )
 
 
 def _ensure_histogram_group_trace_color(spec: Mapping[str, Any], label: str, index: int) -> str:
