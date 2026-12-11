@@ -377,10 +377,10 @@ Helpful reminders:
   be given, the row says "Not available" with the reason: no specification limits, zero spread,
   or not enough data (fewer than two usable values). The worksheet also shows the 95% confidence
   interval of the estimate (Cpk, and Cp for two-sided limits), or "95% CI unavailable" when it
-  cannot be computed; the HTML dashboard keeps its simplified view without intervals. The metric
-  summary names the capability strategy used. A good capability value or a narrow interval does
-  not by itself accept a process; read it together with the data quality, the distribution context
-  and the specification status.
+  cannot be computed. The HTML descriptive table shows the engine’s Cp and Cpk bounds in the
+  `Cp Ci` and `Cpk Ci` columns when available. The metric summary names the capability strategy
+  used. Interpret capability and intervals alongside data quality, distribution context and
+  specification status.
 - Plots comparing groups show specification reference lines only when all displayed groups share
   the same valid specification. The measured values remain visible when these lines are omitted.
 - A metric plot names the group with the lowest capability value. It uses Cpk for a two-sided
@@ -410,52 +410,76 @@ Delta mean, and spec status.
 ### Distribution fit and NOK fields
 
 The extended summary histogram in the workbook's `_summary` sheet and the HTML dashboard uses
-one pool of selected measurements for the displayed metric. The model uses the histogram
-sample, which can be downsampled for large charts. **Samples** and the observed NOK figures use
-the metric's full summary sample. In **Group Analysis**, each fit in **Descriptive stats** uses
-one group's finite measurements for that metric.
+the selected measurements for the displayed metric. Its model can use a downsampled chart
+sample. The histogram's observed NOK uses the full summary sample.
 
-A distribution fit needs at least three finite numeric measurements with variation. A fit can
-also fail if every candidate model fails. The fitting service can select a model without
-specification limits. Estimating the share outside specification requires a fitted model and at
-least one active limit.
+In **Group Analysis**, the **Descriptive stats** rows use each group's finite measurements.
+The separate **Combined sample** row uses all eligible finite measurements of the same
+characteristic and reference, with each measurement contributing once. Its fit uses that full
+pool. Both reports show the combined row inside the corresponding Group Analysis metric.
+The combined row has no group ID. Distribution difference tests compare separate groups.
 
-| Histogram field | Meaning and inputs | When unavailable or withheld |
-| --- | --- | --- |
-| **Model** | The distribution selected from the candidates fitted to this metric's histogram sample. The service chooses the lowest Bayesian information criterion (BIC), which penalizes extra model parameters, among candidates that pass the goodness-of-fit check. If none pass, it chooses the lowest BIC among all fitted candidates. | `N/A` if no model was selected. A selected model can have Weak or Unreliable quality. |
-| **Fit quality** | How closely the selected distribution fits the measurements, based on the reported AD p-value and goodness-of-fit check. With the default check, Strong starts at 0.10, Medium at 0.05, and Weak at 0.01. Smaller or missing p-values give Unreliable. The histogram also applies the sample-size limits below. | A failed fit shows Unreliable. |
-| **Warning** | A caution based on the displayed fit quality and the full summary sample count. It can flag a weak or unreliable fit, a small sample, or uncertain capability. An unreliable fit warns that the table shows observed NOK only. | The row is omitted when neither the sample size nor fit quality triggers a warning. |
-| **Est. NOK %** | The selected model's estimated percentage outside the active specification limits. It adds the model probabilities below LSL (lower specification limit) and above USL (upper specification limit) for a two-sided spec. A one-sided spec uses only the active tail. | The row is omitted for Weak or Unreliable displayed fit quality. When the row is shown and there is no estimate, it displays `N/A`. |
-| **L / U** | Tail breakdown within **Est. NOK %**. L is the model percentage below LSL and U is the percentage above USL. A zero lower bound treated as the edge of a positive-only distribution contributes no lower tail. | An inactive side is omitted. A missing probability for a displayed side is `N/A`. The breakdown is omitted when the numeric total is below 0.0001%. Within a displayed breakdown, a positive tail smaller than 0.0001% is shown as `<0.0001%`. |
-| **NOK** | The observed count of measurements outside the limits used by the summary. L and U beside the count show measured failures below LSL and above USL, respectively, when that side contributes failures. | A missing limit contributes no failures. The count stays visible when modeled NOK is withheld. |
-| **NOK %** | The observed NOK count divided by **Samples**, shown as a percentage. It uses measured values and the summary's limits. | The summary uses a zero ratio when the sample is empty. A displayed zero can also result when no limit was available to count failures against. |
-| **Samples** | The number of measurements used for the metric's summary and the denominator for observed NOK %. | An empty summary sample has a count of zero. |
+A fit needs at least three finite numeric measurements with variation and at least one successful
+candidate. Risk needs common valid specification limits in Group Analysis. The histogram and
+combined fit cap displayed quality at Unreliable for 1–9 measurements and at Medium for 10–24.
+Weak or Unreliable quality withholds modeled risk. Reports skips fits in Group Analysis for
+metrics with more than 10,000 finite measurements across their groups.
 
-For the histogram, 1–9 summary measurements cap **Fit quality** at Unreliable, while 10–24 cap
-it at Medium. The cap can only lower the quality. When the displayed quality is Weak or
-Unreliable, every modeled risk value is withheld: **Est. NOK %**, modeled PPM and yield, and the
-chart's modeled tail shading. The fitted curve stays visible, with the warning, as context.
+### Capability, distribution and risk inventory
 
-Group Analysis shows the fit service's quality rating for each group. Its **Best fit model**
-column (**Fit model** in the Group Analysis worksheet) names that group's selected model. A
-failed group fit shows `Not available` and
-`unreliable`. The Reports export skips group fits for a metric with more than 10,000 finite
-measurements across its groups and shows `Skipped by policy` and `not run`. The fit caution
-in **Shape caution** or the worksheet **Notes** describes the skipped or failed fit, or gives
-guidance on an available result.
+In the table, **histogram** refers to both the workbook summary and the dashboard histogram.
+**Combined** refers to the pooled Group Analysis row in XLSX and HTML. **Group** refers to
+the group-specific rows or the legacy workbook's Distribution Shape Profile By Group.
+**Comparison** refers to the groups within one metric, either together or in pairs.
+LSL and USL are the lower and upper specification limits.
 
-The legacy **Distribution Shape Profile By Group** worksheet table can also show these
-diagnostics for the fit of each metric within one group. They use that group's finite
-measurements and fitted model. The distribution difference and pairwise tables report
-separate tests that compare groups with each other.
-
-| Group fit field | Meaning and inputs | When unavailable or withheld |
-| --- | --- | --- |
-| **AD p-value** | Anderson–Darling goodness-of-fit p-value, based on disagreement between the measurements and the fitted distribution, with emphasis on the tails. The export defaults use the KS p-value as an approximation for this field. | Blank when the fit failed or was skipped, or when no AD p-value was obtained. |
-| **KS p-value** | One-sample Kolmogorov–Smirnov goodness-of-fit p-value, based on the largest gap between the sample and fitted cumulative distributions. | Blank when the fit failed or was skipped, or when no KS p-value was obtained. |
-| **GOF acceptable?** | `YES` when the reported AD p-value meets the goodness-of-fit threshold (0.05 by default). | `NO` when the p-value is below the threshold or is missing, including failed or skipped fits. |
-| **Support mode** | The range assumed for fitting. The group fit uses the measurement values to infer a signed or positive zero-bound mode. | `not assessed` when skipped by policy. With no usable measurements the mode is `unknown`. |
-| **Warning / notes summary** | Guidance about the fit, including whether it is approximate. | Indicates the fit is unavailable or skipped when either condition applies. |
+| Display field | Definition | Required inputs | Scope and view | Unavailable or withheld |
+| --- | --- | --- | --- | --- |
+| `Metric`, `Group`, `Group A`, `Group B` | Characteristic identity and the labels of the groups being described or compared. | Selected characteristic, reference in multi-reference analysis, and group assignments. | Group, comparison, workbook coverage. | The combined row inherits the metric identity and has no group label. Skipped metrics are reported in diagnostics. |
+| `Samples`, `N` | Number of usable measurements. This is the denominator of observed NOK %. | Finite measurements in the selected scope. | Group, combined, histogram. | Zero for an empty sample. Group Analysis may omit the row or metric. |
+| `Mean` | Arithmetic average. | At least one finite measurement. | Group, combined, histogram. | Blank in Group Analysis or `N/A` in the histogram. |
+| `Median` | Middle measurement, or mean of the middle two. | At least one finite measurement. | Group, histogram. | Blank or `N/A`. |
+| `Q1`, `Q3` | 25th and 75th percentiles, respectively. | Finite group measurements. | Group, HTML. | Blank when unavailable. |
+| `IQR` | 75th percentile minus 25th percentile. | Finite group measurements. | Group. | Blank when unavailable. |
+| `Min`, `Max` | Smallest and largest usable measurements, respectively. | At least one finite measurement. | Group, combined, histogram. | Blank or `N/A`. |
+| `Std`, `Std dev`, `Std Dev`, `Sample SD` | Sample standard deviation, using N − 1. Combined SD includes variation within and between groups. | At least two finite measurements for sample SD. | Group, combined, histogram. | Blank in Group Analysis when unavailable. The histogram uses zero spread for fewer than two observations. |
+| `Cp`, `Cp (ref)` | Specification width (USL − LSL) divided by six sample standard deviations. | Two active valid limits and nonzero sample spread. | Group and histogram. The histogram's `(ref)` suffix flags a reference estimate when fit is non-normal or modeled risk is withheld. | Blank or `N/A`. The histogram omits Cp for one-sided specs. |
+| `Cpk`, `Cpk (ref)` | The smaller of USL − mean and mean − LSL, divided by three sample standard deviations. | Two active valid limits, mean and nonzero sample spread. | Group and histogram. The histogram uses the same reference convention as Cp. | Blank or `N/A`. A one-sided specification uses the applicable one-sided index. |
+| `Cpu`, `Cpu (ref)`, `Cpk+` | Upper-limit distance (USL − mean) divided by three sample standard deviations. | Active upper limit, mean and nonzero sample spread. | Group HTML and histogram (`Cpu`). Group Analysis uses `Cpk+` as the upper-only index name. | Blank or `N/A` when unavailable. |
+| `Cpl`, `Cpl (ref)`, `Cpk-` | Lower-limit distance (mean − LSL) divided by three sample standard deviations. | Active lower limit, mean and nonzero sample spread. | Group HTML and histogram (`Cpl`). Group Analysis uses `Cpk-` as the lower-only index name. | Blank or `N/A` when unavailable. |
+| `Capability`, `Cap type`, `Capability type` | The applicable index value and its name. | The same inputs as Cpk, Cpu or Cpl. | Group. HTML can put the index name in the numeric column heading. | Blank when unavailable. Group Analysis disables capability for noncomparable specs. |
+| `Capability limits` | Limits used by the index, or the reason the index is unavailable. | Stored capability mode and status. | Group. XLSX includes this text in Notes. | Reports no specification limits, zero spread or insufficient data when known. Omitted when capability is disabled for the metric. |
+| `Capability CI` | 95% confidence bounds for Cpk or the one-sided index, plus Cp for two-sided limits. | Available index, sample count and a supported interval calculation. | Group, XLSX. | `95% CI unavailable` for a named index without bounds, or `N/A` when there is no index. |
+| `Cp Ci`, `Cpk Ci` | Lower and upper 95% confidence bounds from the engine’s Cp and Cpk fields. | An applicable index and at least 25 group measurements for the engine interval. | Group, HTML descriptive table. | Blank when the engine interval is unavailable. |
+| `Capability summary` | Metric-level capability readout, including its readiness tier or availability. Capable starts at 1.67, Good is above 1.33, Marginal starts at 1.00, and lower values are Risk. | Comparable specs and the capability result for the metric's groups. | Comparison, XLSX. Plot summaries can identify the lowest-capability group. | Explains disabled or inapplicable capability. |
+| `Capability method` | Strategy used to compute capability. | Available capability strategy. | Comparison, XLSX and HTML. | Omitted if disabled or unavailable. |
+| `Model`, `Fit model`, `Best fit model` | Candidate with the lowest Bayesian information criterion (BIC) among candidates that pass goodness of fit. If none pass, the service uses the candidate with the lowest BIC overall. | A usable sample and at least one fitted candidate. | Histogram, group, combined. | `N/A` in the histogram, `Not available` on a failed group or combined fit, or `Skipped by policy`. |
+| `Selected model curve` | Density curve of the selected distribution over the chart range. | Fitted model and its density values. | Histogram. | Omitted if no curve is available. The curve remains for weak or unreliable fits. |
+| `Fit quality` | Rating of the selected fit. Under the default check, Strong starts at 0.10 and Medium at 0.05. Both require passing goodness of fit. Weak starts at 0.01. The default reported AD p-value uses the KS p-value as a proxy. | Selected fit, reported p-value, acceptance threshold and, for histogram and combined displays, sample count. | Histogram, group, combined. | Unreliable below 0.01 or for a failed fit or missing p-value. `not run` for a policy skip. |
+| `LSL`, `USL`, `Nominal` | Lower specification limit, upper specification limit and target value, respectively. | The metric’s specification. | Histogram context and group plot reference lines. | Missing limits are omitted. Comparison charts suppress limits when the groups lack a common specification. |
+| `Warning` | Caution about limited sample size, fit quality or capability uncertainty. | Displayed fit quality and full summary sample count. | Histogram. | Omitted when no relevant warning applies. |
+| `NOK` | Observed count strictly outside the active limits. The histogram can break out failures below LSL and above USL. | Finite measurements and active limits. | Histogram, combined. | Combined is blank without common valid limits. In the histogram a missing side adds no failures. Weak fit leaves the observed count visible. |
+| `NOK %` | Observed NOK count divided by sample size, expressed as a percentage. | Observed NOK and sample size. | Histogram, combined. | Combined is blank without common valid limits. The histogram uses zero for an empty sample or when no failures can be counted. |
+| `Est. NOK %` | Modeled probability outside specification, expressed as a percentage. It sums the active tails. | Medium or Strong displayed fit and at least one active limit. | Histogram, combined. | In the histogram, omitted for Weak or Unreliable fit and `N/A` when a displayed estimate is missing. In the combined row, blank when withheld or unavailable. |
+| `Est. PPM` | Expected number outside specification per million measurements, equal to modeled outside probability × 1,000,000. | Medium or Strong fit and at least one active common limit. | Combined. | Blank when the fit is weak, unavailable or skipped, or common limits are unavailable. |
+| `Yield %` | Modeled percentage inside specification, equal to 100% minus Est. NOK %. | Medium or Strong fit and at least one active common limit. | Combined. | Blank when the fit is weak, unavailable or skipped, or common limits are unavailable. |
+| `L / U`, `Tail shading` | Lower and upper tails. L and U show measured counts inside NOK and modeled tail probabilities inside Est. NOK %. The histogram may shade active modeled tails. | Observed counts or a displayed risk estimate, plus the relevant limit. | Histogram. | Inactive sides are omitted. The modeled breakdown is hidden below 0.0001% total. A positive displayed probability below that threshold reads `<0.0001%`. |
+| `AD p-value` | Anderson–Darling goodness-of-fit p-value, emphasizing tail discrepancies. The default fit uses the KS p-value as an approximation. | Group sample and fitted model. | Group, legacy profile. | Blank if missing, failed or skipped. |
+| `KS p-value` | One-sample Kolmogorov–Smirnov p-value, based on the largest gap between empirical and fitted cumulative distributions. | Group sample and fitted model. | Group, legacy profile. | Blank if missing, failed or skipped. |
+| `GOF acceptable?` | Whether the reported AD p-value meets the goodness-of-fit threshold, 0.05 by default. | Reported AD p-value and threshold. | Group, legacy profile. | `NO` for a missing p-value, a failed or skipped fit, or a result below threshold. |
+| `Support mode` | Range assumed by the fitting service, such as signed or positive zero-bound. | Group measurements used to infer support. | Group, legacy profile. | `not assessed` when skipped, `unknown` when no mode can be inferred. |
+| `Warning / notes summary`, `Shape caution`, `Notes` | Explains approximate, failed or skipped group fits. XLSX Notes can also include capability limits or flags. | Group fit status and notes, or group capability and flags. | Group. | Explains a skipped or failed fit, or is blank when there are no notes. |
+| `Test used`, `distribution test used` | Shape test. Two groups use two-sample KS. An omnibus comparison across three or more groups uses k-sample Anderson–Darling. | At least two finite measurements in each tested sample. | Comparison, HTML and legacy workbook. | The test name may remain with blank results when evidence is insufficient. |
+| `raw p-value` | Probability, assuming equal distributions, of a shape-test result at least as extreme as observed. | A completed shape test. | Comparison, HTML and legacy workbook. | Blank when unavailable. |
+| `adjusted p-value` | Shape-test p-value after the applicable multiple-comparison correction. | Valid raw p-values within the correction family. | Comparison, HTML and legacy workbook. | Blank when unavailable or when no adjusted value is supplied. |
+| `significant?` | Whether the omnibus p-value is below the analysis threshold. | Omnibus p-value and configured alpha. | Comparison, HTML and legacy workbook. | `NO` if no valid p-value is available. |
+| `distance metric`, `Wasserstein distance` | The same first Wasserstein distance in measurement units, measuring separation between two empirical distributions. | Two eligible finite samples. | Pairwise comparison, HTML and legacy workbook. | Blank when the distance is unavailable. |
+| `Practical severity` | Distance band. Low is below 0.1, Moderate is below 0.5, and High starts at 0.5 in measurement units. | Wasserstein distance. | Pairwise comparison, HTML and legacy workbook. | `Not reported` when distance is unavailable. |
+| `warning / assumptions`, `Warnings`, `flags` | Sample, specification and fit cautions that qualify the results. | Group and test eligibility, sample counts, specification status or fit quality. | Group, comparison, HTML and workbook. | Blank or `none` when no warning applies. |
+| `comment / verdict`, `verdict`, `comment`, `Shape note`, `Plain-language takeaway`, `Suggested action` | Interpretation and guidance from the shape tests, adjusted evidence, effect magnitude or cautions. The coverage comment explains metric eligibility. | Available test, fit and comparability results. | Comparison and workbook diagnostics. | Can report insufficient evidence, descriptive-only results or a skipped metric. |
+| `Priority signal`, `Use caution`, `Recommended action` | Summary of the most relevant result, restriction or next action for the metric. | Available pairwise, capability, distribution and eligibility evidence. | Comparison, workbook and HTML. | Omitted when no corresponding message is available. |
+| `Spec status`, `Groups`, `Pairwise comparisons`, `Included in Light`, `Included in Standard` | Coverage records the comparability of specifications, populated groups, pairwise results and whether analysis includes the metric at each level. | Metric eligibility, group counts, spec comparison and executed tests. | Workbook diagnostics, per metric. | Skipped metrics have zero comparisons and `NO` inclusion. |
+| `Analysis method`, `Analysis method version`, `Capability method version`, `Group Analysis effective scope` | Provenance identifies the method, its contract versions and the resolved single- or multi-reference scope. | Completed Reports export and applicable analysis settings. | Workbook Report Scope and HTML provenance, whole report. | Omitted if the corresponding analysis or method does not apply. |
 
 ## Skipped Or Insufficient-Data Messages
 

@@ -11,6 +11,30 @@ from math import isfinite
 # Bump when capability or distribution-fit conventions change.
 CAPABILITY_METHOD_VERSION = 1
 
+POOLED_FIT_RISK_COLUMNS = (
+    ('Fit model', 'model'),
+    ('Fit quality', 'quality'),
+    ('NOK', 'observed_count'),
+    ('NOK %', 'observed_percent'),
+    ('Est. NOK %', 'nok_percent'),
+    ('Est. PPM', 'ppm_nok'),
+    ('Yield %', 'yield_percent'),
+)
+
+
+def limit_fit_quality_for_sample(quality, sample_size):
+    """Keep limited samples from implying reliable modeled risk."""
+    tiers = ('unreliable', 'weak', 'medium', 'strong')
+    if quality not in tiers or sample_size is None:
+        return quality
+    n = max(0, int(sample_size or 0))
+    if 0 < n < 10:
+        return 'unreliable'
+    if n < 25 and quality == 'strong':
+        return 'medium'
+    return quality
+
+
 _LIMITS_LABELS = {
     'bilateral': 'Two-sided limits',
     'upper_only': 'Upper limit only',

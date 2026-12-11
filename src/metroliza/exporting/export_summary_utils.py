@@ -10,6 +10,7 @@ from metroliza.charts.summary_plot_palette import SUMMARY_PLOT_PALETTE
 # ``metroliza.analytics.distribution_fit_service`` and ``scipy.stats`` are imported
 # lazily inside the helpers below: they cost ~0.7 s at import time and the
 # industrial analytics UI only needs ``resolve_histogram_bin_count`` at startup.
+from metroliza.shared.capability_provenance import limit_fit_quality_for_sample
 from metroliza.shared.stats_utils import compute_capability_confidence_intervals, is_one_sided_geometric_tolerance, safe_process_capability
 
 
@@ -218,27 +219,6 @@ def compute_measurement_summary(header_group, usl: float, lsl: float, nom: float
     }
 
 
-def _fit_quality_sample_size_ceiling(sample_size):
-    if sample_size is None:
-        return None
-    n = max(0, int(sample_size or 0))
-    if 0 < n < 10:
-        return 'unreliable'
-    if n < 25:
-        return 'medium'
-    return None
-
-
-def _apply_fit_quality_sample_size_guard(quality_key, sample_size):
-    order = {'unreliable': 0, 'weak': 1, 'medium': 2, 'strong': 3}
-    if quality_key not in order:
-        return quality_key
-    ceiling = _fit_quality_sample_size_ceiling(sample_size)
-    if ceiling is None:
-        return quality_key
-    return min(quality_key, ceiling, key=lambda item: order[item])
-
-
 class FitRiskDisplay(NamedTuple):
     quality: str
     show_modeled_risk: bool
@@ -248,7 +228,7 @@ def resolve_fit_risk_display(distribution_fit_result, *, sample_size=None):
     """Apply the histogram fit table's quality guard to modeled risk output."""
     fit_quality = (distribution_fit_result or {}).get('fit_quality') or {}
     quality_key = str(fit_quality.get('label') or '').strip().lower()
-    display_quality = _apply_fit_quality_sample_size_guard(quality_key, sample_size)
+    display_quality = limit_fit_quality_for_sample(quality_key, sample_size)
     return FitRiskDisplay(display_quality, display_quality not in {'weak', 'unreliable'})
 
 

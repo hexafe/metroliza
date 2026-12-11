@@ -13,6 +13,7 @@ from metroliza.exporting.export_summary_composition_service import (
 )
 from metroliza.analytics.group_analysis_service import get_spec_status_label
 from metroliza.shared.capability_provenance import (
+    POOLED_FIT_RISK_COLUMNS,
     capability_interval_entries,
     format_capability_provenance,
     format_capability_strategy,
@@ -266,6 +267,10 @@ def _build_formats(worksheet):
             'bottom': 1,
         }),
         'num_fmt': workbook.add_format({'num_format': '0.000', 'align': 'center', 'valign': 'vcenter', 'border': table_border}),
+        # Pooled risk values are already on a 0–100 scale.
+        'percent_points_fmt': workbook.add_format({
+            'num_format': '0.00"%"', 'align': 'center', 'valign': 'vcenter', 'border': table_border,
+        }),
         'pvalue_fmt': workbook.add_format({'num_format': '0.0000', 'align': 'center', 'valign': 'vcenter', 'border': table_border}),
         'default_data_fmt': workbook.add_format({'align': 'center', 'valign': 'vcenter', 'border': table_border}),
         'positive': workbook.add_format({'bg_color': '#E6F4EA', 'font_color': '#1E4620', 'pattern': 1}),
@@ -1796,14 +1801,27 @@ def _write_pooled_descriptive_stats_block(worksheet, row, metric_row):
         worksheet.write(row + 1, col, label, formats.get('header_fmt'))
         value_format = formats.get('table_center_fmt' if key == 'n' else 'num_fmt')
         worksheet.write(row + 2, col, stats.get(key), value_format)
+    fit_risk = metric_row.get('pooled_fit_risk')
+    if fit_risk is not None:
+        risk_formats = {
+            'observed_count': 'table_center_fmt',
+            'observed_percent': 'percent_points_fmt',
+            'nok_percent': 'percent_points_fmt',
+            'ppm_nok': 'num_fmt',
+            'yield_percent': 'percent_points_fmt',
+        }
+        for col, (label, key) in enumerate(POOLED_FIT_RISK_COLUMNS, start=len(fields)):
+            worksheet.write(row + 1, col, label, formats.get('header_fmt'))
+            worksheet.write(row + 2, col, fit_risk.get(key), formats.get(risk_formats.get(key, 'table_center_wrap_fmt')))
     _set_row_height(worksheet, row + 1, 24, formats.get('header_fmt'))
     _set_row_height(worksheet, row + 2, 24)
+    note_row, note_column = (row + 3, 0) if fit_risk is not None else (row + 2, len(fields))
     _merge_row(
-        worksheet, row + 2, len(fields), TITLE_LAST_COL,
+        worksheet, note_row, note_column, TITLE_LAST_COL,
         'Each eligible measurement contributes once. Sample SD includes variation within and between groups.',
         formats.get('detail_note_fmt'),
     )
-    return row + 3 + SECTION_GAP
+    return note_row + 1 + SECTION_GAP
 
 
 def _write_pairwise_evidence_row(worksheet, row, entry, formats):

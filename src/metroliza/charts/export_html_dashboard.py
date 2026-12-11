@@ -79,6 +79,7 @@ from metroliza.charts.plotly_stat_helpers import (
 )
 from metroliza.charts.value_formatting import format_metrology_legend_value as _shared_format_metrology_legend_value
 from metroliza.shared.capability_provenance import (
+    POOLED_FIT_RISK_COLUMNS,
     format_capability_provenance,
     format_capability_strategy,
 )
@@ -2664,6 +2665,7 @@ def _humanize_field_label(value: str) -> str:
         "std": "Std dev",
         "cp": "Cp",
         "cpk": "Cpk",
+        "NOK": "NOK",
         "group_a": "Group A",
         "group_b": "Group B",
         "n_a": "N A",
@@ -2735,15 +2737,19 @@ def _format_group_analysis_pairwise_rows(rows):
     ]
 
 
-def _normalize_combined_sample(summary: Any) -> dict[str, Any]:
+def _normalize_combined_sample(summary: Any, fit_risk: Any = None) -> dict[str, Any]:
     if not isinstance(summary, dict) or not summary.get("n"):
         return {}
 
-    fields = (("n", "n"), ("mean", "mean"), ("std", "Sample SD"), ("min", "min"), ("max", "max"))
+    fields = (("n", "n"), ("mean", "mean"), ("Sample SD", "std"), ("min", "min"), ("max", "max"))
+    values = summary
+    if isinstance(fit_risk, dict):
+        fields += POOLED_FIT_RISK_COLUMNS
+        values = {**summary, **fit_risk}
     row = {}
-    for key, label in fields:
-        value = summary.get(key)
-        # Significant digits keep a small nonzero spread visible in the table.
+    for label, key in fields:
+        value = values.get(key)
+        # Significant digits preserve small nonzero spreads and risks.
         if isinstance(value, float) and value and math.isfinite(value):
             value = f"{value:.6g}"
         row[label] = value
@@ -2890,7 +2896,9 @@ def _normalize_group_analysis_manifest(
                 ("Flags", raw_metric.get("metric_flags")),
             ]
         )
-        combined_sample = _normalize_combined_sample(raw_metric.get("pooled_descriptive_stats"))
+        combined_sample = _normalize_combined_sample(
+            raw_metric.get("pooled_descriptive_stats"), raw_metric.get("pooled_fit_risk"),
+        )
         pairwise_rows = _format_group_analysis_pairwise_rows(raw_metric.get("pairwise_rows"))
         hide_pair_counts = not descriptors and all(
             row.get("n_a") is None and row.get("n_b") is None for row in pairwise_rows

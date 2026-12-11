@@ -16,6 +16,7 @@ from metroliza.analytics.distribution_fit_service import (
     fit_measurement_distribution_batch as _fit_measurement_distribution_batch,
     measurement_fingerprint,
 )
+from metroliza.shared.capability_provenance import limit_fit_quality_for_sample
 
 # Backward-compatible module attribute for patch-based tests/callers.
 fit_measurement_distribution = _fit_measurement_distribution
@@ -52,6 +53,42 @@ def should_profile_distribution_fits(*, grouped_numeric, policy=None):
         total_samples = sum(int(values.size) for values in grouped_numeric.values())
         return total_samples <= max_fit_samples
     return True
+
+
+def build_pooled_fit_risk(grouped_values, *, spec, statistical_spec, sample_size, fit_policy, fit_cache):
+    """Assess one canonical metric partition and keep empirical evidence on skipped fits."""
+    result = {'model': 'Not available', 'quality': 'unreliable'}
+    if not sample_size or not any(values.size for values in grouped_values.values()):
+        return result
+
+    lsl, usl = statistical_spec.get('lsl'), statistical_spec.get('usl')
+    if lsl is not None or usl is not None:
+        observed = sum(
+            (np.count_nonzero(values < lsl) if lsl is not None else 0)
+            + (np.count_nonzero(values > usl) if usl is not None else 0)
+            for values in grouped_values.values()
+        )
+        result.update(observed_count=observed, observed_percent=100.0 * observed / sample_size)
+    if not should_profile_distribution_fits(grouped_numeric=grouped_values, policy=fit_policy):
+        result.update(model='Skipped by policy', quality='not run')
+        return result
+
+    pooled_values = np.concatenate(tuple(grouped_values.values()))
+    try:
+        fit = fit_measurement_distribution(
+            pooled_values, lsl=spec.get('lsl'), usl=spec.get('usl'), nom=spec.get('nominal'),
+            include_kde_reference=False, memoization_cache=fit_cache,
+        )
+        quality = limit_fit_quality_for_sample(fit['fit_quality']['label'], sample_size)
+        model = (fit.get('selected_model') or {}).get('display_name', 'Not available')
+        risk = fit['risk_estimates'] if quality in {'strong', 'medium'} else None
+        modeled = (
+            {key: risk[key] for key in ('nok_percent', 'ppm_nok', 'yield_percent')} if risk is not None else {}
+        )
+    except Exception:  # A pooled fit failure degrades to "fit unavailable"; observed NOK stays.
+        return result
+    result.update(model=model, quality=quality, **modeled)
+    return result
 
 
 def _clean_numeric(values):
