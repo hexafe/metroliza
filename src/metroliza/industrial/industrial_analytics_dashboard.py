@@ -211,7 +211,7 @@ def build_production_dashboard_manifest(
         metric_frame = frame.loc[frame[metric.field_name].notna()]
         if metric_frame.empty:
             continue
-        chart_group_columns = _chart_group_columns(metric_frame, aggregation)
+        chart_group_columns = _chart_group_columns(metric_frame, aggregation, group_colors=available_group_colors)
         group_colors = available_group_colors if chart_group_columns == ["GROUP"] else {}
         first_chart_index = len(chart_specs)
         _raise_if_cancelled(cancel_check)
@@ -1923,6 +1923,7 @@ def _build_histogram_chart(
             title=f"{metric.display_label} distribution",
             stats_tables=stats_tables,
             plotly_visual_settings=plotly_visual_settings,
+            group_colors=group_colors,
         )
     image = _render_distribution_image(
         metric, frame, chart_type="histogram", groups=image_groups, group_colors=group_colors,
@@ -1993,6 +1994,7 @@ def _build_plotstats_histogram_spec(
     title: str,
     stats_tables: list[dict[str, Any]],
     plotly_visual_settings: dict[str, Any] | None = None,
+    group_colors: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
     payload_groups: list[dict[str, Any]] = []
     all_values: list[float] = []
@@ -2013,7 +2015,7 @@ def _build_plotstats_histogram_spec(
         "limits": _plotstats_metric_limits(metric),
         "style": {"axis_label_x": metric.display_label, "axis_label_y": "Frequency (%)"},
     }
-    if len(payload_groups) == 1:
+    if len(payload_groups) == 1 and not _assigned_group_color(group_colors, payload_groups[0]["group"]):
         payload["values"] = payload_groups[0]["values"]
     else:
         payload["groups"] = payload_groups
@@ -3054,7 +3056,7 @@ def _render_matplotlib_distribution_image(
 
         if chart_type in {"violin", "box"}:
             _annotate_distribution_group_stats(ax, labels, arrays, positions)
-        if chart_type == "histogram" and len(value_groups) > 1:
+        if chart_type == "histogram" and (len(value_groups) > 1 or _assigned_group_color(group_colors, labels[0])):
             ax.legend(loc="best", fontsize=8)
         for limit, color, label in (
             (metric.lsl, SUMMARY_PLOT_PALETTE["spec_limit"], "LSL"),
@@ -3264,6 +3266,8 @@ def _plot_groups(
 def _chart_group_columns(
     frame: pd.DataFrame,
     aggregation: ProductionAggregationState,
+    *,
+    group_colors: dict[str, str] | None = None,
 ) -> list[str]:
     selected_columns = [
         column
@@ -3280,15 +3284,22 @@ def _chart_group_columns(
         and "reference_cohort" not in selected_columns
     ):
         selected_columns.append("reference_cohort")
-    return selected_columns or _preferred_group_columns(frame)
+    return selected_columns or _preferred_group_columns(frame, group_colors=group_colors)
 
 
-def _preferred_group_columns(frame: pd.DataFrame) -> list[str]:
-    if "GROUP" in frame.columns and (
-        frame["GROUP"].nunique(dropna=True) > 1
-        or _column_has_single_population_label(frame, "GROUP")
-    ):
-        return ["GROUP"]
+def _preferred_group_columns(
+    frame: pd.DataFrame,
+    *,
+    group_colors: dict[str, str] | None = None,
+) -> list[str]:
+    if "GROUP" in frame.columns:
+        labels = frame["GROUP"].dropna().unique()
+        if (
+            len(labels) > 1
+            or _column_has_single_population_label(frame, "GROUP")
+            or (len(labels) == 1 and _assigned_group_color(group_colors, labels[0]))
+        ):
+            return ["GROUP"]
     if "reference_cohort" in frame.columns and frame["reference_cohort"].nunique(dropna=True) > 1:
         return ["reference_cohort"]
     for column in ("station", "line", "process_status", "source_db_alias"):
