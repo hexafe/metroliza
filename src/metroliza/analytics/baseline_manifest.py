@@ -777,6 +777,15 @@ def _ref_payload(ref: BaselineRef | None) -> list | None:
     return None if ref is None else [ref.baseline_id, ref.version]
 
 
+def _characteristics_payload(
+    characteristics: tuple[BaselineCharacteristic, ...],
+) -> list[dict[str, str]]:
+    return [
+        {"name": item.name, "unit": item.unit, "mapping_id": item.mapping_id}
+        for item in characteristics
+    ]
+
+
 def baseline_to_payload(manifest: BaselineManifest) -> dict[str, Any]:
     """The JSON-compatible dict form of a manifest."""
     return {
@@ -796,10 +805,7 @@ def baseline_to_payload(manifest: BaselineManifest) -> dict[str, Any]:
         "dataset_fingerprint": manifest.dataset_fingerprint,
         "schema_fingerprint": manifest.schema_fingerprint,
         "run_receipt_id": manifest.run_receipt_id,
-        "characteristics": [
-            {"name": item.name, "unit": item.unit, "mapping_id": item.mapping_id}
-            for item in manifest.characteristics
-        ],
+        "characteristics": _characteristics_payload(manifest.characteristics),
         "filters": manifest.filters,
         "grouping": manifest.grouping,
         "analysis_method": manifest.analysis_method,
@@ -808,15 +814,19 @@ def baseline_to_payload(manifest: BaselineManifest) -> dict[str, Any]:
     }
 
 
-def _serialize(manifest: BaselineManifest) -> bytes:
+def _dump_payload(payload: dict[str, Any]) -> bytes:
     text = json.dumps(
-        baseline_to_payload(manifest),
+        payload,
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
         allow_nan=False,
     )
     return text.encode("utf-8")
+
+
+def _serialize(manifest: BaselineManifest) -> bytes:
+    return _dump_payload(baseline_to_payload(manifest))
 
 
 def _validate_serialized_size(m: BaselineManifest) -> None:
@@ -829,6 +839,40 @@ def dump_baseline_manifest(manifest: BaselineManifest) -> bytes:
     """Deterministic UTF-8 JSON bytes (sorted keys, no extra whitespace)."""
     _require_manifest(manifest)
     return _serialize(manifest)
+
+
+SHARING_PROJECTION_VERSION = 1
+
+
+def project_for_sharing(manifest: BaselineManifest, *, include_summaries: bool = False) -> bytes:
+    """Return deterministic UTF-8 JSON for sharing an approved or superseded baseline.
+
+    The projection contains comparison fields and version links. Shared labels and any
+    explicitly included summary are copied as supplied and can contain identifying text.
+    """
+    _require_status(manifest, "share", BaselineStatus.APPROVED, BaselineStatus.SUPERSEDED)
+    if not isinstance(include_summaries, bool):
+        raise _fail("include_summaries must be a boolean.")
+    if include_summaries and manifest.data_mode is BaselineDataMode.REFERENCE_ONLY:
+        raise _fail("A reference_only baseline has no summary data to share.")
+
+    mode = BaselineDataMode.PORTABLE if include_summaries else BaselineDataMode.REFERENCE_ONLY
+    payload: dict[str, Any] = {
+        "kind": "baseline_sharing_projection",
+        "projection_version": SHARING_PROJECTION_VERSION,
+        "data_mode": mode.value,
+        "baseline_id": manifest.baseline_id,
+        "version": manifest.version,
+        "status": manifest.status.value,
+        "supersedes": _ref_payload(manifest.supersedes),
+        "superseded_by": _ref_payload(manifest.superseded_by),
+        "characteristics": _characteristics_payload(manifest.characteristics),
+        "analysis_method": manifest.analysis_method,
+        "analysis_method_version": manifest.analysis_method_version,
+    }
+    if include_summaries and manifest.embedded_summary_json is not None:
+        payload["embedded_summary"] = manifest.embedded_summary
+    return _dump_payload(payload)
 
 
 # --------------------------------------------------------------------------- content digest
