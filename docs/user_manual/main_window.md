@@ -138,6 +138,33 @@ numeric mean, including `0.0`.
 return an analysis result. A skipped result has an empty `statistics` list
 when requested.
 
+### Analyze multiple Reports jobs
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.cli analyze-reports-batch "job-a.json" "job-b.json" --json
+```
+
+Supply one or more files in the same format as `analyze-reports`. Each job is read
+and analyzed independently in argument order. Duplicate paths are rejected before
+any job runs. Redundant `./` segments and repeated separators count as the same
+path. Unexpected job errors are recorded and the remaining jobs are attempted.
+
+JSON uses schema version 1. `items` lists each job by its argument position as `item`
+(starting at 1), its `status`, `exit_code`, and the same analysis `summary` as `analyze-reports`.
+With `--json --include-statistics`, each item also includes `statistics`.
+The batch `summary` counts items per status. A rejected duplicate batch has
+empty `items` and `summary`. Plain text lists each job number and status, then the totals.
+Like the single-job commands, batch output does not repeat job paths, job contents or
+exception messages.
+
+| Exit code | Batch status | Meaning |
+| --- | --- | --- |
+| 0 | `ready` | Every job returned `ready` or `descriptive_only`, including jobs with warnings. |
+| 3 | `partial` | At least one job succeeded and at least one failed. |
+| 1 | `error` | Every job had an unexpected error. |
+| 2 | `invalid` | Duplicate job paths, or no successful job and at least one job with exit code 2. |
+| 130 | `cancelled` | Analysis was interrupted. Completed jobs keep their results, the interrupted job, if any, is `cancelled`, and remaining jobs are `not_run` with a null `exit_code`. |
+
 ### Check CLI runtime information
 
 ```sh
