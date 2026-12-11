@@ -77,6 +77,7 @@ from metroliza.reports.db import (
     sqlite_report_schema_connection_scope,
     sqlite_selected_reports_connection_scope,
 )
+from metroliza.shared.batch_outcomes import BatchItemStatus, BatchStatus, classify_batch
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
 from metroliza.reports.report_schema import ensure_report_schema
 from metroliza.ui.ui_foundation import (
@@ -91,6 +92,21 @@ from metroliza.ui.ui_foundation import (
 
 _REPORT_DB_FILE_UNSET = object()
 DEFAULT_SQL_RECIPE_DIR = Path.home() / ".metroliza" / "industrial_sql_recipes"
+
+
+def _fetch_item_status(result: dict[str, Any]) -> BatchItemStatus:
+    status = result.get("status")
+    if type(status) is not str:
+        return BatchItemStatus.FAILED
+    if status == "completed_with_warnings":
+        diagnostics = result.get("diagnostics")
+        if isinstance(diagnostics, dict) and diagnostics.get("partial_success") is True:
+            return BatchItemStatus.PARTIAL
+        return BatchItemStatus.SUCCEEDED
+    return {
+        "succeeded": BatchItemStatus.SUCCEEDED,
+        "cancelled": BatchItemStatus.INTERRUPTED,
+    }.get(status, BatchItemStatus.FAILED)
 
 
 @dataclass(frozen=True)
@@ -613,7 +629,7 @@ class IndustrialSyncDialog(QDialog):
                                 self.close_button, variant="warning")
 
     def _present_result_stage(self, result):
-        if self._active_batch_total > 1:
+        if self._active_batch_total > 1 or getattr(self, "_bugreport_sync_batch_truncated", False):
             return  # the existing aggregate completion owns the final batch presentation
         status = result.get("status", "unknown")
         if not result.get("test_only"):
@@ -1534,7 +1550,10 @@ class IndustrialSyncDialog(QDialog):
             result = dict(result)
             result.setdefault("profile_key", active_operation.profile.profile_key)
             result.setdefault("profile_name", active_operation.profile.profile_name)
-        if self._active_batch_total > 1:
+        # Stopping during the first source can leave a batch expecting just one result.
+        if self._active_batch_total > 1 or (
+            active_operation is not None and getattr(self, "_bugreport_sync_batch_truncated", False)
+        ):
             self._batch_results.append(result)
             completed = len(self._batch_results)
             if completed < self._active_batch_total:
@@ -1642,37 +1661,41 @@ class IndustrialSyncDialog(QDialog):
 
     def _show_batch_result_status(self) -> None:
         results = tuple(self._batch_results)
-        failed = [
-            result
-            for result in results
-            if type(result.get("status")) is not str
-            or result.get("status") not in {"succeeded", "completed_with_warnings"}
-        ]
-        warnings = [result for result in results if result.get("status") == "completed_with_warnings"]
+        statuses = tuple(_fetch_item_status(result) for result in results)
+        outcome = classify_batch(statuses, interrupted=getattr(self, "_bugreport_sync_batch_truncated", False))
+        failed = []
         processed = 0
-        for result in results:
-            upsert_summary = result.get("upsert_summary") or {}
-            processed += int(upsert_summary.get("processed", result.get("row_count", 0)) or 0)
-        if failed:
-            failed_names = ", ".join(str(result.get("profile_name") or "unknown") for result in failed[:3])
+        for result, status in zip(results, statuses, strict=True):
+            if status is BatchItemStatus.FAILED:
+                failed.append(str(result.get("profile_name") or "unknown"))
+            if status in {BatchItemStatus.SUCCEEDED, BatchItemStatus.PARTIAL}:
+                upsert_summary = result.get("upsert_summary") or {}
+                processed += int(upsert_summary.get("processed", result.get("row_count", 0)) or 0)
+        variant = "warning"
+        if outcome is BatchStatus.INTERRUPTED:
+            message = f"Batch fetch interrupted. {processed} row(s) saved from completed sources."
+        elif outcome is BatchStatus.ALL_FAILED and not failed:
+            message = "Batch fetch failed. No source results are available."
+        elif failed:
             suffix = "..." if len(failed) > 3 else ""
-            self.status_label.setText(
-                f"Batch fetch completed with {len(failed)} failed source(s): "
-                f"{failed_names}{suffix}. {processed} row(s) saved from successful sources."
-            )
-            set_status_variant(self.status_label, "warning")
-            return
-        if warnings:
-            self.status_label.setText(
+            failed_names = ", ".join(failed[:3]) + suffix
+            if outcome is BatchStatus.ALL_FAILED:
+                message = f"Batch fetch failed for all {len(failed)} source(s): {failed_names}."
+            else:
+                message = (
+                    f"Batch fetch completed with {len(failed)} failed source(s): "
+                    f"{failed_names}. {processed} row(s) saved from successful sources."
+                )
+        elif any(result.get("status") == "completed_with_warnings" for result in results):
+            message = (
                 f"Batch fetch completed with warnings: {processed} row(s) saved from "
                 f"{len(results)} source(s)."
             )
-            set_status_variant(self.status_label, "warning")
-            return
-        self.status_label.setText(
-            f"Batch fetch complete: {processed} row(s) saved from {len(results)} source(s)."
-        )
-        set_status_variant(self.status_label, "success")
+        else:
+            message = f"Batch fetch complete: {processed} row(s) saved from {len(results)} source(s)."
+            variant = "success"
+        self.status_label.setText(message)
+        set_status_variant(self.status_label, variant)
 
     def _finish_batch_fetch_after_optional_link_refresh(self) -> None:
         if self._should_refresh_links_after_batch():
@@ -1719,16 +1742,19 @@ class IndustrialSyncDialog(QDialog):
         self.cancel_sync_button.setEnabled(False)
 
     def _batch_final_status_variant(self) -> str:
-        return (
-            "success"
-            if all(result.get("status") == "succeeded" for result in self._batch_results)
-            else "warning"
+        clean = (
+            self._batch_results
+            and not getattr(self, "_bugreport_sync_batch_truncated", False)
+            and all(result.get("status") == "succeeded" for result in self._batch_results)
         )
+        return "success" if clean else "warning"
 
     def _finish_batch_fetch_ui_actions(self) -> None:
-        clean = bool(self._batch_results) and all(result.get("status") == "succeeded" for result in self._batch_results)
-        self._present_fetch_outcome("Batch finished." if clean else "Batch finished with warnings, failures or stopped sources.",
-                                    variant="success" if clean else "warning")
+        variant = self._batch_final_status_variant()
+        self._present_fetch_outcome(
+            "Batch finished." if variant == "success" else "Batch finished with warnings, failures or stopped sources.",
+            variant=variant,
+        )
         parent = self.parent()
         if parent is not None and hasattr(parent, "refresh_status"):
             parent.refresh_status()
