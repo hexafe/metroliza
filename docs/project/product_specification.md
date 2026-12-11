@@ -461,6 +461,9 @@ sanitized data to create an atomic portable package with relative links, hashes,
 human-readable README. “Outputs only” is the safe default. Archive format alone is not treated as
 confidentiality protection.
 
+A bundle can optionally carry baseline comparison definitions (characteristics, method and version links)
+without measurement summaries. Labels are copied as written and can contain identifying text.
+
 ### 8.27 Contextual help — #955
 
 Primary workflows expose concise contextual help, explanations for high-risk decisions and
