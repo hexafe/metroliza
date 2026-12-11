@@ -6,6 +6,7 @@ import math
 from collections.abc import MutableMapping
 from dataclasses import asdict, dataclass, field
 from hashlib import blake2b
+from secrets import randbits
 from typing import Callable
 
 import numpy as np
@@ -65,6 +66,7 @@ class DistributionFitResult:
     model_candidates: list[dict]
     warning: str | None = None
     notes: list[str] = field(default_factory=list)
+    monte_carlo: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         payload = asdict(self)
@@ -331,14 +333,9 @@ def clone_fit_payload(payload: dict | None):
     cloned = dict(payload)
     for key in ('selected_model_pdf', 'selected_model_cdf', 'kde_reference_pdf'):
         cloned[key] = _clone_curve_payload(payload.get(key))
-    if isinstance(payload.get('selected_model'), dict):
-        cloned['selected_model'] = dict(payload['selected_model'])
-    if isinstance(payload.get('gof_metrics'), dict):
-        cloned['gof_metrics'] = dict(payload['gof_metrics'])
-    if isinstance(payload.get('fit_quality'), dict):
-        cloned['fit_quality'] = dict(payload['fit_quality'])
-    if isinstance(payload.get('risk_estimates'), dict):
-        cloned['risk_estimates'] = dict(payload['risk_estimates'])
+    for key in ('selected_model', 'gof_metrics', 'fit_quality', 'risk_estimates', 'monte_carlo'):
+        if isinstance(payload.get(key), dict):
+            cloned[key] = dict(payload[key])
     if isinstance(payload.get('ranking_metrics'), list):
         cloned['ranking_metrics'] = [dict(item) if isinstance(item, dict) else item for item in payload['ranking_metrics']]
     if isinstance(payload.get('model_candidates'), list):
@@ -1017,7 +1014,18 @@ def _compute_tail_risk(dist, params, lsl, usl, *, inferred_support_mode=None) ->
     }
 
 
-def _failure_result(sample_size: int, inferred_support_mode: str, warning: str, notes: list[str] | None = None):
+def _skipped_monte_carlo(reason: str) -> dict:
+    return {'seed': None, 'iterations': 0, 'sample_policy': None, 'status': 'skipped', 'reason': reason}
+
+
+def _failure_result(
+    sample_size: int,
+    inferred_support_mode: str,
+    warning: str,
+    notes: list[str] | None = None,
+    *,
+    monte_carlo: dict,
+):
     result = DistributionFitResult(
         status='failed',
         warning=warning,
@@ -1043,6 +1051,7 @@ def _failure_result(sample_size: int, inferred_support_mode: str, warning: str, 
         },
         model_candidates=[],
         notes=notes or [],
+        monte_carlo=monte_carlo,
     )
     return result.to_dict()
 
@@ -1069,6 +1078,13 @@ def fit_measurement_distribution(
     """Fit distributions, score GOF, classify quality, and estimate tail risk.
 
     Returns a dictionary payload for compatibility with existing render/export paths.
+    Its JSON-safe ``monte_carlo`` field describes the AD bootstrap. Status ``ran``
+    means estimation was attempted for at least one candidate, even if it yielded
+    no p-value. It records the integer seed, configured iterations per candidate,
+    and effective sample policy (``full`` or ``subsampled``). A fresh fit with
+    Monte Carlo enabled and no supplied seed generates one replayable seed.
+    A cache hit carries the original provenance. Status ``skipped`` has a reason
+    code, zero iterations, and null seed and sample policy.
     """
 
     values = _coerce_measurements_array(measurements)
@@ -1107,6 +1123,7 @@ def fit_measurement_distribution(
             sample_size,
             inferred_mode,
             warning='Distribution fit unavailable: at least 3 valid measurements are required.',
+            monte_carlo=_skipped_monte_carlo('insufficient_measurements'),
         )
 
     x_min = float(np.min(values))
@@ -1116,6 +1133,7 @@ def fit_measurement_distribution(
             sample_size,
             inferred_mode,
             warning='Distribution fit unavailable: measurements are effectively constant.',
+            monte_carlo=_skipped_monte_carlo('constant_measurements'),
         )
 
     x_values = _resolve_curve_x_values(values, point_count=point_count)
@@ -1128,6 +1146,7 @@ def fit_measurement_distribution(
     if monte_carlo_gof_samples <= 0:
         gof_sample_metadata['ad_requested_sample_policy'] = resolved_gof_sample_policy
 
+    monte_carlo = _skipped_monte_carlo('disabled' if monte_carlo_gof_samples <= 0 else 'no_fitted_candidates')
     notes: list[str] = []
     candidates = []
     active_candidate_pool = _resolve_active_candidate_pool(values, inferred_mode)
@@ -1153,14 +1172,22 @@ def fit_measurement_distribution(
                 else:
                     fitted['gof']['ad_full_sample_statistic'] = fitted['gof']['ad_statistic']
                     fitted['gof']['ad_effective_sample_statistic'] = fitted['gof']['ad_statistic']
+                if monte_carlo['seed'] is None:
+                    monte_carlo = {
+                        'seed': randbits(64) if monte_carlo_seed is None else int(monte_carlo_seed),
+                        'iterations': int(monte_carlo_gof_samples),
+                        'sample_policy': gof_sample_metadata['ad_sample_policy'],
+                        'status': 'ran',
+                        'reason': None,
+                    }
                 fitted['gof']['ad_pvalue'] = _estimate_ad_pvalue_monte_carlo_cached(
                     dist=candidate.scipy_dist,
                     distribution_name=candidate.name,
                     params=fitted['params'],
                     sample_size=gof_sample_metadata['ad_effective_sample_size'],
                     observed_stat=observed_stat,
-                    iterations=monte_carlo_gof_samples,
-                    random_seed=monte_carlo_seed,
+                    iterations=monte_carlo['iterations'],
+                    random_seed=monte_carlo['seed'],
                     memoization_cache=memoization_cache,
                 )
                 fitted['gof']['ad_pvalue_method'] = (
@@ -1190,6 +1217,7 @@ def fit_measurement_distribution(
             inferred_mode,
             warning='Distribution fit failed for all candidate models.',
             notes=notes,
+            monte_carlo=monte_carlo,
         )
 
     for candidate in candidates:
@@ -1264,6 +1292,7 @@ def fit_measurement_distribution(
         ),
         model_candidates=ranked,
         notes=sorted(set(notes)),
+        monte_carlo=monte_carlo,
     )
     payload = result.to_dict()
     if memoization_cache is not None and cache_key is not None:
