@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 import hashlib
 import json
@@ -151,6 +151,45 @@ def _format_time(moment: datetime | None) -> str:
     return moment.astimezone(timezone.utc).strftime(_TIMESTAMP_FORMAT)
 
 
+def _validate_data_range(data_from: datetime | None, data_through: datetime | None) -> None:
+    for name, value in (("data_from", data_from), ("data_through", data_through)):
+        if value is not None and (not isinstance(value, datetime) or value.utcoffset() != timedelta(0)):
+            raise _fail(f"{name} must be a timezone-aware UTC datetime.")
+    if data_from is not None and data_through is not None and data_from > data_through:
+        raise _fail("data_from must be at or before data_through.")
+
+
+def _data_time_text(value: datetime | None) -> str | None:
+    return None if value is None else value.isoformat().removesuffix("+00:00") + "Z"
+
+
+def _data_range_payload(data_from: datetime | None, data_through: datetime | None) -> dict[str, str | None]:
+    return {"data_from": _data_time_text(data_from), "data_through": _data_time_text(data_through)}
+
+
+def _decode_stored_data_time(payload: dict[str, Any], name: str) -> datetime | None:
+    # Stored manifests omit an unknown endpoint; an explicit null would not re-dump to the same bytes.
+    if name not in payload:
+        return None
+    if payload[name] is None:
+        raise _fail(f"{name} must be omitted, not null, when unknown.")
+    return _decode_data_time(payload[name], name)
+
+
+def _decode_data_time(value: object, name: str) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, str) and value.endswith("Z"):
+        try:
+            moment = datetime.fromisoformat(value)
+        except ValueError:
+            pass
+        else:
+            if _data_time_text(moment) == value:
+                return moment
+    raise _fail(f"{name} must be a canonical UTC timestamp.")
+
+
 def _coerce_ref(value: object, name: str) -> BaselineRef | None:
     if value is None:
         return None
@@ -271,18 +310,23 @@ def _sorted_characteristics(values: object, name: str) -> tuple[BaselineCharacte
 
 @dataclass(frozen=True, slots=True)
 class DatasetDescriptor:
-    """Current characteristics and any supplied schema and analysis provenance."""
+    """Current characteristics and any supplied dataset, schema and analysis provenance."""
 
     characteristics: tuple[BaselineCharacteristic, ...]
     schema_fingerprint: str | None = field(default=None, kw_only=True)
     analysis_method: str | None = field(default=None, kw_only=True)
     analysis_method_version: int | None = field(default=None, kw_only=True)
+    dataset_fingerprint: str | None = field(default=None, kw_only=True)
+    data_from: datetime | None = field(default=None, kw_only=True)
+    data_through: datetime | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(
             self, "characteristics", _sorted_characteristics(self.characteristics, "descriptor")
         )
         _optional_pattern(self.schema_fingerprint, "schema_fingerprint", _SHA256)
+        _optional_pattern(self.dataset_fingerprint, "dataset_fingerprint", _SHA256)
+        _validate_data_range(self.data_from, self.data_through)
         if self.analysis_method is not None:
             _text(self.analysis_method, "analysis_method", MAX_TEXT_LENGTH)
         if self.analysis_method_version is not None:
@@ -313,6 +357,8 @@ class BaselineManifest:
     retired_at: str | None = None
     content_digest: str | None = None
     format_version: int = field(default=BASELINE_FORMAT_VERSION)
+    data_from: datetime | None = field(default=None, kw_only=True)
+    data_through: datetime | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_identity(self)
@@ -357,6 +403,7 @@ def _validate_provenance(m: BaselineManifest) -> None:
     _pattern(m.dataset_fingerprint, "dataset_fingerprint", _SHA256)
     _pattern(m.schema_fingerprint, "schema_fingerprint", _SHA256)
     _optional_pattern(m.run_receipt_id, "run_receipt_id", _RECEIPT_ID)
+    _validate_data_range(m.data_from, m.data_through)
     object.__setattr__(m, "characteristics", _sorted_characteristics(m.characteristics, "manifest"))
     _text(m.analysis_method, "analysis_method", MAX_TEXT_LENGTH)
     _validate_analysis_method_version(m.analysis_method_version)
@@ -448,6 +495,8 @@ def create_draft(
     embedded_summary: object = None,
     baseline_id: str | None = None,
     now: datetime | None = None,
+    data_from: datetime | None = None,
+    data_through: datetime | None = None,
 ) -> BaselineManifest:
     """Create version 1 of a new baseline as a draft."""
     return BaselineManifest(
@@ -466,6 +515,8 @@ def create_draft(
         grouping_json=to_json_text({} if grouping is None else grouping, "grouping"),
         run_receipt_id=run_receipt_id,
         embedded_summary_json=_optional_summary_text(embedded_summary),
+        data_from=data_from,
+        data_through=data_through,
     )
 
 
@@ -483,6 +534,8 @@ _EDITABLE_FIELDS = {
     "analysis_method",
     "analysis_method_version",
     "run_receipt_id",
+    "data_from",
+    "data_through",
 }
 _EDITABLE_JSON_FIELDS = {"filters": "filters_json", "grouping": "grouping_json"}
 
@@ -771,6 +824,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "filters", "grouping", "analysis_method", "analysis_method_version", "embedded_summary",
     }
 )  # fmt: skip
+_OPTIONAL_TOP_LEVEL_KEYS = frozenset({"data_from", "data_through"})
 
 
 def _ref_payload(ref: BaselineRef | None) -> list | None:
@@ -811,6 +865,12 @@ def baseline_to_payload(manifest: BaselineManifest) -> dict[str, Any]:
         "analysis_method": manifest.analysis_method,
         "analysis_method_version": manifest.analysis_method_version,
         "embedded_summary": manifest.embedded_summary,
+        # Omitting unknown endpoints preserves existing format-v1 bytes and digests.
+        **{
+            key: value
+            for key, value in _data_range_payload(manifest.data_from, manifest.data_through).items()
+            if value is not None
+        },
     }
 
 
@@ -946,8 +1006,7 @@ def _decode_envelope(data: object) -> dict[str, Any]:
         raise UnsupportedBaselineVersionError(
             f"Baseline manifest format_version {version} is not supported."
         )
-    if set(payload) != _TOP_LEVEL_KEYS:
-        difference = sorted(set(payload) ^ _TOP_LEVEL_KEYS)
+    if difference := sorted((set(payload) - _OPTIONAL_TOP_LEVEL_KEYS) ^ _TOP_LEVEL_KEYS):
         raise _fail(f"The manifest has unknown or missing keys: {difference}.")
     return payload
 
@@ -978,4 +1037,6 @@ def load_baseline_manifest(data: bytes) -> BaselineManifest:
         superseded_by=payload["superseded_by"],
         retired_at=payload["retired_at"],
         content_digest=payload["content_digest"],
+        data_from=_decode_stored_data_time(payload, "data_from"),
+        data_through=_decode_stored_data_time(payload, "data_through"),
     )

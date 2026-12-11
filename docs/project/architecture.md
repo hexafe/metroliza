@@ -228,10 +228,10 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
 - **Provenance.** It stores dataset and schema SHA-256 fingerprints, per-characteristic unit and
   mapping identity, filters, grouping, the analysis method and its version, and optionally the
   identity of the #949 run receipt that produced it (the receipt file name without `.json`; the
-  receipt itself is not copied). Filters, grouping and any embedded summary are size-capped,
-  depth-capped, JSON-compatible values. Label text (creator, approver, names, units, mapping ids,
-  method) is single-line text: control and bidirectional-override characters and leading or
-  trailing whitespace are rejected.
+  receipt itself is not copied) and optional UTC data range endpoints. Filters, grouping and any
+  embedded summary are size-capped, depth-capped, JSON-compatible values. Label text (creator,
+  approver, names, units, mapping ids, method) is single-line text. Validation rejects control
+  and bidirectional-override characters and leading or trailing whitespace.
 - **Data mode.** `reference_only` means one thing that validation enforces: the manifest has no
   embedded summary data. It does not mean "fingerprints only": filters, grouping, characteristic
   names, units, mapping ids and labels are still stored and may contain identifying text.
@@ -240,9 +240,9 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
   baselines, with `kind` set to `baseline_sharing_projection`. It keeps `baseline_id`, `version`,
   `status`, `supersedes`, `superseded_by`, characteristic names, units and mapping IDs, and the
   analysis method and version, plus its own `projection_version`. It omits creator and approver labels, all lifecycle timestamps,
-  dataset and schema fingerprints, the run receipt ID and the original content digest. Filters
-  and grouping stay local because their unrestricted JSON can contain identifiers or measurement
-  values. The shared `data_mode` defaults to `reference_only`. Explicit `include_summaries=True`
+  dataset and schema fingerprints, data range endpoints, the run receipt ID and the original
+  content digest. Filters and grouping stay local because their unrestricted JSON can contain
+  identifiers or measurement values. The shared `data_mode` defaults to `reference_only`. Explicit `include_summaries=True`
   requires a portable source and shares its summary if present; the projection then says
   `portable` even when the source has no summary. Shared comparison labels and
   consented summaries retain their supplied values, which can include identifying text. Only
@@ -272,9 +272,13 @@ an integer `version` starting at 1, a UTC creation time, a creator label and a s
 - **File format.** `dump_baseline_manifest` and `load_baseline_manifest` use `format_version` 1:
   deterministic UTF-8 JSON, at most 1 MiB in total (validated when a manifest is created, so every
   valid manifest can be dumped; `approve` also requires 4096 bytes of headroom so that approval,
-  supersession and retirement never push an approved manifest over the limit), unknown or missing top-level keys rejected, repeated keys, a
-  UTF-8 byte-order mark and non-finite numbers (including `1e999`) rejected, and a dedicated error
-  for another format version. Reading parses JSON only.
+  supersession and retirement never push an approved manifest over the limit), unknown top-level keys,
+  missing required keys, repeated keys, a UTF-8 byte-order mark and non-finite numbers (including
+  `1e999`) rejected, and a dedicated error for another format version. Optional `data_from` and
+  `data_through` keys are omitted when unknown (an explicit null is rejected), preserving existing
+  format-1 bytes and digests. Readers from before these keys reject a dated manifest as having unknown
+  keys.
+  Reading parses JSON only.
 
 **Local store.** `metroliza.app.baseline_store` keeps manifests in the private local directory
 (`<local Metroliza directory>/baselines`; tests pass `directory=`). The folder gets mode 0700 only when
@@ -317,7 +321,9 @@ dataset and workspace configuration provenance. The result separates the optiona
 verdict from the descriptive Welch-test label. A versioned input fingerprint and canonical result
 support replay verification. Dataset-wide issues (schema fingerprint, analysis method, method
 version) are decided at dataset scope: they can only be accepted as equivalent with a reason, never
-excluded, and accepted ones are recorded in `dataset_resolutions` (comparison method version 2).
+excluded, and accepted ones are recorded in `dataset_resolutions`. Comparison method version 3
+includes both dataset identities and their UTC data ranges in the replayed result and provides
+key/value export rows that show unknown provenance explicitly.
 
 **Analysis bundles.** `bundle_analysis(..., baseline_manifests=...)` can add baselines to a #953
 results ZIP, but only as their default sharing projection (`reference_only`, no summary) under
@@ -326,8 +332,8 @@ is unchanged. Besides the checksum, the bundle verifier requires each projection
 expected kind and projection version, `reference_only` with no summary, a bounded size, and a
 baseline id and version that match its member name.
 
-Later #948 slices cover UI, applying the baseline to an analysis, import of baseline files, export
-of both dataset identities and date ranges, and distribution and capability comparisons.
+Later #948 slices cover UI, applying the baseline to an analysis, import of baseline files,
+dashboard and workbook integration, and distribution and capability comparisons.
 
 ## 5. Dependency direction
 
