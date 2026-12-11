@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-import importlib
 import os
 import subprocess
 import sys
@@ -82,13 +81,3 @@ assert not [
             "PYTHONPATH": f"{SRC_PACKAGE.parent}{os.pathsep}{REPO_ROOT}",
         },
     )
-
-
-def test_cmm_parser_compatibility_module_identities_are_preserved() -> None:
-    core = importlib.import_module("metroliza.cmm.block_parser")
-    canonical = importlib.import_module("metroliza.parsing.cmm_parsing")
-    legacy = importlib.import_module("modules.cmm_parsing")
-
-    assert legacy is canonical
-    assert canonical.parse_raw_lines_to_blocks is core.parse_raw_lines_to_blocks
-    assert canonical.add_tolerances_to_blocks is core.add_tolerances_to_blocks

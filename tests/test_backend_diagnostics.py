@@ -1,4 +1,4 @@
-from modules import backend_diagnostics
+from metroliza.exporting import backend_diagnostics
 
 
 def test_backend_diagnostics_reports_native_available(monkeypatch):

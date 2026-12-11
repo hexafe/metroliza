@@ -47,8 +47,8 @@ class TestUiRevampFoundationLayout(unittest.TestCase):
             """
             import json
             from PyQt6.QtWidgets import QApplication, QPushButton
-            from modules.main_window import MainWindow
-            from modules.parsing_dialog import ParsingDialog
+            from metroliza.ui.main_window import MainWindow
+            from metroliza.ui.parsing_dialog import ParsingDialog
             from metroliza.ui.shortcuts import plain_text
 
             app = QApplication.instance() or QApplication([])
@@ -104,9 +104,9 @@ class TestUiRevampFoundationLayout(unittest.TestCase):
             from PyQt6.QtCore import QByteArray, QBuffer, QIODevice
             from PyQt6.QtGui import QImageReader
             from PyQt6.QtWidgets import QApplication, QPushButton
-            from modules import base64_encoded_files
-            from modules.release_notes_dialog import ReleaseNotesDialog
-            from modules.worker_progress_dialog import create_worker_progress_dialog
+            from metroliza.resources import base64_encoded_files
+            from metroliza.ui.release_notes_dialog import ReleaseNotesDialog
+            from metroliza.ui.worker_progress_dialog import create_worker_progress_dialog
 
             app = QApplication.instance() or QApplication([])
             progress_dialog, label, progress_bar, movie = create_worker_progress_dialog(
@@ -189,7 +189,7 @@ class TestUiRevampFoundationLayout(unittest.TestCase):
 
             with tempfile.TemporaryDirectory() as home_dir:
                 os.environ["HOME"] = home_dir
-                from modules.export_dialog import ExportDialog
+                from metroliza.ui.export_dialog import ExportDialog
 
                 app = QApplication.instance() or QApplication([])
                 dialog = ExportDialog(None, db_file="/tmp/metroliza-export-layout-check.db")

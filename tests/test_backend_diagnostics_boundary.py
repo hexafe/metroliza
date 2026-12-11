@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from importlib import import_module
 import os
 from pathlib import Path
 import subprocess
@@ -39,17 +38,6 @@ def _subprocess_env() -> dict[str, str]:
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONPATH": f"{SRC_PACKAGE.parent}{os.pathsep}{REPO_ROOT}",
     }
-
-
-def test_backend_diagnostics_compatibility_paths_share_module_identity() -> None:
-    canonical = import_module("metroliza.exporting.backend_diagnostics")
-    app_alias = import_module("metroliza.app.backend_diagnostics")
-    legacy_alias = import_module("modules" + ".backend_diagnostics")
-
-    assert app_alias is canonical
-    assert legacy_alias is canonical
-    assert app_alias.build_backend_diagnostic_summary is canonical.build_backend_diagnostic_summary
-    assert legacy_alias.format_backend_diagnostic_lines is canonical.format_backend_diagnostic_lines
 
 
 def test_exporting_package_has_no_static_app_dependency() -> None:
