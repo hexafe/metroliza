@@ -64,21 +64,17 @@ def _resolve_comparison_pairwise_entry() -> dict[str, Any]:
 
 
 def _resolve_distribution_fit_entry() -> dict[str, Any]:
-    selected_mode = "auto"
+    selected_mode = distribution_fit_candidate_native.resolve_requested_kernel_mode()
     available = distribution_fit_native.native_backend_available()
     effective = distribution_fit_native.resolve_distribution_fit_backend()
     return _build_backend_entry(available=available, selected_mode=selected_mode, effective_backend=effective)
 
 
 def _resolve_distribution_fit_candidate_entry() -> dict[str, Any]:
-    selected_mode = distribution_fit_candidate_native.resolve_kernel_mode()
+    selected_mode = distribution_fit_candidate_native.resolve_requested_kernel_mode()
     available = distribution_fit_candidate_native.native_backend_available()
-    if selected_mode == distribution_fit_candidate_native.KERNEL_MODE_PYTHON:
-        effective = "python"
-    elif selected_mode == distribution_fit_candidate_native.KERNEL_MODE_NATIVE:
-        effective = "native" if available else "python"
-    else:
-        effective = "native" if available else "python"
+    resolved = distribution_fit_candidate_native.resolve_kernel_mode(selected_mode)
+    effective = "native" if available and resolved == distribution_fit_candidate_native.KERNEL_MODE_NATIVE else "python"
     entry = _build_backend_entry(available=available, selected_mode=selected_mode, effective_backend=effective)
     entry["metrics_available"] = distribution_fit_candidate_native.native_metrics_backend_available()
     entry["fit_available"] = distribution_fit_candidate_native.native_fit_backend_available()

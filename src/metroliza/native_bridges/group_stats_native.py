@@ -21,7 +21,7 @@ def _runtime_backend_choice() -> str:
         choices=frozenset({"auto", "native", "python"}),
         default="auto",
     )
-    if choice == "auto" and should_prefer_python_backend_in_auto_mode():
+    if choice == "auto" and should_prefer_python_backend_in_auto_mode(experimental=True):
         return "python"
     return choice
 

@@ -5,17 +5,17 @@ Status: Active decision record. Candidate re-evaluation is scoped in
 
 ## Candidate decisions
 
-The decisions preserve the existing backend defaults. [Runtime settings and rollback](../native_build_distribution.md#runtime-backend--fallback-behavior) document how each path is selected.
+The [runtime settings and rollback guide](../native_build_distribution.md#runtime-backend--fallback-behavior) documents how each path is selected.
 
 | Candidate | Disposition | Evidence and remaining work |
 | --- | --- | --- |
 | CMM text parsing | Keep the established optional parser. | [Parser parity](../../tests/test_cmm_parser_parity.py) and the [required synthetic parser guardrail](../release_checks/cmm_parser_perf_guardrail.md) cover the parser boundary. Reports with measurement-status tokens use Python. A wider rollout needs representative import timings and exact-package evidence. |
-| CMM measurement-row normalization | Keep the standalone flat-row bridge optional. Defer integration into the import path. | [Normalization parity](../../tests/test_cmm_parser_parity.py) covers the bridge. Current imports use [the parser's Python normalization](../../src/metroliza/parsing/cmm_report_parser.py). A proposed integration needs current-schema parity and import timings that include conversion and write costs. |
+| CMM measurement-row normalization | Experimental standalone bridge. `auto` uses Python by default. | [Normalization parity](../../tests/test_cmm_parser_parity.py) covers the bridge. Current imports use [the parser's Python normalization](../../src/metroliza/parsing/cmm_report_parser.py). A proposed integration needs current-schema parity and import timings that include conversion and write costs. |
 | CMM legacy SQLite writer | Retire from rollout consideration for the current schema. | The Python repository owns current-schema writes. The [runtime persistence test](../../tests/test_cmm_native_parser_runtime.py) checks this routing even when native mode is requested. Any future writer would need current-schema transaction, duplicate, cancellation and rollback parity. |
-| Group statistics coercion | Keep optional. Defer expansion beyond preparing measurement vectors. | [Group statistics tests](../../tests/test_group_stats_tests.py) and the [mixed-input benchmark](../../scripts/benchmark_paths.py) exercise the boundary. Measure conversion and memory costs in a complete analysis before changing defaults. |
-| Pairwise statistics and bootstrap intervals | Keep optional. Defer wider rollout. | [Comparison tests](../../tests/test_comparison_stats.py) cover numerical results and seeded draw order. The [comparison benchmark](../../scripts/benchmark_comparison_stats.py) separates conversion costs. Current workload, memory and exact-package evidence are required for promotion. |
-| Distribution fitting, AD/KS and Monte Carlo | Keep optional. Defer wider rollout. | [Distribution parity tests](../../tests/test_distribution_fit_native_parity.py) and the [batch fitting benchmark](../../scripts/benchmark_distribution_fit_batch.py) cover separate kernels. Check fit ranking, unavailable metrics, seeded statistics and fallback before considering a rollout. |
-| Workbook chart compositor | Keep experimental behind the per-chart rollout. | [Compiled-wheel smoke](../../tests/test_native_chart_renderer_smoke.py) and [checked-in geometry fixtures](../../tests/fixtures/chart_parity/README.md) exercise the compositor. Measure complete workbook export and verify visual parity and fallback by chart kind in the packaged app. |
+| Group statistics coercion | Experimental. `auto` uses Python. | [Group statistics tests](../../tests/test_group_stats_tests.py) and the [mixed-input benchmark](../../scripts/benchmark_paths.py) exercise the boundary. Measure conversion and memory costs in a complete analysis before changing defaults. |
+| Pairwise statistics and bootstrap intervals | Experimental. `auto` uses Python for both paths. | [Comparison tests](../../tests/test_comparison_stats.py) cover numerical results and seeded draw order. The [comparison benchmark](../../scripts/benchmark_comparison_stats.py) separates conversion costs. Current workload, memory and exact-package evidence are required for promotion. |
+| Distribution fitting, AD/KS and Monte Carlo | Experimental. `auto` uses Python for all kernels. | [Blocking compiled parity](../../tests/test_distribution_fit_native_parity.py) checks numerical behavior. The [batch fitting benchmark](../../scripts/benchmark_distribution_fit_batch.py) is advisory. Promotion requires a representative blocking performance guardrail. |
+| Workbook chart compositor | Experimental. Explicitly opt into native selection, subject to the per-chart rollout. | [Compiled-wheel smoke](../../tests/test_native_chart_renderer_smoke.py) and [checked-in geometry fixtures](../../tests/fixtures/chart_parity/README.md) exercise the compositor. Measure complete workbook export and verify visual parity and fallback by chart kind in the packaged app. |
 
 The workbook compositor consumes chart geometry. Interactive dashboard rendering,
 Qt workflows and worksheet I/O are outside the current Rust scope. A new
@@ -35,7 +35,7 @@ target on a representative workload.
    forced-native error or fallback. Fix the tolerance and seed policy before
    measuring. Require blocking parity tests and a performance guardrail for a
    promoted path.
-3. Use locked builds and qualify the exact package on its intended platform,
+3. Use locked builds, check exact-source rebuilds and qualify the exact package on its intended platform,
    including clean-machine smoke and rollback with the reference backend.
    Account for platform support and build and maintenance costs.
 

@@ -26,7 +26,7 @@ def _runtime_backend_choice() -> BackendChoice:
         choices=frozenset({'auto', 'native', 'python'}),
         default='auto',
     )
-    if choice == 'auto' and should_prefer_python_backend_in_auto_mode():
+    if choice == 'auto' and should_prefer_python_backend_in_auto_mode(experimental=True):
         return 'python'
     return choice
 
@@ -45,7 +45,7 @@ def _runtime_pairwise_backend_choice() -> BackendChoice:
         choices=frozenset({'auto', 'native', 'python'}),
         default='auto',
     )
-    if choice == 'auto' and should_prefer_python_backend_in_auto_mode():
+    if choice == 'auto' and should_prefer_python_backend_in_auto_mode(experimental=True):
         return 'python'
     return choice
 

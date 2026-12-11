@@ -18,14 +18,17 @@ def is_frozen_runtime() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
-def should_prefer_python_backend_in_auto_mode() -> bool:
+def should_prefer_python_backend_in_auto_mode(*, experimental: bool = False) -> bool:
     """Return whether `auto` backend selection should default to Python.
 
-    In frozen builds we default `auto` to Python for stability. Operators can
+    Experimental paths always resolve `auto` to Python. For other paths,
+    frozen builds default `auto` to Python for stability. Operators can
     opt back into native defaults by setting
     `METROLIZA_ENABLE_NATIVE_IN_FROZEN=1|true|yes|on`.
     """
 
+    if experimental:
+        return True
     if not is_frozen_runtime():
         return False
     return not env_bool("METROLIZA_ENABLE_NATIVE_IN_FROZEN", default=False)

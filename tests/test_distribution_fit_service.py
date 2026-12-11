@@ -457,6 +457,8 @@ class TestDistributionFitService(unittest.TestCase):
         self.assertIs(ndarray_values, contiguous_array)
 
     def test_batch_candidate_kernel_mode_parity_preserves_full_ranking_for_deterministic_fixture(self):
+        if not (distribution_fit_service.native_metrics_backend_available() and distribution_fit_service.native_gof_backend_available()):
+            self.skipTest('native distribution-fit kernels are unavailable')
         rng = np.random.default_rng(20260325)
         grouped = {
             'G_POS': np.ascontiguousarray(rng.gamma(shape=2.3, scale=0.9, size=90).astype(float)),
@@ -470,7 +472,7 @@ class TestDistributionFitService(unittest.TestCase):
         )
         candidate = fit_measurement_distribution_batch(
             grouped,
-            candidate_kernel_mode='auto',
+            candidate_kernel_mode='native',
             candidate_fit_batch_mode='legacy',
         )
 
@@ -532,7 +534,9 @@ class TestDistributionFitService(unittest.TestCase):
                 error_flags=tuple(flags),
             )
 
-        with mock.patch.object(distribution_fit_service, 'native_metrics_backend_available', return_value=True), mock.patch.object(
+        with mock.patch.object(distribution_fit_service, 'native_gof_backend_available', return_value=True), mock.patch.object(
+            distribution_fit_service, 'native_metrics_backend_available', return_value=True,
+        ), mock.patch.object(
             distribution_fit_service,
             'compute_candidate_metrics_batch_native',
             side_effect=_fake_native_batch,
@@ -541,7 +545,7 @@ class TestDistributionFitService(unittest.TestCase):
                 grouped,
                 usl_by_group={'G_POS': 2.2, 'G_BI': 1.8},
                 lsl_by_group={'G_BI': -1.8},
-                candidate_kernel_mode='auto',
+                candidate_kernel_mode='native',
                 candidate_fit_batch_mode='legacy',
             )
 
@@ -557,7 +561,7 @@ class TestDistributionFitService(unittest.TestCase):
                 delta=1e-12,
             )
 
-    def test_batch_candidate_kernel_default_mode_uses_auto_dispatch(self):
+    def test_batch_candidate_kernel_default_mode_skips_native_dispatch(self):
         rng = np.random.default_rng(20260326)
         grouped = {
             'G_POS': np.ascontiguousarray(rng.gamma(shape=2.8, scale=0.6, size=120).astype(float)),
@@ -606,9 +610,15 @@ class TestDistributionFitService(unittest.TestCase):
         ) as batch_stub:
             fit_measurement_distribution_batch(grouped)
 
-        self.assertGreater(batch_stub.call_count, 0)
+        batch_stub.assert_not_called()
 
     def test_batch_native_fit_mode_preserves_ranking_parity_with_legacy_fit_loop(self):
+        if not (
+            distribution_fit_service.native_metrics_backend_available()
+            and distribution_fit_service.native_gof_backend_available()
+            and distribution_fit_candidate_native.native_fit_backend_available()
+        ):
+            self.skipTest('native distribution-fit kernels or fitter are unavailable')
         rng = np.random.default_rng(20260327)
         grouped = {
             'G_POS': np.ascontiguousarray(rng.gamma(shape=2.2, scale=0.7, size=100).astype(float)),
@@ -617,12 +627,12 @@ class TestDistributionFitService(unittest.TestCase):
 
         legacy = fit_measurement_distribution_batch(
             grouped,
-            candidate_kernel_mode='auto',
+            candidate_kernel_mode='native',
             candidate_fit_batch_mode='legacy',
         )
         native_fit = fit_measurement_distribution_batch(
             grouped,
-            candidate_kernel_mode='auto',
+            candidate_kernel_mode='native',
             candidate_fit_batch_mode='native',
         )
 
@@ -683,7 +693,9 @@ class TestDistributionFitService(unittest.TestCase):
                 error_flags=tuple(flags),
             )
 
-        with mock.patch.object(distribution_fit_service, 'native_metrics_backend_available', return_value=True), mock.patch.object(
+        with mock.patch.object(distribution_fit_service, 'native_gof_backend_available', return_value=True), mock.patch.object(
+            distribution_fit_service, 'native_metrics_backend_available', return_value=True,
+        ), mock.patch.object(
             distribution_fit_service,
             'compute_candidate_metrics_batch_native',
             side_effect=_fake_native_batch,
@@ -733,19 +745,20 @@ class TestDistributionFitService(unittest.TestCase):
                     delta=tolerance,
                 )
 
-    def test_batch_auto_mode_skips_fit_batch_bridge_without_native_metrics_backend(self):
+    def test_batch_configured_native_mode_skips_fit_batch_bridge_without_native_metrics_backend(self):
         grouped = {
             'G_POS': np.ascontiguousarray(np.array([0.8, 1.0, 1.2, 1.1, 0.9, 1.3], dtype=float)),
         }
 
-        with mock.patch.object(distribution_fit_service, 'native_metrics_backend_available', return_value=False), mock.patch.object(
+        with mock.patch.dict('os.environ', {'METROLIZA_DISTRIBUTION_FIT_KERNEL': 'native'}), mock.patch.object(
+            distribution_fit_service, 'native_metrics_backend_available', return_value=False,
+        ), mock.patch.object(
             distribution_fit_service,
             'compute_candidate_fit_batch',
             side_effect=AssertionError('fit batch bridge should be skipped when native metrics are unavailable'),
         ):
             result = fit_measurement_distribution_batch(
                 grouped,
-                candidate_kernel_mode='auto',
                 candidate_fit_batch_mode='native',
             )
 

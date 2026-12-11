@@ -23,6 +23,9 @@ def _load_native_kernel_edge_fixtures():
 
 
 class TestDistributionFitNativeParity(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ, {'METROLIZA_DISTRIBUTION_FIT_KERNEL': 'native'}))
+
     def _require_native_backend(self, available, kernel):
         if available:
             return
@@ -91,9 +94,9 @@ class TestDistributionFitNativeParity(unittest.TestCase):
                 self.assertIsNone(monte_carlo)
                 self.assertEqual(ad_ks, (0.1, 0.2))
 
-    def test_resolve_kernel_mode_defaults_to_auto_when_unset(self):
+    def test_resolve_kernel_mode_defaults_to_python_when_unset(self):
         with mock.patch.dict(candidate_native_bridge.os.environ, {}, clear=True):
-            self.assertEqual(candidate_native_bridge.resolve_kernel_mode(None), 'auto')
+            self.assertEqual(candidate_native_bridge.resolve_kernel_mode(None), 'python')
 
     def test_resolve_kernel_mode_honors_env_values(self):
         with mock.patch.dict(
@@ -115,7 +118,7 @@ class TestDistributionFitNativeParity(unittest.TestCase):
             {'METROLIZA_DISTRIBUTION_FIT_KERNEL': 'auto'},
             clear=True,
         ):
-            self.assertEqual(candidate_native_bridge.resolve_kernel_mode(None), 'auto')
+            self.assertEqual(candidate_native_bridge.resolve_kernel_mode(None), 'python')
 
     def test_candidate_kernel_bridge_auto_fallback_returns_none_without_backend(self):
         kernel_input = candidate_native_bridge.build_kernel_input(

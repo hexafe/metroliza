@@ -26,7 +26,7 @@ Invalid values are treated as `auto`.
 
 ## Fallback semantics
 
-- `auto` (default): use native when importable; otherwise return `None` and the Python implementation continues.
+- `auto` (default): return `None` so callers use Python. Set `native` to opt into either experimental path.
 - `python`: always bypass native and return `None`.
 - `native`: require extension availability and raise `RuntimeError` if unavailable.
 

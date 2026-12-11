@@ -1378,9 +1378,53 @@ jobs:
             fi
           )
 
-      - name: Build native wheels
+      - name: Verify CMM extension reproducibility
+        id: cmm-reproducibility
+        shell: bash
         run: |
-          python -m maturin build --locked --manifest-path src/metroliza/native/cmm_parser/Cargo.toml --release --out dist/native
+          crate=src/metroliza/native/cmm_parser
+          build_root=$(mktemp -d "$RUNNER_TEMP/cmm-rebuild.XXXXXX")
+          SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+          export SOURCE_DATE_EPOCH CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$build_root/target"
+          git log -1 --format='CMM rebuild source commit %H tree %T'
+          git archive --output="$build_root/source.tar" HEAD "$crate"
+          for attempt in first second; do
+            mkdir "$build_root/source"
+            tar -xf "$build_root/source.tar" -C "$build_root/source"
+            (
+              cd "$build_root/source"
+              python -m maturin build --locked --manifest-path "$crate/Cargo.toml" --release --out "$build_root/$attempt"
+            )
+            # Keep the absolute paths identical while discarding all build inputs generated on this pass.
+            mv "$build_root/source" "$build_root/$attempt-source"
+            mv "$CARGO_TARGET_DIR" "$build_root/$attempt-target"
+          done
+          python - "$build_root" <<'PYCODE'
+          import hashlib
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          root = Path(sys.argv[1])
+          hashes = []
+          for attempt in ("first", "second"):
+              wheel, = (root / attempt).glob("*.whl")
+              with ZipFile(wheel) as archive:
+                  extension, = (
+                      name for name in archive.namelist()
+                      if Path(name).name.startswith("_metroliza_cmm_native.") and name.endswith(".so")
+                  )
+                  digest = hashlib.sha256(archive.read(extension)).hexdigest()
+                  print(f"{attempt} build {extension}: {digest}")
+                  hashes.append(digest)
+          if hashes[0] != hashes[1]:
+              raise SystemExit("CMM extension differs between clean builds")
+          PYCODE
+          mkdir -p dist/native
+          cp "$build_root"/first/*.whl dist/native/
+
+      - name: Build remaining native wheels
+        run: |
           python -m maturin build --locked --manifest-path src/metroliza/native/group_stats_coercion/Cargo.toml --release --out dist/native
           python -m maturin build --locked --manifest-path src/metroliza/native/comparison_stats_bootstrap/Cargo.toml --release --out dist/native
           python -m maturin build --locked --manifest-path src/metroliza/native/distribution_fit_ad/Cargo.toml --release --out dist/native
@@ -1391,6 +1435,11 @@ jobs:
           python -m pip install dist/native/*.whl
 
       - name: Native module import + smoke checks
+        env:
+          METROLIZA_GROUP_STATS_BACKEND: native
+          METROLIZA_COMPARISON_STATS_CI_BACKEND: native
+          METROLIZA_COMPARISON_STATS_BACKEND: native
+          METROLIZA_DISTRIBUTION_FIT_KERNEL: native
         run: |
           METROLIZA_CMM_PARSER_BACKEND=python PYTHONPATH=src:. python -c "from metroliza.native_bridges.cmm_native_parser import parse_blocks_with_backend; assert parse_blocks_with_backend([]) == []"
           METROLIZA_CMM_PARSER_BACKEND=native PYTHONPATH=src:. python -c "from metroliza.native_bridges.cmm_native_parser import native_backend_available; assert native_backend_available()"
@@ -1492,7 +1541,8 @@ jobs:
                   seed=1,
               ) is None
 
-          with mock.patch.object(group_stats, "_native_coerce_sequence_to_float64", None):
+          with mock.patch.object(group_stats, "_native_coerce_sequence_to_float64", None), \
+               mock.patch.dict("os.environ", {"METROLIZA_GROUP_STATS_BACKEND": "auto"}):
               fallback_values = group_stats.coerce_sequence_to_float64([1, "2.5", "bad"])
               assert fallback_values.shape == (3,)
               assert str(fallback_values[2]) == "nan"
