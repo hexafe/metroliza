@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from collections.abc import Sequence
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.metadata import PackageNotFoundError, distribution
@@ -206,10 +207,12 @@ def _run_bundle_verification(bundle: Path, *, as_json: bool) -> int:
     return _write_result("verify-results-bundle", status, message, exit_code, as_json=as_json)
 
 
-def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool) -> int:
-    details = {"summary": None}
-    if include_statistics:
-        details["statistics"] = None
+def _empty_reports_details(include_statistics: bool) -> dict:
+    return {"summary": None, "statistics": None} if include_statistics else {"summary": None}
+
+
+def _analyze_reports(job: Path, *, include_statistics: bool) -> tuple[str, str, int, dict]:
+    details = _empty_reports_details(include_statistics)
     previous_log_level = logging.root.manager.disable
     previous_bytecode = sys.dont_write_bytecode
     try:
@@ -243,6 +246,11 @@ def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool)
         logging.disable(previous_log_level)
         sys.dont_write_bytecode = previous_bytecode
 
+    return status, message, exit_code, details
+
+
+def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool) -> int:
+    status, message, exit_code, details = _analyze_reports(job, include_statistics=include_statistics)
     if not as_json and details["summary"] is not None:
         summary = details["summary"]
         message += (
@@ -252,6 +260,53 @@ def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool)
             f" references: {summary['reference_count']}, warnings: {summary['warning_count']}."
         )
     return _write_result("analyze-reports", status, message, exit_code, as_json=as_json, **details)
+
+
+def _reports_batch_outcome(exit_codes: set[int | None], *, cancelled: bool) -> tuple[str, str, int]:
+    if cancelled:
+        return "cancelled", "Reports analysis batch cancelled.", 130
+    if exit_codes == {0}:
+        return "ready", "Reports analysis batch complete.", 0
+    if 0 in exit_codes:
+        return "partial", "Reports analysis batch partially succeeded.", 3
+    if exit_codes == {1}:
+        return "error", "Unexpected errors prevented all Reports analysis jobs from succeeding.", 1
+    return "invalid", "No Reports analysis jobs succeeded.", 2
+
+
+def _run_reports_batch(jobs: Sequence[str], *, as_json: bool, include_statistics: bool) -> int:
+    command = "analyze-reports-batch"
+    paths = [Path(job) for job in jobs]
+    if len(set(paths)) != len(paths):
+        return _write_result(
+            command, "invalid", "Duplicate Reports analysis job paths.", 2, as_json=as_json, items=[], summary={},
+        )
+
+    items = []
+    cancelled = False
+    try:
+        for job, path in zip(jobs, paths, strict=True):
+            status, _, exit_code, details = _analyze_reports(path, include_statistics=include_statistics)
+            items.append({"item": len(items) + 1, "status": status, "exit_code": exit_code, **details})
+            if exit_code == 130:
+                cancelled = True
+                break
+    except KeyboardInterrupt:
+        cancelled = True
+
+    # Items are numbered by argument position; paths are not echoed, like the single-job commands.
+    for _ in jobs[len(items):]:
+        items.append({
+            "item": len(items) + 1, "status": "not_run", "exit_code": None, **_empty_reports_details(include_statistics),
+        })
+
+    summary = dict(Counter(item["status"] for item in items))
+    status, message, exit_code = _reports_batch_outcome({item["exit_code"] for item in items}, cancelled=cancelled)
+    if not as_json:
+        lines = [f"Job {item['item']}: {item['status']}" for item in items]
+        counts = ", ".join(f"{name}: {count}" for name, count in summary.items())
+        message = "\n".join([message, *lines, counts])
+    return _write_result(command, status, message, exit_code, as_json=as_json, items=items, summary=summary)
 
 
 def _run_validation(workspace: Path, *, as_json: bool) -> int:
@@ -289,8 +344,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     verify.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
     analysis = commands.add_parser("analyze-reports", help="Analyze an explicit Reports measurement selection.")
     analysis.add_argument("job", type=Path, help="A versioned Reports analysis job JSON file.")
-    analysis.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
-    analysis.add_argument("--include-statistics", action="store_true", help="Include group counts and means in JSON.")
+    batch = commands.add_parser("analyze-reports-batch", help="Analyze multiple Reports jobs independently.")
+    batch.add_argument("jobs", metavar="JOB", nargs="+", help="Versioned Reports analysis job JSON files.")
+    for reports_command in (analysis, batch):
+        reports_command.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
+        reports_command.add_argument(
+            "--include-statistics", action="store_true", help="Include group counts and means in JSON.",
+        )
     args = parser.parse_args(argv)
     if args.command == "preflight":
         return _run_preflight(args.source, as_json=args.json)
@@ -300,10 +360,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_inspection(args.workspace, as_json=args.json)
     if args.command == "verify-results-bundle":
         return _run_bundle_verification(args.bundle, as_json=args.json)
+    if args.command in ("analyze-reports", "analyze-reports-batch") and args.include_statistics and not args.json:
+        (analysis if args.command == "analyze-reports" else batch).error("Statistics require JSON output.")
     if args.command == "analyze-reports":
-        if args.include_statistics and not args.json:
-            analysis.error("Statistics require JSON output.")
         return _run_reports_analysis(args.job, as_json=args.json, include_statistics=args.include_statistics)
+    if args.command == "analyze-reports-batch":
+        return _run_reports_batch(args.jobs, as_json=args.json, include_statistics=args.include_statistics)
     return _run_validation(args.workspace, as_json=args.json)
 
 
