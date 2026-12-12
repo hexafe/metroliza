@@ -131,6 +131,12 @@ source file count, metric count, detected time column, and detected Part / ID co
 CSV Summary imports file rows into a temporary SQLite store for both small and large
 inputs. Typed previews and exports use the same loaded rows.
 
+Export reuses the loaded snapshot when the source paths, devices, file IDs, sizes,
+modification times, and `st_ctime` values still match. Any mismatch requires a reload
+before export. On Linux, `st_ctime` records metadata changes, so changing permissions
+or renaming a file can require a reload even if its contents are identical. On Windows,
+`st_ctime` records creation time.
+
 You can select multiple CSV and Excel files (`.csv`, `.xlsx`, `.xls`) together. For
 a multi-file selection, Metroliza uses the first worksheet in each Excel workbook.
 The `source_file` column records the file name and distinguishes matching basenames with a

@@ -14,8 +14,8 @@ from metroliza.reports.db import (
 )
 from metroliza.shared.grouping_filter_core import DataFrameFilterSpec, FilterExpressionGroup
 from metroliza.shared.typed_filter import (
-    CompiledSqliteFilter, FilterField, FilterPreview, compile_typed_filter_sqlite,
-    install_typed_filter_sqlite, parse_typed_filter,
+    CompiledSqliteFilter, FilterField, FilterPreview, PandasFilterAdapter, PreparedFilter,
+    compile_typed_filter_sqlite, install_typed_filter_sqlite, parse_typed_filter,
 )
 from metroliza.tabular.tabular_analytics_service import (
     TabularAnalyticsLoadResult, _require_tabular_source_revision, _tabular_source_revision,
@@ -31,23 +31,33 @@ TYPED_FILTER_COMBINATION = (
 
 
 def supports_tabular_typed_filter(loaded: TabularAnalyticsLoadResult | None) -> bool:
-    return bool(isinstance(loaded, TabularAnalyticsLoadResult) and loaded.source_snapshots and loaded.source_column_identities
-                and loaded.sqlite_store is not None and loaded.sqlite_store.owns_file
-                and all(snapshot.file_identity is not None for snapshot in loaded.source_snapshots))
+    if not isinstance(loaded, TabularAnalyticsLoadResult) or not loaded.source_snapshots:
+        return False
+    columns = loaded.source_column_identities.values()
+    if not columns or not all(snapshot.file_identity is not None for snapshot in loaded.source_snapshots):
+        return False
+    store = loaded.sqlite_store
+    if store is not None:
+        return store.owns_file and store.typed_source_values_column is not None
+    return loaded.dataframe is not None and _ROW_ID in loaded.dataframe.columns
 
 
 def tabular_file_group_rule_columns(loaded: TabularAnalyticsLoadResult) -> tuple[str, ...]:
     """Return loaded source columns, including the file label for multi-file imports."""
     store = loaded.sqlite_store
-    if len(loaded.source_snapshots) > 1 and "source_file" in store.columns:
-        return (*store.source_columns, "source_file")
-    return store.source_columns
+    columns = store.columns if store is not None else loaded.dataframe.columns
+    source_columns = store.source_columns if store is not None else tuple(loaded.source_column_identities.values())
+    if len(loaded.source_snapshots) > 1 and "source_file" in columns:
+        return (*source_columns, "source_file")
+    return source_columns
 
 
 def _field_bindings(loaded):
     if not supports_tabular_typed_filter(loaded):
         raise ValueError("Load a CSV or Excel file before using a typed expression.")
     store = loaded.sqlite_store
+    metrics = store.metric_columns if store is not None else tuple(c.field_name for c in loaded.metric_candidates)
+    dates = store.date_filter_columns if store is not None else (loaded.timestamp_column,)
     identities = loaded.source_column_identities
     field_ids = {(raw, occurrence): _field_id(raw, occurrence) for raw, occurrence in identities}
     labels = _field_labels(field_ids)
@@ -55,9 +65,9 @@ def _field_bindings(loaded):
         raw, occurrence = identity
         kind = loaded.column_types.get((raw, occurrence))
         if kind is None:
-            if column in store.metric_columns:
+            if column in metrics:
                 kind = "number"
-            elif column in store.date_filter_columns:
+            elif column in dates:
                 kind = "date"
             else:
                 kind = "text"
@@ -118,8 +128,9 @@ class TabularTypedFilterScope:
     text: str = field(repr=False)
     expression: DataFrameFilterSpec = field(repr=False)
     _loaded: TabularAnalyticsLoadResult = field(repr=False)
-    _store_revision: tuple[int, int, int, int, int] = field(repr=False)
-    _compiled: CompiledSqliteFilter = field(repr=False)
+    _store_revision: tuple[int, int, int, int, int] | None = field(default=None, repr=False)
+    _compiled: CompiledSqliteFilter | None = field(default=None, repr=False)
+    _prepared_memory: PreparedFilter | None = field(default=None, repr=False)
 
     def matches_loaded(self, loaded: TabularAnalyticsLoadResult | None) -> bool:
         return loaded is self._loaded
@@ -130,10 +141,16 @@ class TabularTypedFilterScope:
 
     def _require_source_revision(self):
         for snapshot in self._loaded.source_snapshots:
-            _require_tabular_source_revision(
-                Path(snapshot.path), (*snapshot.file_identity, snapshot.size, snapshot.mtime_ns)
-            )
-        _require_tabular_source_revision(Path(self._loaded.sqlite_store.path), self._store_revision)
+            snapshot.require_current()
+        if self._store_revision is not None:
+            _require_tabular_source_revision(Path(self._loaded.sqlite_store.path), self._store_revision)
+
+    def filter_memory_frame(self):
+        self._require_source_revision()
+        frame = self._loaded.dataframe
+        ids = tuple(self._prepared_memory.iter_row_ids())
+        self._require_source_revision()
+        return frame.set_index(_ROW_ID, drop=False).loc[list(ids)].reset_index(drop=True)
 
     @contextmanager
     def read_connection(self, loaded, *, cancel_check=None):
@@ -151,6 +168,11 @@ class TabularTypedFilterScope:
         return self._loaded.sqlite_store.query_scope(columns=columns, limit=limit, _typed_filter=self._compiled)
 
     def preview(self, *, cancel_check=None) -> FilterPreview:
+        if self._prepared_memory is not None:
+            self._require_source_revision()
+            preview = self._prepared_memory.preview(_PREVIEW_LIMIT)
+            self._require_source_revision()
+            return preview
         loaded = self._loaded
         path = loaded.sqlite_store.path
         with self.read_connection(loaded, cancel_check=cancel_check) as connection:
@@ -171,15 +193,20 @@ def prepare_tabular_typed_filter(loaded: TabularAnalyticsLoadResult, text: str) 
 
 def _compile_tabular_typed_filter(loaded, bindings, expression, *, text) -> TabularTypedFilterScope:
     store = loaded.sqlite_store
-    columns = {}
+    columns = {field_id: bindings[field_id][1] for field_id in dict.fromkeys(_referenced_fields(expression))}
+    if store is None:
+        frame = loaded.dataframe.loc[:, [_ROW_ID, *columns.values()]]
+        frame.columns = [_ROW_ID, *columns]
+        prepared = PandasFilterAdapter(frame, _ROW_ID).prepare(expression)
+        return TabularTypedFilterScope(text, expression, loaded, _prepared_memory=prepared)
     numeric_shadows = {}
-    for field_id in dict.fromkeys(_referenced_fields(expression)):
-        item, column = bindings[field_id]
-        columns[field_id] = store.date_filter_columns[column] if item.kind == "date" else column
-        if item.kind == "number" and column in store.numeric_filter_columns:
+    for field_id, column in columns.items():
+        kind = bindings[field_id][0].kind
+        if kind == "number" and column in store.numeric_filter_columns:
             numeric_shadows[field_id] = store.numeric_filter_columns[column]
     compiled = compile_typed_filter_sqlite(
-        expression, columns, table_alias=store.table_name, numeric_shadows=numeric_shadows,
+        expression, columns, table_alias=store.table_name,
+        numeric_shadows=numeric_shadows, source_values_column=store.typed_source_values_column,
     )
     revision = _tabular_source_revision(Path(store.path))
     return TabularTypedFilterScope(text, expression, loaded, revision, compiled)

@@ -404,6 +404,13 @@ Summary [#939](https://github.com/hexafe/metroliza/issues/939) and the industria
 cache [#940](https://github.com/hexafe/metroliza/issues/940) own the corresponding
 schema mappings, indexed plans and additional source-specific cases.
 
+For CSV/Excel typed filters, compare source text with its original whitespace.
+An empty CSV field or explicitly empty Excel string is empty text. An absent
+Excel cell is missing. Excel numbers stay numeric when a filter checks for a
+date, while native Excel dates retain their calendar day. The SQLite import
+uses the display and numeric columns for evaluation and keeps extra source
+values only where those columns would change a filter result.
+
 ### Reports compatibility and migration scope
 
 For **Whole database → Main plots → local XLSX**, use **Typed expression** in
