@@ -192,6 +192,7 @@ def _run_native_monte_carlo_once(*, iterations: int, sample_size: int, seed: int
             observed_stat=0.65,
             iterations=iterations,
             seed=seed,
+            mode='native',
         )
         if result is None:
             raise RuntimeError('Native backend unavailable in worker process.')
