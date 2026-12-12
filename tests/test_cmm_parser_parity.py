@@ -6,12 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from metroliza.parsing.cmm_report_parser import EmptyCMMReportError
+from metroliza.parsing.cmm_report_parser import CMMReportParser, EmptyCMMReportError
 from metroliza.parsing.source_inspection import (
     SourceChangedAfterInspectionError,
     SourceInspectionContext,
 )
-from modules.cmm_report_parser import CMMReportParser
 from metroliza.native_bridges.cmm_native_parser import (
     native_backend_available,
     native_persistence_backend_available,
@@ -22,7 +21,7 @@ from metroliza.native_bridges.cmm_native_parser import (
     persist_measurement_rows_with_backend_and_telemetry,
 )
 from metroliza.reports.cmm_schema import ensure_cmm_report_schema
-from modules.cmm_parsing import add_tolerances_to_blocks, parse_raw_lines_to_blocks
+from metroliza.cmm.block_parser import add_tolerances_to_blocks, parse_raw_lines_to_blocks
 
 FIXTURE_DIR = Path("tests/fixtures/cmm_parser")
 
@@ -734,7 +733,7 @@ def _load_cmm_report_parser_with_test_stubs():
     import sys
     import types
 
-    custom_logger_stub = types.ModuleType("modules.custom_logger")
+    custom_logger_stub = types.ModuleType("metroliza.shared.custom_logger")
     custom_logger_stub.CustomLogger = type("CustomLogger", (), {"__init__": lambda self, *args, **kwargs: None})
     fitz_stub = types.ModuleType("fitz")
     fitz_stub.__spec__ = importlib.machinery.ModuleSpec("fitz", loader=None)
@@ -747,7 +746,7 @@ def _load_cmm_report_parser_with_test_stubs():
     assert parser_spec is not None and parser_spec.loader is not None
     parser_module = importlib.util.module_from_spec(parser_spec)
     with pytest.MonkeyPatch.context() as imports:
-        imports.setitem(sys.modules, "modules.custom_logger", custom_logger_stub)
+        imports.setitem(sys.modules, "metroliza.shared.custom_logger", custom_logger_stub)
         imports.setitem(sys.modules, "fitz", fitz_stub)
         imports.setitem(sys.modules, "pymupdf", pymupdf_stub)
         parser_spec.loader.exec_module(parser_module)
@@ -1147,7 +1146,7 @@ def test_status_normalization_literal_original(token):
 
 def test_status_normalization_preserves_mutable_tables_and_alias(monkeypatch):
     from metroliza.cmm import block_parser
-    from modules import cmm_parsing
+    from metroliza.parsing import cmm_parsing
 
     assert cmm_parsing.parse_raw_lines_to_blocks is block_parser.parse_raw_lines_to_blocks
     for table in ({"OK", "NOK"}, {"1.25", "NAN", "INF", ""}, {"0", "TRUE"}, set()):
@@ -1226,7 +1225,7 @@ def test_status_native_set_resize_preserves_original_result(monkeypatch):
     """Resize the real exported set at a deterministic in-call trace boundary."""
     import sys
     from metroliza.cmm import block_parser
-    from modules import cmm_parsing
+    from metroliza.parsing import cmm_parsing
 
     table = block_parser.MEASUREMENT_STATUS_TOKENS
     assert type(table) is set

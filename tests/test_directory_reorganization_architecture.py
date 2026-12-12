@@ -34,10 +34,118 @@ TEST_LEGACY_REFERENCE_BUDGET_BY_AREA = {
     "tabular": 14,
     "ui": 141,
 }
+# Remaining #905 migration debt. Files absent from this budget must stay at zero.
+TEST_LEGACY_REFERENCE_BUDGET_BY_FILE = {
+    "industrial_analytics_fixtures.py": 1,
+    "test_about_window_gif_lifetime.py": 6,
+    "test_analytics_exporting_boundary.py": 1,
+    "test_base_report_parser.py": 1,
+    "test_bom_manager_delete.py": 1,
+    "test_bom_manager_parent_selection.py": 1,
+    "test_bootstrap_startup.py": 2,
+    "test_characteristic_mapping_dialog.py": 34,
+    "test_chart_render_service.py": 1,
+    "test_csv_summary_utils.py": 1,
+    "test_data_grouping_delete_key.py": 3,
+    "test_data_grouping_error_paths.py": 3,
+    "test_data_grouping_filter_query.py": 11,
+    "test_data_grouping_layout.py": 1,
+    "test_data_grouping_service.py": 2,
+    "test_dialog_parent_none_safety.py": 15,
+    "test_env_utils.py": 1,
+    "test_export_backends.py": 2,
+    "test_export_chart_payload_helpers.py": 1,
+    "test_export_chart_writer.py": 1,
+    "test_export_data_thread_group_analysis.py": 10,
+    "test_export_dialog_layout.py": 9,
+    "test_export_group_analysis_annotation_service.py": 1,
+    "test_export_group_comparison_sheet.py": 1,
+    "test_export_grouping_and_sorting.py": 5,
+    "test_export_histogram_layout.py": 1,
+    "test_export_industrial_context.py": 1,
+    "test_export_plot_helpers.py": 11,
+    "test_export_presets.py": 4,
+    "test_export_query_service.py": 3,
+    "test_export_row_aggregation_utils.py": 1,
+    "test_export_sheet_writer.py": 2,
+    "test_export_summary_composition_service.py": 1,
+    "test_export_thread_label_helpers.py": 4,
+    "test_export_workbook_equivalence.py": 3,
+    "test_export_workbook_output.py": 3,
+    "test_export_workbook_planning_helpers.py": 2,
+    "test_filter_dialog_delete_key.py": 2,
+    "test_filter_dialog_layout.py": 1,
+    "test_filter_dialog_metadata.py": 2,
+    "test_filter_state.py": 1,
+    "test_group_analysis_writer.py": 1,
+    "test_grouping_filter_core.py": 1,
+    "test_header_ocr_backend.py": 11,
+    "test_header_ocr_corrections.py": 1,
+    "test_header_ocr_geometry.py": 2,
+    "test_help_menu.py": 6,
+    "test_hexafe_plotstats_adapter.py": 1,
+    "test_industrial_analytics_dashboard.py": 9,
+    "test_industrial_analytics_dialog.py": 23,
+    "test_industrial_analytics_service.py": 8,
+    "test_industrial_analytics_state.py": 1,
+    "test_industrial_analytics_workbook_charts.py": 2,
+    "test_industrial_analytics_workers.py": 5,
+    "test_industrial_analytics_workflow.py": 4,
+    "test_industrial_data_dialog.py": 12,
+    "test_industrial_data_schema_repository.py": 2,
+    "test_industrial_error_redaction.py": 4,
+    "test_industrial_export_dialog.py": 8,
+    "test_industrial_export_service.py": 6,
+    "test_industrial_grouping_dialog.py": 2,
+    "test_industrial_join_service.py": 2,
+    "test_industrial_linking_dialog.py": 3,
+    "test_industrial_source_config.py": 3,
+    "test_industrial_sync_dialog.py": 6,
+    "test_industrial_workers_access_check.py": 6,
+    "test_main_window_metadata_ui.py": 1,
+    "test_matplotlib_distribution_geometry.py": 2,
+    "test_matplotlib_runtime.py": 1,
+    "test_measurement_chart_labels.py": 1,
+    "test_metadata_enrichment_thread.py": 2,
+    "test_modifydb_schema_loading.py": 3,
+    "test_modifydb_shift_range_selection.py": 2,
+    "test_native_chart_parity_fixtures.py": 2,
+    "test_native_chart_renderer_smoke.py": 2,
+    "test_oznak_adapter.py": 2,
+    "test_packaged_pdf_parser_validation.py": 8,
+    "test_parser_plugin_contracts.py": 3,
+    "test_parser_plugin_repair_loop.py": 2,
+    "test_parser_plugin_scripts.py": 8,
+    "test_parser_plugin_validation.py": 3,
+    "test_parser_plugin_wizard.py": 1,
+    "test_parser_resolution_diagnostics_script.py": 5,
+    "test_phase0_hotfixes.py": 4,
+    "test_phase2_db_migrated_behaviors.py": 2,
+    "test_phase4_integration_happy_path.py": 6,
+    "test_pymupdf_backend_resolution.py": 1,
+    "test_replay_industrial_stream.py": 1,
+    "test_report_parser_factory.py": 15,
+    "test_report_query_service.py": 1,
+    "test_runtime_backend_policy.py": 1,
+    "test_schema_index_query_plans.py": 2,
+    "test_shared_shift_range_toggle_selection.py": 11,
+    "test_startup_performance_guards.py": 1,
+    "test_stats_number_formatting.py": 1,
+    "test_summary_plot_palette_accessibility.py": 1,
+    "test_tabular_analytics_service.py": 8,
+    "test_tabular_column_selection.py": 1,
+    "test_thread_flow_helpers.py": 156,
+    "test_ui_theme_tokens.py": 1,
+    "test_wave0_export_publication.py": 1,
+    "test_worker_cancellation.py": 1,
+    "test_worker_progress_dialog.py": 2,
+    "test_xlsx_chart_utils.py": 1,
+}
 CYCLIC_CANONICAL_PACKAGE_BUDGET = 4
 TEST_LEGACY_REFERENCE_EXCLUDED_FILES = {
     "tests/test_bom_manager_compatibility.py",
     "tests/test_directory_reorganization_architecture.py",
+    "tests/test_legacy_shim_compatibility.py",
     "tests/test_packaging_spec_hiddenimports.py",
 }
 POWERSHELL_LEGACY_REFERENCE_ALLOWLIST = {
@@ -63,6 +171,7 @@ LEGACY_IMPORT_RE = re.compile(
 )
 LEGACY_DOTTED_REFERENCE_RE = re.compile(r"\bmodules\.[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
 TEST_LEGACY_DOTTED_REFERENCE_RE = re.compile(r"(?<![.-])" + LEGACY_DOTTED_REFERENCE_RE.pattern)
+EMBEDDED_LEGACY_FROM_IMPORT_RE = re.compile(r"\bfrom\s+modules\s+import\s+\(?\s*(\w+)")
 SHIM_TARGET_RE = re.compile(r"_alias_module\([^,]+,\s*[\"'](?P<target>metroliza(?:\.[^\"']+)*)[\"']\)")
 RUST_LEGACY_IMPORT_RE = re.compile(r"PyModule::import(?:_bound)?\([^,\n]+,\s*[\"']modules\.")
 METROLIZA_IMPORT_RE = re.compile(
@@ -238,6 +347,8 @@ def _test_legacy_references(path: Path) -> Iterator[tuple[int, str]]:
             # Include patch targets, dynamic import names and dotted paths in embedded scripts.
             for match in TEST_LEGACY_DOTTED_REFERENCE_RE.finditer(node.value):
                 yield node.lineno, match.group(0)
+            for match in EMBEDDED_LEGACY_FROM_IMPORT_RE.finditer(node.value):
+                yield node.lineno, f"modules.{match[1]}"
 
 
 def _legacy_test_references_by_area() -> dict[str, list[str]]:
@@ -262,11 +373,22 @@ def _legacy_test_references_by_area() -> dict[str, list[str]]:
 
 def test_behavior_test_legacy_module_references_stay_within_burn_down_budget() -> None:
     references = _legacy_test_references_by_area()
+    references_by_file: defaultdict[str, list[str]] = defaultdict(list)
+    for sites in references.values():
+        for site in sites:
+            path = site.split(":", 1)[0].removeprefix("tests/")
+            references_by_file[path].append(site)
+
     excess = [
         f"{area}: {len(sites)} references exceed budget {budget}. Sample: {sites[:5]}"
         for area, sites in sorted(references.items())
         if len(sites) > (budget := TEST_LEGACY_REFERENCE_BUDGET_BY_AREA.get(area, 0))
     ]
+    excess.extend(
+        f"{path}: {len(sites)} references exceed file budget {budget}. Sites: {sites}"
+        for path, sites in sorted(references_by_file.items())
+        if len(sites) > (budget := TEST_LEGACY_REFERENCE_BUDGET_BY_FILE.get(path, 0))
+    )
     assert not excess, (
         "Use canonical metroliza.* paths in behavior tests. Legacy reference budget exceeded:\n"
         + "\n".join(excess)
@@ -283,7 +405,8 @@ def test_legacy_test_reference_scan_counts_imports_and_patch_targets(tmp_path: P
         "from modules.group_stats_tests import preprocess_group\n"
         "patch('modules.distribution_shape_analysis.fit_measurement_distribution')\n"
         "importlib.import_module('modules.group_analysis_service')\n"
-        "sys.modules.pop('metroliza.analytics.group_analysis_service')\n",
+        "sys.modules.pop('metroliza.analytics.group_analysis_service')\n"
+        "script = 'from modules import env_utils'\n",
         encoding="utf-8",
     )
 
@@ -293,6 +416,7 @@ def test_legacy_test_reference_scan_counts_imports_and_patch_targets(tmp_path: P
         (5, "modules.group_stats_tests"),
         (6, "modules.distribution_shape_analysis.fit_measurement_distribution"),
         (7, "modules.group_analysis_service"),
+        (9, "modules.env_utils"),
     ]
 
 

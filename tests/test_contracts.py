@@ -1,4 +1,3 @@
-import importlib
 import json
 import os
 import subprocess
@@ -7,7 +6,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from modules.contracts import (
+from metroliza.shared.contracts import (
     AppPaths,
     DashboardInteractivityOptions,
     ExportOptions,
@@ -22,35 +21,11 @@ from modules.contracts import (
     validate_parse_request,
     validate_paths,
 )
-from modules.industrial_analytics_state import ProductionMetricSelection
-from modules.tabular_analytics_service import TabularColumnFilter
+from metroliza.industrial.industrial_analytics_state import ProductionMetricSelection
+from metroliza.tabular.tabular_analytics_service import TabularColumnFilter
 
 
 class TestContractOwnership(unittest.TestCase):
-    def test_compatibility_aliases_preserve_owner_object_identity(self):
-        legacy = importlib.import_module("modules.contracts")
-        shared = importlib.import_module("metroliza.shared.contracts")
-        exporting = importlib.import_module("metroliza.exporting.contracts")
-        industrial = importlib.import_module("metroliza.industrial.contracts")
-        tabular = importlib.import_module("metroliza.tabular.contracts")
-        grouping = importlib.import_module("metroliza.shared.grouping_contracts")
-
-        self.assertIs(legacy, shared)
-        self.assertIs(shared.AppPaths, exporting.AppPaths)
-        self.assertIs(shared.ExportOptions, exporting.ExportOptions)
-        self.assertIs(shared.ExportRequest, exporting.ExportRequest)
-        self.assertIs(shared.validate_export_request, exporting.validate_export_request)
-        self.assertIs(shared.IndustrialAnalyticsRequest, industrial.IndustrialAnalyticsRequest)
-        self.assertIs(
-            shared.validate_industrial_analytics_request,
-            industrial.validate_industrial_analytics_request,
-        )
-        self.assertIs(shared.GroupingAssignment, grouping.GroupingAssignment)
-        self.assertIs(tabular.GroupingAssignment, grouping.GroupingAssignment)
-        self.assertIs(shared.GroupingAssignments, grouping.GroupingAssignments)
-        self.assertIs(tabular.GroupingAssignments, grouping.GroupingAssignments)
-        self.assertIs(shared.validate_grouping_df, tabular.validate_grouping_df)
-
     def test_cold_shared_contract_import_does_not_load_feature_packages(self):
         script = """
 import importlib

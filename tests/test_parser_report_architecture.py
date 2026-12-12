@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-import importlib
 import os
 from pathlib import Path
 import subprocess
@@ -37,27 +36,6 @@ def test_reports_package_has_no_static_dependency_on_parsing() -> None:
             violations.append(f"{relative}: {', '.join(parsing_imports)}")
 
     assert not violations, "Reports must not point back to parsing: " + "; ".join(violations)
-
-
-def test_parser_factory_compatibility_paths_share_registry_identity() -> None:
-    canonical = importlib.import_module("metroliza.parsing.report_parser_factory")
-    former_canonical = importlib.import_module("metroliza.reports.report_parser_factory")
-    legacy = importlib.import_module("modules.report_parser_factory")
-
-    assert former_canonical is canonical
-    assert legacy is canonical
-    assert former_canonical.PARSER_MAP is canonical.PARSER_MAP
-    assert "cmm" in canonical.PARSER_MAP
-
-
-def test_header_correction_compatibility_paths_share_module_identity() -> None:
-    canonical = importlib.import_module("metroliza.reports.header_ocr_corrections")
-    former_canonical = importlib.import_module("metroliza.parsing.header_ocr_corrections")
-    legacy = importlib.import_module("modules.header_ocr_corrections")
-
-    assert former_canonical is canonical
-    assert legacy is canonical
-    assert canonical.canonicalize_header_label("PARTNAME") == "PART NAME"
 
 
 def _subprocess_env() -> dict[str, str]:
