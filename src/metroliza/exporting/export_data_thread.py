@@ -3713,6 +3713,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         self._cancel_signal_emitted = False
         self.export_run_result = None
         self._export_failure = None
+        self._group_analysis_failure: tuple[Exception, str] | None = None
         self._export_failure_stage = ExportFailureStage.PREPARATION
         self._export_diagnostic_trace = None
         self._prepared_grouping_df = None
@@ -3739,6 +3740,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             "summary_sheet_requested": bool(validated_request.options.generate_summary_sheet),
             "group_analysis_requested": validated_request.options.group_analysis_level != 'off',
             "group_analysis_warnings": [],
+            "group_analysis_diagnostics": [],
             "html_dashboard_plotly_spec_count": 0,
             "html_dashboard_embedded_plotly_spec_count": 0,
             "html_dashboard_plotly_serialized_json_bytes": 0,
@@ -5397,6 +5399,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             )
             self.log_and_exit(e)
         finally:
+            self._group_analysis_failure = None
             cleanup_failure = self._cleanup_export_resources()
             if cleanup_failure is not None and self.export_run_result is None and not self.export_canceled:
                 self._observe_export_failure_stage(ExportFailureStage.CLEANUP, cleanup_failure)
@@ -6135,6 +6138,39 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
 
         return {'metrics': metrics_assets}
 
+    def _append_group_analysis_diagnostic(self, diagnostic):
+        self.completion_metadata.setdefault('group_analysis_diagnostics', []).append({
+            'code': diagnostic.code, 'message': diagnostic.message, 'context': dict(diagnostic.context),
+        })
+
+    def _record_group_analysis_diagnostics(self, result):
+        if result.warnings:
+            self.completion_metadata.setdefault('group_analysis_warnings', []).extend(result.warning_messages)
+        for diagnostic in result.diagnostics:
+            self._append_group_analysis_diagnostic(diagnostic)
+
+    def _run_report_group_analysis(self, analysis_input, **kwargs):
+        from metroliza.exporting.report_group_analysis import run_report_group_analysis
+
+        try:
+            return run_report_group_analysis(analysis_input, **kwargs)
+        except _export_module.GroupAnalysisCancelled:
+            raise
+        except Exception as exception:
+            # Keep the original exception on the existing export error path to preserve its message.
+            self._group_analysis_failure = (exception, analysis_input.requested_scope)
+            raise
+
+    def _record_group_analysis_failure(self, exception, requested_scope, message):
+        self._group_analysis_failure = None
+
+        from metroliza.exporting.report_group_analysis import ReportGroupAnalysisDiagnostic
+
+        self._append_group_analysis_diagnostic(ReportGroupAnalysisDiagnostic(
+            'group_analysis_failed', message,
+            (('requested_scope', requested_scope), ('exception_type', type(exception).__name__)),
+        ))
+
     def _write_group_analysis_outputs(self, excel_writer):
         mode = str(self.group_analysis_level or 'off').strip().lower()
         if mode == 'off':
@@ -6157,7 +6193,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         )
 
         from metroliza.exporting.report_group_analysis import (
-            analyze_report_groups, prepare_report_group_analysis, project_report_group_analysis_preview,
+            prepare_report_group_analysis, project_report_group_analysis_preview,
         )
 
         measurements = self._build_export_filtered_dataframe()
@@ -6170,8 +6206,9 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         if analysis_input.duplicate_assignment_keys is not None:
             self._warn_duplicate_group_assignments(grouping, analysis_input.duplicate_assignment_keys)
         if analysis_input.has_unmatched_assignments:
-            payload, warnings = analyze_report_groups(analysis_input)
-            self.completion_metadata.setdefault('group_analysis_warnings', []).extend(warnings)
+            result = self._run_report_group_analysis(analysis_input)
+            payload = result.payload
+            self._record_group_analysis_diagnostics(result)
             if self.generate_html_dashboard:
                 self._html_group_analysis_payload = payload
                 self._html_group_analysis_plot_assets = {'metrics': {}}
@@ -6202,7 +6239,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                     raise DatabaseSourceChanged("The checked database connection is unavailable.")
                 workspace_source.require(self.db_file)
                 alias_connection = self._db_connection
-            payload, warnings = analyze_report_groups(
+            result = self._run_report_group_analysis(
                 analysis_input,
                 alias_db_path=self.db_file,
                 alias_connection=alias_connection,
@@ -6217,6 +6254,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             return
         finally:
             self._record_stage_timing('group_analysis_payload', time.perf_counter() - payload_start)
+        payload = result.payload
         group_sheet_name = (
             None if dashboard_only_group_analysis else unique_sheet_name('Group Analysis', used_sheet_names)
         )
@@ -6226,8 +6264,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 payload,
                 workbook_sheet_name=group_sheet_name if self.export_target != "html_dashboard" else None,
             )
-        if warnings:
-            self.completion_metadata.setdefault('group_analysis_warnings', []).extend(warnings)
+        self._record_group_analysis_diagnostics(result)
         if self.generate_html_dashboard:
             self._html_group_analysis_payload = payload
             self._html_group_analysis_plot_assets = {'metrics': {}}
@@ -7676,6 +7713,9 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 message = "Export failed. Detailed failure capture is unavailable."
         except Exception:
             message = "Export failed. Detailed failure capture is unavailable."
+        analysis_failure = getattr(self, '_group_analysis_failure', None)
+        if analysis_failure is not None and analysis_failure[0] is exception:
+            self._record_group_analysis_failure(exception, analysis_failure[1], message)
         if getattr(self, "_typed_report_scope", None) is not None:
             from metroliza.reports.report_typed_filter import ReportTypedViewError
 

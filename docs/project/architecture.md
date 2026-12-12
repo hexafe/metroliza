@@ -179,6 +179,12 @@ The Qt-free service matches report grouping assignments and computes the Group A
 payload and scope warnings. The desktop worker owns source verification, progress signals,
 worksheet and dashboard rendering, and artifact publication. A headless regression uses the
 same analysis service after parsing and persisting the synthetic #912 Reports fixture.
+The worker forwards analysis warnings and skips in `group_analysis_diagnostics` with stable codes,
+user-facing messages, and optional domain context, while `group_analysis_warnings` supplies the existing display text.
+The export dialog's Show Details pane displays the allowlisted analysis codes. Exceptions from
+`run_report_group_analysis` that reach the terminal error handler produce `group_analysis_failed`
+with a generic export message. Workspace source validation before and after the service call
+uses the standard export failure diagnostics.
 
 The exporter is a current concentration risk. #903 decomposes it in behavior-preserving slices;
 this architecture does not authorize a rewrite.
