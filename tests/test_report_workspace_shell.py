@@ -3393,7 +3393,8 @@ def test_reports_composed_tab_order_real_keys(app, window, reports, stage):
                     planner.attention_filter, planner.select_ready, planner.clear, planner.table,
                     planner.details_button, planner.details, planner.ocr_button, planner.metadata_button,
                     host.parse_button, planner.outcome_button, planner.outcome,
-                    window.modifydb_button, window.map_characteristics_button, window.export_button)
+                    window.modifydb_button, window.map_characteristics_button, window.export_import_batch_button,
+                    window.export_button)
         expected = tuple(control for control in expected if control.isEnabled() and control.isVisibleTo(window))
         for control in expected:
             QTest.keyClick(app.focusWidget(), Qt.Key.Key_Tab)

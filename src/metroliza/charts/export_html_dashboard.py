@@ -4129,7 +4129,7 @@ def _render_dashboard_html(
       {baseline_comparison_markup}
     </main>
   </div>
-  <dialog id="chart-lightbox" class="lightbox" aria-label="Enlarged chart" data-dashboard-key-component tabindex="-1">
+  <dialog id="chart-lightbox" class="lightbox" aria-modal="true" aria-label="Enlarged chart" data-dashboard-key-component tabindex="-1">
     <div class="lightbox-shell">
       <button type="button" class="lightbox-close" id="chart-lightbox-close">Close (Esc; Q in viewer)</button>
       <div class="lightbox-body">
@@ -4536,7 +4536,7 @@ def _render_dashboard_html(
           window.setTimeout(resizeLightboxPlotly, 90);
         }});
       }};
-      const openImageLightbox = (source, caption) => {{
+      const openImageLightbox = (source, caption, trigger) => {{
         if (!lightbox || !lightboxImage) {{
           return;
         }}
@@ -4546,9 +4546,9 @@ def _render_dashboard_html(
         lightboxImage.setAttribute('src', source);
         lightboxImage.setAttribute('alt', caption || 'Enlarged chart');
         lightboxCaption.textContent = caption;
-        lightbox.showModal();
+        openDashboardDialog(lightbox, trigger);
       }};
-      const openPlotlyLightbox = (sourceContainer, caption) => {{
+      const openPlotlyLightbox = (sourceContainer, caption, trigger) => {{
         if (!lightbox || !lightboxPlotly || !sourceContainer || !parsePlotlySpec(sourceContainer)) {{
           return false;
         }}
@@ -4562,7 +4562,7 @@ def _render_dashboard_html(
         lightboxImage.setAttribute('alt', '');
         setLightboxMode('plotly');
         lightboxCaption.textContent = caption;
-        lightbox.showModal();
+        openDashboardDialog(lightbox, trigger);
         window.requestAnimationFrame(() => {{
           renderPlotlyContainer(lightboxPlotly, {{ force: true }});
           scheduleLightboxPlotlyResize();
@@ -4612,7 +4612,7 @@ def _render_dashboard_html(
       const closeLightbox = () => {{
         clearPlotlyInteractionArtifacts();
         if (lightbox.open) {{
-          lightbox.close();
+          closeDashboardDialog(lightbox);
           return;
         }}
         resetLightboxState();
@@ -4635,7 +4635,7 @@ def _render_dashboard_html(
           if (!source || typeof lightbox.showModal !== 'function' || !image.naturalWidth
               || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
           event.preventDefault();
-          openImageLightbox(source, caption);
+          openImageLightbox(source, caption, trigger);
         }});
         trigger.addEventListener('keydown', (event) => {{
           if (event.key === ' ' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
@@ -4654,7 +4654,7 @@ def _render_dashboard_html(
           if (!plotlySource || !window.Plotly) {{
             return;
           }}
-          openPlotlyLightbox(plotlySource, caption);
+          openPlotlyLightbox(plotlySource, caption, trigger);
         }});
       }});
 
@@ -4663,9 +4663,6 @@ def _render_dashboard_html(
       lightbox.addEventListener('close', resetLightboxState);
       lightbox.addEventListener('click', (event) => {{
         if (event.target === lightbox) closeLightbox();
-      }});
-      document.addEventListener('keydown', (event) => {{
-        if (event.key === 'Escape' && lightbox.open) closeLightbox();
       }});
       window.addEventListener('resize', () => {{
         if (!window.Plotly) return;
@@ -4844,7 +4841,7 @@ def _render_plotly_shell(chart: dict[str, Any]) -> str:
         '<span class="plotly-shell-note">Zoom, pan, and inspect values in this saved dashboard.</span>'
         '</div>'
         '<div class="plotly-actions">'
-        f'<button type="button" class="plotly-expand-trigger" data-lightbox-route="plotly" aria-label="Open larger view: {html.escape(title)}" data-image-caption="{html.escape(title)}">Open large view</button>'
+        f'<button type="button" class="plotly-expand-trigger" data-lightbox-route="plotly" aria-haspopup="dialog" aria-controls="chart-lightbox" aria-label="Open larger view: {html.escape(title)}" data-image-caption="{html.escape(title)}">Open large view</button>'
         '</div>'
         '</div>'
         f'<div class="plotly-chart" role="group" '
@@ -4872,7 +4869,7 @@ def _render_chart_snapshot(chart: dict[str, Any], *, interactive_available: bool
     return (
         f'<div class="{wrapper_class}">'
         f'<a href="{html.escape(image_path)}" class="chart-image-trigger" aria-label="Open larger view: {html.escape(title)}" '
-        'data-lightbox-route="image" '
+        'data-lightbox-route="image" aria-haspopup="dialog" aria-controls="chart-lightbox" '
         f'data-image-src="{html.escape(image_path)}" '
         f'data-image-caption="{html.escape(title)}">'
         f'<img src="{html.escape(image_path)}" alt="{html.escape(title)}">'

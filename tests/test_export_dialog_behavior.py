@@ -206,7 +206,7 @@ def test_preview_then_apply_export_preset_with_keyboard(monkeypatch, tmp_path):
         dialog._use_chart_defaults()
         assert dialog.export_type_combobox.currentText() == "Line"
         assert dialog._selected_export_target() == "html_dashboard"
-        assert dialog.select_excel_button.accessibleName() == "Select standalone HTML dashboard"
+        assert dialog.select_excel_button.accessibleName() == "Browse [Ctrl+Shift+E] for standalone HTML dashboard"
         assert dialog.export_button.isEnabled() and dialog.excel_file.suffix == ".html"
         assert dialog.path_readiness_label.text() == "Database and HTML dashboard selected. Ready for export."
     finally:

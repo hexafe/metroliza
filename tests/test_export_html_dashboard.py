@@ -629,12 +629,12 @@ class TestExportHtmlDashboard(unittest.TestCase):
             self.assertIn('Open larger view: Diameter / X', html_text)
             self.assertIn('<header class="hero" id="dashboard-start">', html_text)
             self.assertIn(
-                '<a class="section-chip section-chip--back" href="#dashboard-start" role="button">'
+                '<a class="section-chip section-chip--back" href="#dashboard-start">'
                 'Back to dashboard start</a>',
                 html_text,
             )
             self.assertIn(
-                '<a class="section-chip section-chip--back" href="#group-analysis" role="button">'
+                '<a class="section-chip section-chip--back" href="#group-analysis">'
                 'Back to group comparison</a>',
                 html_text,
             )
@@ -672,7 +672,7 @@ class TestExportHtmlDashboard(unittest.TestCase):
                 "document.querySelectorAll('.chart-image-trigger[data-lightbox-route=\"image\"]').forEach((trigger) => {",
                 html_text,
             )
-            self.assertIn('openImageLightbox(source, caption);', html_text)
+            self.assertIn('openImageLightbox(source, caption, trigger);', html_text)
             self.assertIn(
                 "document.querySelectorAll('.plotly-expand-trigger[data-lightbox-route=\"plotly\"]').forEach((trigger) => {",
                 html_text,

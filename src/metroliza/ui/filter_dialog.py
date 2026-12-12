@@ -426,8 +426,6 @@ class FilterDialog(QDialog):
                 self.apply_button.setDefault(True)
             if hasattr(self.apply_button, "setAutoDefault"):
                 self.apply_button.setAutoDefault(True)
-            if hasattr(self.apply_button, "setMinimumWidth"):
-                self.apply_button.setMinimumWidth(140)
 
             # Create a button to select today's date as "date TO"
             self.select_today_button = QPushButton("Select today")
@@ -464,9 +462,6 @@ class FilterDialog(QDialog):
                 self.filter_summary_label,
                 name="Report filter validation and active condition summary",
             )
-            ui_foundation.configure_accessibility(self.reset_button, name="Reset report filter draft")
-            ui_foundation.configure_accessibility(self.cancel_button, name="Cancel report filter changes")
-            ui_foundation.configure_accessibility(self.apply_button, name="Apply report filters")
             ui_foundation.configure_accessibility(self.has_nok_button, name=REPORTS_WITH_NOK_LABEL)
             ui_foundation.configure_accessibility(self.measurement_nok_button, name=NOK_MEASUREMENTS_LABEL)
         except Exception as e:
@@ -474,9 +469,14 @@ class FilterDialog(QDialog):
 
     def arrange_layout(self):
         try:
-            self.layout = QtWidgets.QVBoxLayout(self)
-            attach_help_menu_to_layout(self.layout, self, [("Filtering manual", 'export_filtering')])
-            # Keep the fixed actions and wrapped scope visible on a 480px-high screen.
+            from metroliza.ui.workflow_accessibility import WorkflowBody, scrollable_body
+
+            outer = QtWidgets.QVBoxLayout(self)
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.setSpacing(0)
+            attach_help_menu_to_layout(outer, self, [("Filtering manual", 'export_filtering')])
+            body = WorkflowBody()
+            self.layout = QtWidgets.QVBoxLayout(body)
             self.layout.setContentsMargins(8, 8, 8, 8)
             self.layout.setSpacing(4)
             ui_foundation.apply_metroliza_theme(self)
@@ -492,18 +492,21 @@ class FilterDialog(QDialog):
             self.layout.addLayout(utility)
             self._add_filter_tabs(self.layout)
             self._add_filter_footer(self.layout)
+            outer.addWidget(scrollable_body(body, "Report filter settings"), 1)
             self._apply_window_size_constraints()
         except Exception as e:
             self.log_and_exit(e)
 
     def _add_filter_tabs(self, parent_layout):
         self.filter_tabs = QtWidgets.QTabWidget()
+        self.filter_tabs.tabBar().setAccessibleName("Report filter categories")
         for title, field_specs in self._build_filter_sections():
             tab_page = QtWidgets.QWidget()
             tab_layout = QtWidgets.QVBoxLayout(tab_page)
             tab_layout.setContentsMargins(0, 0, 0, 0)
 
             scroll_area = QtWidgets.QScrollArea()
+            scroll_area.setAccessibleName(f"{title} filter choices")
             scroll_area.setWidgetResizable(True)
             scroll_content = QtWidgets.QWidget()
             section_layout = QGridLayout(scroll_content)
@@ -555,6 +558,7 @@ class FilterDialog(QDialog):
 
     def _add_filter_footer(self, parent_layout):
         footer_widget = QtWidgets.QWidget()
+        footer_widget.setStyleSheet("QPushButton { min-height: 1.7em; }")
         footer_layout = QGridLayout(footer_widget)
         footer_layout.setContentsMargins(0, 0, 0, 0)
         footer_layout.setHorizontalSpacing(8)
@@ -1543,7 +1547,8 @@ class FilterDialog(QDialog):
                     )
                 )
             ):
-                self._delete_selected_headers()
+                if not getattr(event, "isAutoRepeat", lambda: False)():
+                    self._delete_selected_headers()
                 event.accept()
                 return
         except Exception as e:

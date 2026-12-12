@@ -24,7 +24,7 @@ from metroliza.ui import ui_theme_tokens as tokens
 from metroliza.ui.ui_foundation import _is_dark_widget_palette, configure_accessibility
 
 
-PLANNER_ACTION_STYLE = "QPushButton { padding: 3px 9px; min-height: 20px; }"
+PLANNER_ACTION_STYLE = "QPushButton { padding: 3px 9px; min-height: 1.4em; }"
 # The planner's own toolbar is slimmer so its three control rows stay within the
 # compact (720x480) shell; the host's primary actions keep PLANNER_ACTION_STYLE.
 PLANNER_TOOLBAR_STYLE = (
@@ -232,7 +232,7 @@ class ReportPlanner(QWidget):
         )
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._show_metadata_menu)
-        configure_accessibility(self.ocr_button, name="Read checked reports with OCR")
+        configure_accessibility(self.ocr_button, name="Read with OCR for checked reports")
         configure_accessibility(self.metadata_button, name="Metadata actions")
 
         # Two toolbar rows keep the planner inside the compact 720x480 shell, also at

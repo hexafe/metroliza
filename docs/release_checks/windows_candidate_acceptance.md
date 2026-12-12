@@ -439,6 +439,11 @@ The final Windows package execution of both modes remains required.
 
 ## Remaining acceptance boundaries
 
+For affected workflows the product owner completes the
+[manual accessibility smoke record](accessibility_smoke_template.md) against the same
+artifact. Record actual Windows DPI, Polish AltGr, screen reader and keyboard-only
+observations separately from automated QTest and browser receipts.
+
 This core receipt does not establish every active-work cancellation/close,
 reopening or drift path, inference beyond the fixed W06 case,
 incident-menu behavior,

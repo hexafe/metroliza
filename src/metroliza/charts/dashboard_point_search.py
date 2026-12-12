@@ -158,12 +158,15 @@ POINT_SEARCH_RUNTIME_JS = """\
         if (controls.previous) controls.previous.disabled = count === 0;
         if (controls.next) controls.next.disabled = count === 0;
         if (!controls.results) return;
+        const restoreResultFocus = controls.results.contains(document.activeElement);
         controls.results.innerHTML = '';
         dashboardPointSearchMatches.slice(0, 50).forEach((entry, index) => {
           const item = document.createElement('li');
           const button = document.createElement('button');
           button.type = 'button';
-          button.textContent = entry.label;
+          const current = index === dashboardPointSearchIndex;
+          button.textContent = current ? `Selected: ${entry.label}` : entry.label;
+          button.setAttribute('aria-current', current ? 'true' : 'false');
           button.title = entry.label;
           button.dataset.searchResultIndex = String(index);
           if (index === dashboardPointSearchIndex) button.dataset.active = '1';
@@ -171,6 +174,9 @@ POINT_SEARCH_RUNTIME_JS = """\
           item.appendChild(button);
           controls.results.appendChild(item);
         });
+        if (restoreResultFocus) {
+          (controls.results.querySelector('[aria-current="true"]') || controls.results).focus();
+        }
       };
 
       const refreshPointSearch = ({ selectFirst = true, scroll = false, root = null, chartKey = '' } = {}) => {
@@ -205,9 +211,11 @@ POINT_SEARCH_RUNTIME_JS = """\
         syncPointMarkControls();
         renderPointSearchResults(pointSearchControls(root));
         syncInlinePointControls();
-        if (scroll && entry.container && typeof entry.container.scrollIntoView === 'function') {
+        const settingsOpen = document.getElementById('dashboard-visual-dialog')?.hasAttribute('open');
+        if (scroll && !settingsOpen && entry.container && typeof entry.container.scrollIntoView === 'function') {
           entry.container.setAttribute('tabindex', '-1');
-          entry.container.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          entry.container.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
           if (typeof entry.container.focus === 'function') {
             entry.container.focus({ preventScroll: true });
           }

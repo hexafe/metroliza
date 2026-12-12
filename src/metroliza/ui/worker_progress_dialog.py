@@ -60,6 +60,10 @@ def create_worker_progress_dialog(parent, *, window_title, initial_status_text, 
     original_hide_event = loading_dialog.hideEvent
 
     def show_event(event):
+        if parent is not None and not loading_dialog.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating):
+            from metroliza.ui.workflow_accessibility import return_focus_on_close
+
+            return_focus_on_close(loading_dialog, parent.window().focusWidget())
         original_show_event(event)
         loading_gif.start()
 
@@ -73,12 +77,14 @@ def create_worker_progress_dialog(parent, *, window_title, initial_status_text, 
     loading_gif_label.setFixedSize(loading_gif_size)
 
     loading_label = secondary_label(initial_status_text)
+    loading_label.setAccessibleName(f"{window_title} status")
     loading_label.setParent(loading_dialog)
     loading_label.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
     loading_label.setMinimumHeight(loading_label.fontMetrics().lineSpacing() * 3)
     loading_label.setWordWrap(True)
 
     loading_bar = QProgressBar(loading_dialog)
+    loading_bar.setAccessibleName(f"{window_title} progress")
     loading_bar.setValue(0)
     loading_bar.setMinimumWidth(320)
     loading_bar.setMaximumHeight(20)
@@ -95,6 +101,7 @@ def create_worker_progress_dialog(parent, *, window_title, initial_status_text, 
     layout.addLayout(status_layout)
 
     cancel_button = QPushButton("Cancel", loading_dialog)
+    cancel_button.setAccessibleName(f"Cancel {window_title}")
     cancel_button.clicked.connect(on_cancel)
 
     footer_layout = QHBoxLayout()

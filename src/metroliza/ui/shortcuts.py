@@ -160,7 +160,13 @@ def visible_shortcut(button, sequence):
     text = button.text()
     if previous and text.endswith(f" [{previous}]"):
         text = text[:-(len(previous) + 3)]
+    # Keep a mnemonic's caption-based name in sync with the rendered hint.
+    # Contextual names and Qt's implicit button names are owned by their callers.
+    name = button.accessibleName()
+    follows_caption = name and name in (plain_text(text), plain_text(button.text()))
     button.setText(f"{text} [{sequence}]")
+    if follows_caption:
+        button.setAccessibleName(plain_text(button.text()))
     button.setProperty("metrolizaVisibleShortcut", sequence)
     _append_shortcut_tooltip(button, sequence)
 

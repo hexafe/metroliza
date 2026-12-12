@@ -103,7 +103,7 @@ except ImportError:  # pragma: no cover - compatibility with lightweight test st
             close()
 from metroliza.ui.help_menu import attach_help_menu_to_layout, open_manual
 from metroliza.shared.safe_bugreport_context import OptionSnapshotKind
-from metroliza.ui.shortcuts import apply_dialog_mnemonics, install_button_commands, set_mnemonic, visible_shortcut
+from metroliza.ui.shortcuts import apply_dialog_mnemonics, install_button_commands, plain_text, set_mnemonic, visible_shortcut
 from metroliza.ui.output_request_summary import (
     assignment_summary, install_output_commands, output_summary, set_output_summary,
     verify_grouping_after_consent,
@@ -290,6 +290,17 @@ def _connect_export_result_links(dialog, *, parent, excel_file):
         )
 
 
+def _name_export_result_controls(dialog):
+    if not hasattr(dialog, "buttons"):
+        return
+    from PyQt6.QtWidgets import QTextEdit
+
+    # Qt owns the localized OK and Show/Hide Details captions.
+    details = dialog.findChild(QTextEdit)
+    if details is not None:
+        details.setAccessibleName("Export diagnostic details")
+
+
 def _handle_export_result_action(
     dialog,
     *,
@@ -358,7 +369,11 @@ def show_export_result_message(
         show_diagnostic_guide=show_diagnostic_guide,
     )
     _connect_export_result_links(dialog, parent=parent, excel_file=excel_file)
+    _name_export_result_controls(dialog)
     if modeless:
+        from metroliza.ui.workflow_accessibility import return_focus_on_close
+
+        return_focus_on_close(dialog, getattr(parent, "export_button", None))
         dialog.setWindowModality(Qt.WindowModality.NonModal)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
@@ -1031,40 +1046,38 @@ class ExportDialog(QDialog):
             self.setTabOrder(self.chart_defaults_button, self.hide_ok_results_checkbox)
             self.setTabOrder(self.hide_ok_results_checkbox, self.close_button)
             self.setTabOrder(self.close_button, self.export_button)
-            self._configure_accessibility()
             apply_dialog_mnemonics(self, "export")
             install_output_commands(self, self.export_button, self._stop_active_export, self.reject, self.filter_button.click)
             visible_shortcut(self.close_button, "Ctrl+W / Esc")
             visible_shortcut(self.filter_button, "Ctrl+F")
             install_button_commands(self, "export")
+            self._configure_accessibility()
         except Exception as e:
             self.log_and_exit(e)
 
     def _configure_accessibility(self):
+        configure_accessibility(self.content_scroll_area, name="Export settings")
+        configure_accessibility(self.google_sheets_info_button, name="About Google Sheets output")
+        configure_accessibility(self.html_dashboard_info_button, name="About HTML dashboard output")
+        configure_accessibility(self.industrial_context_info_button, name="About industrial context")
         configure_accessibility(self.preset_combobox, name="Export preset")
-        configure_accessibility(self.profile_files_button, name="Import or export saved presets")
+        configure_accessibility(self.profile_files_button, name="Profiles – import or export saved presets")
         configure_accessibility(self.preset_preview_label, name="Proposed export preset changes")
-        configure_accessibility(self.select_db_button, name="Select export database")
+        configure_accessibility(self.select_db_button, name=f"{plain_text(self.select_db_button.text())} for export database")
         configure_accessibility(self.select_excel_button, name=self._output_picker_name())
         configure_accessibility(self.database_text_label, name="Export source database")
         configure_accessibility(self.excel_file_text_label, name="Export output path")
-        configure_accessibility(self.filter_button, name="Edit export filters")
-        configure_accessibility(self.clear_filter_button, name="Clear export filters")
-        configure_accessibility(self.group_button, name="Edit export grouping")
-        configure_accessibility(self.clear_group_button, name="Clear export grouping")
+        configure_accessibility(self.filter_button, name=f"{plain_text(self.filter_button.text())} export filters")
+        configure_accessibility(self.group_button, name=f"{plain_text(self.group_button.text())} export grouping")
         configure_accessibility(self.export_type_combobox, name="Export chart type")
         configure_accessibility(self.sort_measurements_combobox, name="Export sort order")
         configure_accessibility(self.include_google_sheets_checkbox, name="Create Google Sheets output")
         configure_accessibility(self.generate_html_dashboard_checkbox, name="Create HTML dashboard")
-        configure_accessibility(self.dashboard_visuals_button, name="Edit dashboard visuals")
+        configure_accessibility(self.dashboard_visuals_button, name="Change... dashboard visuals")
         configure_accessibility(self.include_industrial_context_checkbox, name="Include industrial context")
         configure_accessibility(self.deliverables_summary_label, name="Export deliverables summary")
-        configure_accessibility(self.advanced_toggle_button, name="Show advanced export options")
         configure_accessibility(self.violin_plot_min_samplesize, name="Violin plot minimum sample count")
         configure_accessibility(self.summary_plot_scale, name="Summary plot Y limit scale")
-        configure_accessibility(self.hide_ok_results_checkbox, name="Hide OK-only result columns")
-        configure_accessibility(self.close_button, name="Close export dialog")
-        configure_accessibility(self.export_button, name="Start export")
 
     def _refresh_metadata_enrichment_notice(self):
         if not hasattr(self, "metadata_enrichment_notice_label"):
@@ -1110,6 +1123,7 @@ class ExportDialog(QDialog):
     def _toggle_advanced_options(self, expanded):
         self.advanced_options_container.setVisible(bool(expanded))
         self.advanced_toggle_button.setText("Hide advanced options" if expanded else "Show advanced options")
+        self.advanced_toggle_button.setAccessibleName(self.advanced_toggle_button.text())
         set_mnemonic(self.advanced_toggle_button, "a")
         self._apply_window_size_constraints()
 
@@ -1366,7 +1380,8 @@ class ExportDialog(QDialog):
         return self._selected_preset_options().get("export_target") == "html_dashboard"
 
     def _output_picker_name(self):
-        return "Select standalone HTML dashboard" if self._is_html_dashboard_only() else "Select output workbook"
+        target = "standalone HTML dashboard" if self._is_html_dashboard_only() else "output workbook"
+        return f"{plain_text(self.select_excel_button.text())} for {target}"
 
     def _grouping_is_applied(self):
         if self._scope_mode() != _WHOLE_DATABASE:
@@ -1739,6 +1754,10 @@ class ExportDialog(QDialog):
                 return
             filename, _ = QFileDialog.getOpenFileName(self, "Select a database file", "",
                                                     SQLITE_FILE_FILTER)
+            if getattr(self, "select_db_button", None) is not None:
+                from metroliza.ui.workflow_accessibility import restore_focus
+
+                restore_focus(self.select_db_button)
             if filename:
                 filename = sqlite_database_path(filename)
                 logger.info("Selected database file: %s", filename)
@@ -1817,6 +1836,9 @@ class ExportDialog(QDialog):
                 # Create a new export dialog if not already existing or visible
                 self.filter_window = FilterDialog(self, db_file=self.db_file)
             if not self.filter_window.isVisible():
+                from metroliza.ui.workflow_accessibility import return_focus_on_close
+
+                return_focus_on_close(self.filter_window, self.filter_button)
                 self.filter_window.show()
                 _record_export_action(BugReportAction.WORKFLOW_EXPORT_FILTER_DIALOG_OPENED)
 
@@ -1844,6 +1866,9 @@ class ExportDialog(QDialog):
             else:
                 self.grouping_window.refresh_data()
             if not self.grouping_window.isVisible():
+                from metroliza.ui.workflow_accessibility import return_focus_on_close
+
+                return_focus_on_close(self.grouping_window, self.group_button)
                 self.grouping_window.show()
                 _record_export_action(BugReportAction.WORKFLOW_EXPORT_GROUPING_DIALOG_OPENED)
 
@@ -2031,7 +2056,10 @@ class ExportDialog(QDialog):
 
             dialog_title = "Dashboard (HTML)" if html_only else "Output workbook (XLSX)"
             file_filter = "HTML dashboard (*.html);;All files (*)" if html_only else "Excel workbook (*.xlsx);;All files (*)"
+            from metroliza.ui.workflow_accessibility import restore_focus
+
             filename, _ = QFileDialog.getSaveFileName(self, dialog_title, str(file_path), file_filter)
+            restore_focus(self.select_excel_button)
 
             if filename:
                 normalize_path = normalize_html_dashboard_export_path if html_only else normalize_excel_export_path
