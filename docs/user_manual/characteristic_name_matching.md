@@ -167,6 +167,10 @@ Use **Export matches** and select **Metroliza name matches** to save a versioned
 for reuse in another workspace or database. The file contains the saved original and shared
 names and their global or reference scope. It carries no report measurements, database paths,
 or credentials. Choose **Import matches** to preview and apply the file in the selected database.
+Version 2 files record the lookup order. A reference match takes priority over a global
+match. Version 1 files use the same order and can be imported and exported again as
+version 2. Exported mappings are sorted by exact name and scope so the same matches
+produce the same file regardless of the order in which you added them.
 The JSON format supports up to 5,000 mappings and a 1 MiB file. Metroliza rejects files made
 with an unsupported format version and asks you to resolve conflicting saved rules before export.
 Each imported alias and scope can appear once. Replacing an existing JSON file requires

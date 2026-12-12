@@ -25,7 +25,9 @@ so `"001"` and `"1"` select different values.
 
 In the rule editor, press **F1** or choose **Help → Grouping rule help** for the syntax and preview.
 
-**Preview** evaluates the reports with measurements in the current export selection.
+**Preview** evaluates the reports with measurements in the current export selection
+in the background. You can edit the draft or cancel while it runs. Editing a rule
+discards the pending result. Choose **Preview** again for the changed draft.
 The **Filter rows** search in the manual grouping dialog only narrows that dialog's lists.
 The rule preview shows the count for each group, overlaps and unassigned reports.
 Edit overlapping rules before using the grouping. If any report matches no rule,
@@ -35,8 +37,16 @@ The status confirms when unassigned reports will join POPULATION.
 Preview again if you change the database or Export filter. If the selected reports
 or their grouping fields change before export, the export asks for a fresh preview.
 
-**Save preset…** writes a JSON file with the ordered definitions, group IDs and styles.
+**Save preset…** writes a version 2 JSON file with the ordered definitions, group IDs
+and styles. Renaming, recoloring or moving a group keeps its ID. A new group gets
+a new ID even if you reuse a deleted name. Editing and previewing leave source rows
+unchanged. Each open editor keeps its own draft.
 **Open preset…** opens those definitions as a draft and requires a fresh preview.
+Version 1 presets and workspace drafts still open. Saving them again records the
+same rules for overlaps and unassigned reports in version 2. You must still confirm
+**POPULATION** for the current selection.
+The change is one-way: older Metroliza versions cannot open version 2 presets or
+workspaces that contain a version 2 grouping draft, and report them as unsupported.
 The export selection and report membership are resolved afresh in the current database.
 Files with unsupported versions or fields show an error and leave the current draft available.
 

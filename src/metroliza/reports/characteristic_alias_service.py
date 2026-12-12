@@ -37,7 +37,8 @@ CHARACTERISTIC_ALIAS_SCHEMA_STATEMENTS = (
 
 CSV_ALIAS_HEADERS = ('alias_name', 'canonical_name', 'scope_type', 'scope_value')
 _ALIAS_FILE_FORMAT = 'metroliza.characteristic_aliases'
-_ALIAS_FILE_VERSION = 1
+_ALIAS_FILE_VERSION = 2
+_ALIAS_PRECEDENCE = ('reference', 'global')
 _MAX_ALIAS_FILE_BYTES = 1024 * 1024
 _MAX_ALIAS_FILE_ROWS = 5_000
 
@@ -754,6 +755,22 @@ def _unique_alias_fields(pairs):
     return fields
 
 
+def _validate_alias_file_schema(document):
+    if not isinstance(document, dict) or document.get('format') != _ALIAS_FILE_FORMAT:
+        raise ValueError("Choose a Metroliza name-matches JSON file.")
+    version = document.get('version')
+    if type(version) is not int or version not in (1, _ALIAS_FILE_VERSION):
+        raise ValueError("This Metroliza version does not support the mapping file version.")
+    fields = {'format', 'version', 'mappings'}
+    # Version 1 always resolved by reference before falling back to the global name.
+    if version == _ALIAS_FILE_VERSION:
+        fields.add('precedence')
+        if document.get('precedence') != list(_ALIAS_PRECEDENCE):
+            raise ValueError("The mapping file contains unsupported alias precedence.")
+    if document.keys() != fields:
+        raise ValueError("The mapping file contains unsupported fields.")
+
+
 def preview_characteristic_aliases_json(db_path: str, source_path: str) -> AliasImportPlan:
     """Validate a portable mapping file before calling the shared read-only preview."""
     with open(source_path, 'rb') as source:
@@ -764,12 +781,7 @@ def preview_characteristic_aliases_json(db_path: str, source_path: str) -> Alias
         document = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=_unique_alias_fields)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("The mapping file is not valid UTF-8 JSON.") from exc
-    if not isinstance(document, dict) or document.get('format') != _ALIAS_FILE_FORMAT:
-        raise ValueError("Choose a Metroliza name-matches JSON file.")
-    if type(document.get('version')) is not int or document['version'] != _ALIAS_FILE_VERSION:
-        raise ValueError("This Metroliza version does not support the mapping file version.")
-    if document.keys() != {'format', 'version', 'mappings'}:
-        raise ValueError("The mapping file contains unsupported fields.")
+    _validate_alias_file_schema(document)
     return _preview_alias_rows(db_path, _portable_alias_rows(document['mappings']))
 
 
@@ -784,8 +796,11 @@ def build_characteristic_aliases_json(db_path: str) -> tuple[bytes, int]:
             db_path, connection=connection, limit=_MAX_ALIAS_FILE_ROWS + 1,
         ) if table else []
     mappings = _portable_alias_rows(rows, collapse_equal=True)
+    # Display order breaks case-insensitive ties by database row ID. Portable keys are exact.
+    mappings.sort(key=lambda row: (row['alias_name'], row['scope_type'], row['scope_value'] or ''))
     payload = json.dumps(
-        {'format': _ALIAS_FILE_FORMAT, 'version': _ALIAS_FILE_VERSION, 'mappings': mappings},
+        {'format': _ALIAS_FILE_FORMAT, 'version': _ALIAS_FILE_VERSION,
+         'precedence': _ALIAS_PRECEDENCE, 'mappings': mappings},
         ensure_ascii=False, indent=2,
     ).encode('utf-8') + b'\n'
     if len(payload) > _MAX_ALIAS_FILE_BYTES:
