@@ -12,8 +12,9 @@ from PyQt6.QtWidgets import (
 
 from metroliza.app.analysis_history import (
     analysis_is_stale, bundle_analysis, has_report_folder_revision, load_recent_analyses,
-    result_still_matches,
+    plan_results_bundle, result_still_matches,
 )
+from metroliza.app.evidence_bundle import EXTRACT_LABEL, has_bundle_identity
 from metroliza.exporting.output_publication import OutputConsent
 from metroliza.ui.local_file_task import LocalFileTask
 from metroliza.ui.result_actions import LastResultRow
@@ -46,6 +47,87 @@ def _source_status(stale):
     if stale is None:
         return "Published · source freshness unavailable"
     return "Source changed · run again to refresh" if stale else "Published"
+
+
+class BundlePreviewDialog(QDialog):
+    """Prepare a fresh, reviewable snapshot whenever the sender changes the selection."""
+
+    def __init__(self, parent, run):
+        super().__init__(parent)
+        self.setWindowTitle("Review results before sharing")
+        self.resize(760, 600)
+        self._run = run
+        self._extract = None
+        self._task = None
+        self.plan = None
+        self.outputs = QListWidget()
+        self.outputs.setAccessibleName("Published outputs to share")
+        self.outputs.setMaximumHeight(110)
+        for path in run["files"]:
+            item = QListWidgetItem(Path(path).name, self.outputs)
+            item.setData(Qt.ItemDataRole.UserRole, path)
+            item.setCheckState(Qt.CheckState.Checked)
+            item.setToolTip(path)
+        self.include_data = QCheckBox(EXTRACT_LABEL)
+        self.preview = QPlainTextEdit()
+        self.preview.setReadOnly(True)
+        self.preview.setAccessibleName("ZIP contents and shared identifiers")
+        self.continue_button = QPushButton("Choose ZIP location…")
+        self.continue_button.clicked.connect(self.accept)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Select outputs. Required dashboard resources are included automatically."))
+        layout.addWidget(self.outputs)
+        layout.addWidget(self.include_data)
+        layout.addWidget(self.preview)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        buttons.addWidget(self.continue_button)
+        buttons.addWidget(cancel)
+        layout.addLayout(buttons)
+        self.outputs.itemChanged.connect(self._refresh)
+        self.include_data.toggled.connect(self._select_extract)
+        self._refresh()
+
+    def _select_extract(self, checked):
+        self._extract = None
+        if checked:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Select a separately sanitized CSV", "", "Sanitized UTF-8 data (*.csv)",
+            )
+            if not path:
+                with QSignalBlocker(self.include_data):
+                    self.include_data.setChecked(False)
+            else:
+                self._extract = Path(path)
+        self._refresh()
+
+    def _refresh(self):
+        self.plan = None
+        self.continue_button.setEnabled(False)
+        self.outputs.setEnabled(False)
+        self.include_data.setEnabled(False)
+        self.preview.setPlainText("Checking output hashes and offline resources…")
+        items = (self.outputs.item(index) for index in range(self.outputs.count()))
+        selected = tuple(item.data(Qt.ItemDataRole.UserRole) for item in items
+                         if item.checkState() == Qt.CheckState.Checked)
+        planner = partial(plan_results_bundle, outputs=selected, sanitized_data=self._extract)
+        self._task = LocalFileTask(planner, self._run)
+        self._task.succeeded.connect(self._ready)
+        self._task.failed.connect(self.preview.setPlainText)
+        self._task.start_owned(self, BundlePreviewDialog._finished)
+
+    def _ready(self, plan):
+        self.plan = plan
+        self.preview.setPlainText(plan.preview)
+        self.continue_button.setEnabled(True)
+
+    def _finished(self, task):
+        self._task = None
+        self.outputs.setEnabled(True)
+        self.include_data.setEnabled(True)
+        task.deleteLater()
 
 
 class AnalysisHistoryDialog(QDialog):
@@ -190,12 +272,16 @@ class AnalysisHistoryDialog(QDialog):
 
     def _selection_changed(self, current, _previous=None):
         self._cancel_source_check()
-        self.pack.setEnabled(current is not None and self._task is None)
+        run = current.data(Qt.ItemDataRole.UserRole) if current is not None else None
+        verifiable = run is not None and has_bundle_identity(run)
+        self.pack.setEnabled(verifiable and self._task is None)
+        self.pack.setToolTip(
+            "Run the analysis again to create a verifiable bundle" if run is not None and not verifiable else ""
+        )
         if current is None:
             self.details.clear()
             self.result.clear()
             return
-        run = current.data(Qt.ItemDataRole.UserRole)
         self.details.setPlainText(self._describe(run))
         validate = partial(result_still_matches, run)
         available = [path for path in run["files"] if validate(path)]
@@ -257,10 +343,17 @@ class AnalysisHistoryDialog(QDialog):
 
     def _package(self):
         current = self.runs.currentItem()
-        if current is None or self._task is not None:
+        if current is None or not self.pack.isEnabled():
             return
         run = current.data(Qt.ItemDataRole.UserRole)
-        first_file = Path(run["files"][0])
+        review = BundlePreviewDialog(self, run)
+        try:
+            if review.exec() != QDialog.DialogCode.Accepted or review.plan is None:
+                return
+            plan = review.plan
+        finally:
+            review.deleteLater()
+        first_file = plan.files[0].path
         proposed = first_file.with_name(f"{first_file.stem}_results.zip")
         selected, _ = QFileDialog.getSaveFileName(
             self, "Create ZIP of published results", str(proposed), "ZIP archive (*.zip)",
@@ -278,8 +371,8 @@ class AnalysisHistoryDialog(QDialog):
             return
         if consents is not None:
             self.pack.setEnabled(False)
-            self.status.setPlainText("Collecting the Excel and HTML output files and dashboard resources…")
-            self._task = LocalFileTask(bundle_analysis, run, path, consents)
+            self.status.setPlainText("Writing and verifying the reviewed results ZIP…")
+            self._task = LocalFileTask(bundle_analysis, plan, path, consents)
             self._task.succeeded.connect(self._packaged)
             self._task.failed.connect(self.status.setPlainText)
             self._task.start_owned(self, AnalysisHistoryDialog._task_finished)

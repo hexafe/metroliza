@@ -608,7 +608,7 @@ def test_verify_results_bundle_cli_reads_current_outputs_without_qt_or_writes(
         elif case == "missing_manifest":
             del members["metroliza-results.json"]
         elif case == "newer":
-            members["metroliza-results.json"] = b'{"version": 2, "components": []}'
+            members["metroliza-results.json"] = b'{"version": 3, "components": []}'
         elif case == "bad_manifest":
             members["metroliza-results.json"] = b'{"version": true, "sha256": {}}'
         with ZipFile(archive_path, "w", compression=ZIP_STORED if case == "bad_crc" else ZIP_DEFLATED) as target:
@@ -638,7 +638,7 @@ def test_verify_results_bundle_bounds_manifest_before_interpreting_it(tmp_path, 
 
     archive_path = tmp_path / "results.zip"
     with ZipFile(archive_path, "w", compression=ZIP_DEFLATED) as archive:
-        archive.writestr("metroliza-results.json", '{"version": 2}' + " " * 1024)
+        archive.writestr("metroliza-results.json", '{"version": 3}' + " " * 1024)
 
     assert analysis_history.verify_results_bundle(archive_path) == "unsupported"
     monkeypatch.setattr(analysis_history, "_MAX_BUNDLE_METADATA_BYTES", 1024)

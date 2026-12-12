@@ -373,10 +373,26 @@ key/value export rows that show unknown provenance explicitly. An optional compa
 section to the HTML dashboard. The portable replay adapter reads saved sample summaries
 (`n`, `mean`, `sd` by characteristic) and projects current Groupstats descriptive results.
 
-**Analysis bundles.** `bundle_analysis(..., baseline_manifests=...)` can add baselines to a #953
-results ZIP, but only as their default sharing projection (`reference_only`, no summary) under
-`baselines/<id>-v<version>.json`, listed in the bundle's SHA-256 index. Without the argument the ZIP
-is unchanged. Besides the checksum, the bundle verifier requires each projection to have the
+**Analysis bundles (#953).** New history receipts bind a run ID and application version to
+SHA-256 hashes of the published files. The desktop captures their identities on completion
+and sends large reads to a file worker. Older receipts remain browsable and need a new export
+for sharing. `plan_results_bundle` selects published outputs and their referenced local
+resources. The desktop previews that immutable plan and hands it to `bundle_analysis`.
+Publication rechecks the approved hashes while copying and verifies the staged ZIP before
+the atomic publish. A separately selected sanitized CSV is a sender-reviewed addition.
+Settings, source paths and original inputs stay outside the run projection.
+
+The version 2 index `metroliza-results.json` covers every other member and requires
+`README.txt` and `run-manifest.json`. The latter contains only the run ID, application
+version, workflow, source-change flag, schema version, selected output hashes and
+a separate hash list for explicit additions such as the sanitized CSV.
+Verification checks both inventories and enforces portable member names for version 2.
+Version 1 retains its path safety and duplicate checks and supports index-only ZIPs.
+An unsigned index can be replaced with a legacy one, so these checks cannot authenticate
+the sender or prove the original ZIP included the run record.
+
+`baseline_manifests=...` adds only the default sharing projection (`reference_only`, no summary)
+under `baselines/<id>-v<version>.json`. Besides the checksum, the bundle verifier requires each projection to have the
 expected kind and projection version, `reference_only` with no summary, a bounded size, and a
 baseline id and version that match its member name.
 
