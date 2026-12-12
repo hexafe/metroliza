@@ -11,15 +11,15 @@
       "requirements-ocr.txt": "b96de4836c8948d46aa2c469f904c18b26ec9b355f1f8368b2a8eb94d107f88c",
       "requirements.txt": "93bdc31a4ae2355f71a5eb0fb23ee216663197f3cff82f4e2b8a94cb89d09a2e",
       "src/metroliza/native/chart_renderer/Cargo.lock": "48def1f573231d141e851e91112551356daf664a077b6ef92eff98652df38124",
-      "src/metroliza/native/chart_renderer/Cargo.toml": "191281958e6071ab06e876215f785feb112b93fb382856d175723b8a01b28ddd",
+      "src/metroliza/native/chart_renderer/Cargo.toml": "3459418cf8baeecf4cadf01cbb15885b69da3c4bd4ccacff15ce4b6b9cce0785",
       "src/metroliza/native/cmm_parser/Cargo.lock": "ae75b3232aa9183e4a7bd803547c0d749e677f6f835fde944d2b3fada1841d52",
-      "src/metroliza/native/cmm_parser/Cargo.toml": "1796bfe0fafa65c1188fff1397e877c8448ddabb9d153d840db5023c4db2e993",
+      "src/metroliza/native/cmm_parser/Cargo.toml": "ce62cc136b804c18fd5c8bd3cd4cbc516ed5aa6ff96510d1a416f640f7ea59be",
       "src/metroliza/native/comparison_stats_bootstrap/Cargo.lock": "8d72aea9507287ec70d0a70368a5db17b9aec24e9c73eec30741174cbc0c0261",
-      "src/metroliza/native/comparison_stats_bootstrap/Cargo.toml": "b7b016ec662b6cacb56a29ceeed69995a9a4a998ba5e5dde8936440c6da0071c",
+      "src/metroliza/native/comparison_stats_bootstrap/Cargo.toml": "a8750f8a33f0ee6e76065969b5bec3a3c4b0008b64f62346aa620920b24d4d1d",
       "src/metroliza/native/distribution_fit_ad/Cargo.lock": "c6be11f6426f83b918b5fa49c95f35f79821f16aa12268576721e37ab1a4759a",
-      "src/metroliza/native/distribution_fit_ad/Cargo.toml": "b03b1d673a88ba7416a9046441709f96ef6faa0dc7a3021453e05b04d9ab064a",
+      "src/metroliza/native/distribution_fit_ad/Cargo.toml": "9416f5b2b6766acedd354e13f37682ed0083aadf34dc4ae5b1d98afef5f82162",
       "src/metroliza/native/group_stats_coercion/Cargo.lock": "22e6c8b33b5a3e0b78026e469927a4b15bd78e4d017f990226ec6d6401469f3d",
-      "src/metroliza/native/group_stats_coercion/Cargo.toml": "d049f1c4e7e93b0ffba5c6b7916365d8a080274de29a8d9c4dd65c462e0545f3"
+      "src/metroliza/native/group_stats_coercion/Cargo.toml": "581365466a3e21c49ef84e7504e85d2d0099c4acae060e48e2865a587f170fd5"
     },
     "records_sha256": "23ef628445cde4796c4bccbbcc866ab163d9a0b19ef594e615c2e31151e7b509",
     "release_label": "0.8.0-dev.12"

@@ -1387,7 +1387,8 @@ jobs:
           SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
           export SOURCE_DATE_EPOCH CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$build_root/target"
           git log -1 --format='CMM rebuild source commit %H tree %T'
-          git archive --output="$build_root/source.tar" HEAD "$crate"
+          # The shared build script and the version file it reads are build inputs too.
+          git archive --output="$build_root/source.tar" HEAD "$crate" src/metroliza/native/build.rs src/metroliza/app/version.py
           for attempt in first second; do
             mkdir "$build_root/source"
             tar -xf "$build_root/source.tar" -C "$build_root/source"
@@ -1433,6 +1434,11 @@ jobs:
       - name: Install built native wheel
         run: |
           python -m pip install dist/native/*.whl
+
+      - name: Verify the native wheel product stamps
+        env:
+          METROLIZA_REQUIRE_NATIVE_VERSION_STAMP: '1'
+        run: PYTHONPATH=src:. python -m pytest -q tests/test_native_product_version.py::test_native_product_version_stamp
 
       - name: Native module import + smoke checks
         env:
@@ -1627,6 +1633,11 @@ jobs:
             exit 1
           fi
           python -m pip install --force-reinstall "${wheels[0]}"
+
+      - name: Verify the CMM performance wheel product stamp
+        env:
+          METROLIZA_REQUIRE_NATIVE_VERSION_STAMP: '1'
+        run: PYTHONPATH=src:. python -m pytest -q 'tests/test_native_product_version.py::test_native_product_version_stamp[cmm_parser]'
 
       - name: Warmup CMM benchmark
         run: |

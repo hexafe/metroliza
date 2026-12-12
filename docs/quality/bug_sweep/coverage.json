@@ -1775,7 +1775,8 @@
     {
       "id": "native-build-manifests",
       "include": [
-        "src/metroliza/native/**/Cargo.*"
+        "src/metroliza/native/**/Cargo.*",
+        "src/metroliza/native/build.rs"
       ],
       "exclude": [],
       "class": "packaging/build",

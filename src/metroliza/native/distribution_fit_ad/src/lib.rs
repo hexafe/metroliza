@@ -1637,9 +1637,10 @@ fn compute_candidate_fit_params_batch(
 
 #[pymodule]
 fn _metroliza_distribution_fit_native(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
-    if let Some(version) = option_env!("METROLIZA_NATIVE_PRODUCT_VERSION") {
-        m.add("METROLIZA_PRODUCT_VERSION", version)?;
-    }
+    m.add(
+        "METROLIZA_PRODUCT_VERSION",
+        env!("METROLIZA_NATIVE_PRODUCT_VERSION"),
+    )?;
     m.add_function(wrap_pyfunction!(compute_ad_ks_statistics, m)?)?;
     m.add_function(wrap_pyfunction!(estimate_ad_pvalue_monte_carlo, m)?)?;
     m.add_function(wrap_pyfunction!(compute_candidate_metrics, m)?)?;

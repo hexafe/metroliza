@@ -478,9 +478,10 @@ fn pairwise_stats(
 
 #[pymodule]
 fn _metroliza_comparison_stats_native(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
-    if let Some(version) = option_env!("METROLIZA_NATIVE_PRODUCT_VERSION") {
-        m.add("METROLIZA_PRODUCT_VERSION", version)?;
-    }
+    m.add(
+        "METROLIZA_PRODUCT_VERSION",
+        env!("METROLIZA_NATIVE_PRODUCT_VERSION"),
+    )?;
     m.add_function(wrap_pyfunction!(bootstrap_percentile_ci, m)?)?;
     m.add_function(wrap_pyfunction!(bootstrap_percentile_ci_batch, m)?)?;
     m.add_function(wrap_pyfunction!(pairwise_stats, m)?)?;

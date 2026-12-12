@@ -51,9 +51,10 @@ fn render_trend_png(py: Python<'_>, payload: &Bound<'_, PyAny>) -> PyResult<Py<P
 
 #[pymodule]
 fn _metroliza_chart_native(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
-    if let Some(version) = option_env!("METROLIZA_NATIVE_PRODUCT_VERSION") {
-        m.add("METROLIZA_PRODUCT_VERSION", version)?;
-    }
+    m.add(
+        "METROLIZA_PRODUCT_VERSION",
+        env!("METROLIZA_NATIVE_PRODUCT_VERSION"),
+    )?;
     m.add_function(wrap_pyfunction!(render_histogram_png, m)?)?;
     m.add_function(wrap_pyfunction!(render_distribution_png, m)?)?;
     m.add_function(wrap_pyfunction!(render_iqr_png, m)?)?;
