@@ -2,24 +2,24 @@
 
 from pathlib import Path
 
-from PyQt6.QtCore import QObject
+from PyQt6.QtCore import QObject, Qt
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from metroliza.app.workspace_file import (
-    REPORT_NOK_FILTER,
     WORKSPACE_FILTER,
     prepare_workspace as _prepare_workspace,
-    verify_workspace_relinks as _verify_relinks,
-    write_workspace,
+    supports_workspace_filter,
+    workspace_filter_query,
+)
+from metroliza.app.workspace_session import (
+    WorkspaceConfiguration,
+    WorkspaceSession,
+    save_workspace as write_workspace,
 )
 from metroliza.reports.db import DatabaseSourceChanged
-from metroliza.reports.report_query_service import build_measurement_filter_query
 from metroliza.shared.sqlite_paths import SQLITE_FILE_FILTER
 from metroliza.ui.analysis_history_dialog import collect_output_consent
 from metroliza.ui.local_file_task import LocalFileTask
-
-
-_NOK_FILTER_QUERY = build_measurement_filter_query(status_code_values=REPORT_NOK_FILTER.status_code_values)
 
 
 class WorkspaceFiles(QObject):
@@ -31,6 +31,7 @@ class WorkspaceFiles(QObject):
         self.open_action = window.open_workspace_action
         self.context_at_open = None
         self.filter_at_open = None
+        self.session = WorkspaceSession()
 
     def _start(self, operation, callback, *args):
         self.open_action.setEnabled(False)
@@ -41,6 +42,7 @@ class WorkspaceFiles(QObject):
         self.task.start_owned(self, WorkspaceFiles._finished)
 
     def _error(self, message):
+        self.window.statusBar().clearMessage()
         QMessageBox.warning(self.window, "Workspace file", message)
 
     def _finished(self, task):
@@ -65,34 +67,77 @@ class WorkspaceFiles(QObject):
         except OSError as exc:
             self._error(str(exc))
             return
-        if consents is not None:
-            snapshot = self.window.workspace_context.snapshot
-            draft = self.window.report_grouping_draft
-            report_filter = self._report_filter_for_save(snapshot.database_file)
-            binding = None
-            if draft is not None or report_filter is not None:
-                export = self._export_for_database(snapshot.database_file)
-                source = getattr(export, "workspace_filter_source", None) if report_filter is not None else None
-                binding = source or self.window._database_source_binding(snapshot.database_file)
-            if draft is not None and (
-                binding is None or binding.identity is None
-                or self.window.get_report_grouping_draft(snapshot.database_file) is None
-            ):
-                self._error("Select the Reports database again before saving its grouping draft.")
-                return
-            self._start(write_workspace, self._saved, path, snapshot,
-                        self.window.navigation_combo.currentData(), consents, draft, binding, report_filter)
+        if consents is None:
+            return
+        try:
+            config = self._configuration()
+        except ValueError as exc:
+            self._error(str(exc))
+            return
+        binding = None
+        if config.report_grouping_draft is not None or config.report_filter is not None:
+            export = self._export_for_database(config.database_file)
+            source = getattr(export, "workspace_filter_source", None) if config.report_filter is not None else None
+            binding = source or self.window._database_source_binding(config.database_file)
+        if config.report_grouping_draft is not None and (
+            binding is None or binding.identity is None
+            or self.window.get_report_grouping_draft(config.database_file) is None
+        ):
+            self._error("Select the Reports database again before saving its grouping draft.")
+            return
+        self._start(write_workspace, self._saved, path, config, consents, binding)
 
-    def _saved(self, path):
-        self.window.statusBar().showMessage(f"Workspace saved to {path}", 8000)
+    def _configuration(self):
+        snapshot = self.window.workspace_context.snapshot
+        draft = self.window.report_grouping_draft
+        selection = self._report_filter_for_save(snapshot.database_file)
+        options = None
+        if selection is not None:
+            export = self._export_for_database(snapshot.database_file)
+            options = self.session.report_options(
+                selection, draft, export.workspace_export_options,
+                pending_preview=export.workspace_filter_source is not None and export.workspace_preview_pending,
+            )
+        return WorkspaceConfiguration(
+            self.window.navigation_combo.currentData(), snapshot.source_directory, snapshot.database_file,
+            draft, selection, options,
+        )
 
-    def open(self):
+    @property
+    def dirty(self):
+        try:
+            config = self._configuration()
+        except ValueError:
+            config = None
+        return self.session.is_dirty(config)
+
+    def _remember(self, session):
+        self.session = session
+        self.window.recent_locations.record("workspaces", session.filename)
+        self.window._refresh_recent_menus()
+
+    def _saved(self, session):
+        self._remember(session)
+        notice = " Newer changes are unsaved." if self.dirty else ""
+        self.window.statusBar().showMessage(f"Workspace saved to {session.filename}.{notice}", 8000)
+
+    def open(self, selected=None):
+        if self.task is not None:
+            self.window.statusBar().showMessage("Wait for the current workspace operation to finish.", 5000)
+            return
         if not self.window._report_context_change_allowed():
             return
-        selected, _ = QFileDialog.getOpenFileName(self.window, "Open workspace", "", WORKSPACE_FILTER)
+        if selected is None:
+            selected, _ = QFileDialog.getOpenFileName(self.window, "Open workspace", "", WORKSPACE_FILTER)
         if selected:
+            if self.session.filename is not None and self.dirty and QMessageBox.question(
+                self.window, "Open workspace", "Discard unsaved workspace changes and open this file?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
             self.context_at_open = self._report_context_token()
             self.filter_at_open = self._export_filter_token(self.window.export_dialog)
+            self.window.statusBar().showMessage("Checking workspace inputs…")
             self._start(_prepare_workspace, self._restore, selected)
 
     def _report_context_token(self):
@@ -105,56 +150,79 @@ class WorkspaceFiles(QObject):
     @staticmethod
     def _export_filter_token(export):
         scope_mode = getattr(export, "_scope_mode", None)
+        signature = getattr(export, "_export_draft_signature", None)
         return (id(export), getattr(export, "filter_state", None), getattr(export, "filter_query", None),
-                scope_mode() if callable(scope_mode) else None)
+                scope_mode() if callable(scope_mode) else None, signature() if callable(signature) else None)
 
     def _report_filter_for_save(self, database):
         export = self._export_for_database(database)
-        if getattr(export, "filter_state", None) != REPORT_NOK_FILTER:
+        selection = getattr(export, "filter_state", None)
+        if not supports_workspace_filter(selection):
             return None
         from metroliza.ui.export_dialog import _WHOLE_DATABASE
 
-        if export._scope_mode() == _WHOLE_DATABASE and export.get_filter_query() == _NOK_FILTER_QUERY:
-            return REPORT_NOK_FILTER
+        if export._scope_mode() == _WHOLE_DATABASE and export.get_filter_query() == workspace_filter_query(selection):
+            return selection
         return None
 
     @staticmethod
     def _filter_restore_blocked(export):
         return export.has_open_scope_editors() or export.df_for_grouping is not None
 
-    def _restore_filter(self, report_filter, source):
+    def _restore_filter(self, state, source):
         self.window.launch_export_dialog()
         export = self._export_for_database(self.window.db_file)
         if export is None:
             self._error("Could not open Export for the saved database. Open the workspace again to restore the filter.")
             return False
         try:
-            export.restore_workspace_filter(_NOK_FILTER_QUERY, report_filter, source)
+            export.restore_workspace_filter(workspace_filter_query(state.report_filter), state.report_filter, source)
+            if state.export_options is not None:
+                export.restore_workspace_options(state.export_options)
         except (DatabaseSourceChanged, OSError, ValueError) as exc:
             self._error(str(exc))
             return False
         return True
 
     def _restore(self, prepared):
-        state, missing, database_binding = prepared
-        if not missing:
-            self._apply(self._locations(state), state, database_binding)
+        self.window.statusBar().clearMessage()
+        if not prepared.unresolved:
+            self._apply(prepared)
             return
-        chosen = self._locations(state)
-        for field in missing:
-            location = getattr(state, field)
-            candidate = self._relink(field, location)
+        chosen = {}
+        accepted = []
+        for issue in prepared.diagnostics:
+            if not issue.requires_relink:
+                continue
+            self.window.statusBar().showMessage(f"{issue.name} ({issue.code}). {issue.action}", 10000)
+            if issue.code == "changed":
+                choice = self._changed_input_choice(issue)
+                if choice == "current":
+                    accepted.append(issue.field)
+                    continue
+                if choice != "locate":
+                    return
+            candidate = self._relink(issue.field, getattr(prepared.state, issue.field))
             if not candidate:
                 return
-            chosen[field] = candidate
-        self._start(_verify_relinks, self._apply_verified, state, chosen)
+            chosen[issue.field] = candidate
+        self._start(prepared.relink, self._apply, chosen, tuple(accepted))
 
-    @staticmethod
-    def _locations(state):
-        return {
-            name: location.local_path if location else None
-            for name, location in (("source", state.source), ("database", state.database))
-        }
+    def _changed_input_choice(self, issue):
+        box = QMessageBox(self.window)
+        box.setWindowTitle("Workspace input changed")
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(f"The {issue.field} “{issue.name}” has changed since the workspace was saved.\n\n{issue.action}")
+        current = box.addButton("Use current content", QMessageBox.ButtonRole.AcceptRole)
+        locate = box.addButton("Locate another copy", QMessageBox.ButtonRole.ActionRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        box.deleteLater()
+        return "current" if clicked is current else "locate" if clicked is locate else "cancel"
 
     def _relink(self, field, location):
         name = location.name
@@ -164,31 +232,36 @@ class WorkspaceFiles(QObject):
         selected, _ = QFileDialog.getOpenFileName(self.window, f"Locate {name}", "", file_filter)
         return selected
 
-    def _apply_verified(self, result):
-        self._apply(*result)
-
-    def _apply(self, selected, state, database_binding):
+    def _apply(self, prepared):
+        state = prepared.state
+        database_binding = prepared.database_binding
         version, draft = self._report_context_token()
         opening_version, opening_draft = self.context_at_open
         if version != opening_version or draft is not opening_draft:
             self._error("The current workspace changed while this file was opening. Open it again to apply it.")
             return
-        if state.report_filter is not None and not self._can_restore_filter(selected["database"], database_binding):
+        if state.report_filter is not None and not self._can_restore_filter(prepared.database, database_binding):
             return
-        if database_binding is not None:
-            try:
-                database_binding.require(selected["database"])
-            except (DatabaseSourceChanged, OSError, ValueError) as exc:
-                self._error(str(exc))
-                return
-        settings = {"verified_workspace_source": database_binding} if state.report_filter is not None else {}
+        try:
+            session = WorkspaceSession.from_prepared(prepared)
+        except (DatabaseSourceChanged, OSError, ValueError) as exc:
+            self._error(str(exc))
+            return
+        use_snapshot = state.report_filter is not None or "database" in prepared.accepted_changes
+        settings = {"verified_workspace_source": database_binding} if use_snapshot else {}
         if self.window.restore_workspace_locations(
-            selected["database"], selected["source"], state.page, report_grouping_draft=state.report_grouping_draft,
+            prepared.database, prepared.source, state.page, report_grouping_draft=state.report_grouping_draft,
             **settings,
         ):
-            if state.report_filter is not None and not self._restore_filter(state.report_filter, database_binding):
+            if state.report_filter is not None and not self._restore_filter(state, database_binding):
                 return
-            self.window.statusBar().showMessage("Workspace restored", 6000)
+            self._remember(session)
+            notice = " ".join(f"{issue.name}. {issue.action}" for issue in prepared.diagnostics)
+            if prepared.accepted_changes:
+                notice += " Results may differ. Save the workspace to keep the current input identities and locations."
+            elif session.dirty:
+                notice += " Save the workspace to keep relinked locations."
+            self.window.statusBar().showMessage(f"Workspace restored. {notice}".strip(), 8000)
 
     def _can_restore_filter(self, database, binding):
         if binding is None:

@@ -48,7 +48,7 @@ from PyQt6.QtWidgets import (
 )
 from metroliza.ui.workspace_context import WorkspaceContext
 from metroliza.ui.ui_preferences import UiPreferences
-from metroliza.ui.recent_locations import RecentLocations
+from metroliza.app.recent_locations import RecentLocations
 from metroliza.ui.window_coordinator import (
     WindowContextPolicy,
     WindowCoordinator,
@@ -549,6 +549,7 @@ class MainWindow(QMainWindow):
         self.record_analysis_history_action.triggered.connect(self._set_history_recording)
         self.file_menu.aboutToShow.connect(self._refresh_history_recording_action)
         self._refresh_history_recording_action()
+        self.recent_workspace_menu = self.file_menu.addMenu("Recent workspaces")
         self.recent_database_menu = self.file_menu.addMenu("Recent databases")
         self.recent_folder_menu = self.file_menu.addMenu("Recent report folders")
         self.clear_recent_action = self.file_menu.addAction("Clear recent lists", self._clear_recent_locations)
@@ -944,12 +945,16 @@ class MainWindow(QMainWindow):
     def _open_recent_location(self, kind, path):
         if not self._report_context_change_allowed():
             return
-        exists = Path(path).is_file() if kind == "databases" else Path(path).is_dir()
+        exists = Path(path).is_dir() if kind == "folders" else Path(path).is_file()
         if not exists:
             self.recent_locations.remove(kind, path)
             self._refresh_recent_menus()
             QMessageBox.warning(self, "Location unavailable", "This location no longer exists. "
-                                "Use File → Open database… or Choose report folder… to select its new location.")
+                                "Use File → Open workspace…, Open database… or Choose report folder… "
+                                "to select its new location.")
+            return
+        if kind == "workspaces":
+            self._workspace_files().open(path)
             return
         (self.set_db_file if kind == "databases" else self.set_directory)(path)
 
@@ -958,7 +963,8 @@ class MainWindow(QMainWindow):
         self._refresh_recent_menus()
 
     def _refresh_recent_menus(self):
-        for kind, menu in (("databases", self.recent_database_menu), ("folders", self.recent_folder_menu)):
+        for kind, menu in (("databases", self.recent_database_menu), ("folders", self.recent_folder_menu),
+                           ("workspaces", self.recent_workspace_menu)):
             menu.clear()
             paths = self.recent_locations.paths(kind)
             menu.setEnabled(bool(paths))

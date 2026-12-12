@@ -317,6 +317,58 @@ def _run_reports_batch(jobs: Sequence[str], *, as_json: bool, include_statistics
     return _write_result(command, status, message, exit_code, as_json=as_json, items=items, summary=summary)
 
 
+def _open_workspace(args):
+    from metroliza.app.workspace_file import prepare_workspace
+    from metroliza.app.workspace_session import WorkspaceSession
+
+    prepared = prepare_workspace(args.workspace, builtin_only=True)
+    replacements = {key: value for key, value in (("source", args.source), ("database", args.database)) if value}
+    accepted = []
+    issues = []
+    codes = {}
+    for issue in prepared.diagnostics:
+        if not issue.requires_relink or issue.field in replacements:
+            continue
+        codes[issue.field] = issue.code
+        if issue.code == "changed" and args.accept_changed_inputs:
+            accepted.append(issue.field)
+            continue
+        action = f"{issue.field} ({issue.code}). {issue.action} Use --{issue.field} PATH to locate another copy."
+        if issue.code == "changed":
+            action += " Use --accept-changed-inputs to confirm the current content."
+        issues.append(action)
+    scope = " Folder checks cover built-in PDF reports." if prepared.state.source and prepared.state.source.directory else ""
+    if issues:
+        return "unresolved", " ".join(issues) + scope, 2, codes
+    if replacements or accepted:
+        prepared = prepared.relink(replacements, accept_changed_inputs=accepted)
+    WorkspaceSession.from_prepared(prepared)
+    if accepted:
+        return "accepted", (
+            f"Using current content for {', '.join(accepted)}. Results may differ. "
+            "The next workspace save will record the new identity. No file was written."
+        ) + scope, 0, codes
+    return "verified", "Workspace opened with verified inputs. No file was written." + scope, 0, codes
+
+
+def _run_workspace_open(args):
+    from metroliza.reports.db import DatabaseSourceChanged
+
+    codes = {}
+    try:
+        with redirect_stdout(_DiscardDiagnostics()), redirect_stderr(_DiscardDiagnostics()):
+            status, message, exit_code, codes = _open_workspace(args)
+    except (OSError, ValueError, DatabaseSourceChanged):
+        status, message, exit_code = "invalid", "Cannot open the workspace. Check the file and input choices.", 2
+    except KeyboardInterrupt:
+        status, message, exit_code = "cancelled", "Workspace open cancelled.", 130
+    except Exception:
+        status, message, exit_code = "error", "Unexpected error while opening the workspace.", 1
+    return _write_result(
+        "open-workspace", status, message, exit_code, as_json=args.json, guidance=message, diagnostics=codes,
+    )
+
+
 def _run_validation(workspace: Path, *, as_json: bool) -> int:
     try:
         read_workspace(workspace)
@@ -339,6 +391,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     validate = commands.add_parser("validate-workspace", help="Check saved workspace format.")
     validate.add_argument("workspace", type=Path, help="A saved .metroliza-workspace file.")
     validate.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
+    open_command = commands.add_parser("open-workspace", help="Open and check inputs without saving or running an analysis.")
+    open_command.add_argument("workspace", type=Path, help="A saved .metroliza-workspace file.")
+    open_command.add_argument("--source", type=Path, help="Absolute path to an unchanged report folder or archive.")
+    open_command.add_argument("--database", type=Path, help="Absolute path to an unchanged database copy.")
+    open_command.add_argument(
+        "--accept-changed-inputs", action="store_true",
+        help="Use changed content at the saved locations for this open only. Results may differ.",
+    )
+    open_command.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
     inspect_command = commands.add_parser("inspect-workspace", help="Inspect only the saved workspace format version.")
     inspect_command.add_argument("workspace", type=Path, help="A saved .metroliza-workspace file.")
     inspect_command.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
@@ -366,6 +427,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_diagnostics(as_json=args.json)
     if args.command == "inspect-workspace":
         return _run_inspection(args.workspace, as_json=args.json)
+    if args.command == "open-workspace":
+        return _run_workspace_open(args)
     if args.command == "verify-results-bundle":
         return _run_bundle_verification(args.bundle, as_json=args.json)
     if args.command in ("analyze-reports", "analyze-reports-batch") and args.include_statistics and not args.json:
