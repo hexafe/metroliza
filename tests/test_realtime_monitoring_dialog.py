@@ -621,7 +621,7 @@ def test_realtime_review_details_use_the_saved_frozen_decision_and_keep_old_expl
         legacy = _read_event_details(qapp, dialog, events["legacy_limits"].id)
         assert "Archived <b>operator explanation</b>." in legacy
         assert "Upper specification limit (USL): 13" in legacy
-        assert "Versioned detector and window evidence is unavailable" in legacy
+        assert "detector configuration not recorded (alert saved by an older version)" in legacy
         assert "Algorithm version:" not in legacy and "Configuration revision" not in legacy
         assert "PRIVATE_CONTEXT_VALUE" not in legacy
         assert lookup_ids == [events[name].id for name in ("spec_limits", "iqr", "rolling_zscore", "legacy_limits")]

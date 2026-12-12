@@ -2,6 +2,7 @@
 import math
 
 from metroliza.industrial.industrial_data_repository import redact_sensitive_text
+from metroliza.industrial.realtime.alert_evidence import detector_configuration_lines
 
 
 _EVENT_THRESHOLDS = {
@@ -58,13 +59,12 @@ def _event_threshold_lines(threshold):
 
 
 def _decision_lines(evidence):
+    lines = list(detector_configuration_lines(
+        evidence.algorithm_version, evidence.configuration_revision,
+        unreadable=evidence.configuration_unreadable,
+    ))
     if evidence.algorithm is None:
-        return ["Versioned detector and window evidence is unavailable for this saved event."]
-    lines = [f"Algorithm version: {evidence.algorithm_version}"]
-    if evidence.configuration_revision:
-        lines.append(f"Configuration revision (SHA-256): {evidence.configuration_revision}")
-    else:
-        lines.append("Configuration revision: unavailable")
+        return lines
     lines.append(f"Decision window: {_WINDOW_NAMES.get(evidence.window_kind, 'Unavailable')}")
     for key, value in evidence.window_fields:
         lines.append(f"{_WINDOW_LABELS[key]}: {redact_sensitive_text(str(value), max_len=120)}")

@@ -206,10 +206,13 @@ def test_selected_open_decision_caps_context_bytes_and_handles_absent_or_closed_
     ):
         assert service.read_open_anomaly_decision(oversized_id, expected_event=stale) is None
     assert decoded == []
-    assert service.read_open_anomaly_decision(oversized_id, expected_event=selected).algorithm_version is None
+    oversized_decision = service.read_open_anomaly_decision(oversized_id, expected_event=selected)
+    assert oversized_decision.algorithm_version is None and oversized_decision.configuration_unreadable
     assert decoded == [None]
-    assert service.read_open_anomaly_decision(legacy_id).algorithm_version is None
-    assert service.read_open_anomaly_decision(future_id).algorithm_version is None
+    legacy_decision = service.read_open_anomaly_decision(legacy_id)
+    assert legacy_decision.algorithm_version is None and not legacy_decision.configuration_unreadable
+    future_decision = service.read_open_anomaly_decision(future_id)
+    assert future_decision.algorithm_version is None and future_decision.configuration_unreadable
     assert service.read_open_anomaly_decision(max(legacy_id, oversized_id, future_id) + 1) is None
     assert (tmp_path / "selected-event.db").read_bytes() == before
 
