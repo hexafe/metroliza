@@ -13,9 +13,11 @@ import numpy as np
 from metroliza.native_bridges.distribution_fit_native import (
     compute_ad_ks_statistics_native,
     estimate_ad_pvalue_monte_carlo_native,
+    native_backend_available as native_gof_backend_available,
 )
 from metroliza.native_bridges.distribution_fit_candidate_native import (
     ERROR_NONE,
+    KERNEL_MODE_NATIVE,
     build_kernel_input,
     build_batch_fit_input,
     build_batch_kernel_input,
@@ -300,6 +302,7 @@ def _fit_cache_key(
     gof_sample_policy: str,
     gof_max_sample_size: int,
     gof_subsample_method: str,
+    kernel_mode: str,
 ):
     return (
         _FIT_PAYLOAD_CACHE_NAMESPACE,
@@ -313,6 +316,7 @@ def _fit_cache_key(
         str(gof_sample_policy),
         int(gof_max_sample_size),
         str(gof_subsample_method),
+        kernel_mode,
     )
 
 
@@ -547,6 +551,7 @@ def _estimate_ad_pvalue_monte_carlo(
     observed_stat: float,
     iterations: int,
     random_seed: int | None,
+    kernel_mode: str | None = None,
 ):
     if iterations <= 0:
         return None
@@ -558,6 +563,7 @@ def _estimate_ad_pvalue_monte_carlo(
         observed_stat=observed_stat,
         iterations=iterations,
         seed=random_seed,
+        mode=kernel_mode,
     )
     if native_result is not None:
         p_value, _valid_trials = native_result
@@ -598,6 +604,7 @@ def _monte_carlo_pvalue_cache_key(
     observed_stat: float,
     iterations: int,
     random_seed: int | None,
+    kernel_mode: str,
 ):
     return (
         _MONTE_CARLO_PVALUE_CACHE_NAMESPACE,
@@ -607,6 +614,7 @@ def _monte_carlo_pvalue_cache_key(
         float(observed_stat),
         int(iterations),
         None if random_seed is None else int(random_seed),
+        kernel_mode,
     )
 
 
@@ -620,6 +628,7 @@ def _estimate_ad_pvalue_monte_carlo_cached(
     iterations: int,
     random_seed: int | None,
     memoization_cache: MutableMapping | None,
+    kernel_mode: str | None = None,
 ):
     if memoization_cache is None:
         return _estimate_ad_pvalue_monte_carlo(
@@ -630,6 +639,7 @@ def _estimate_ad_pvalue_monte_carlo_cached(
             observed_stat=observed_stat,
             iterations=iterations,
             random_seed=random_seed,
+            kernel_mode=kernel_mode,
         )
 
     cache_key = _monte_carlo_pvalue_cache_key(
@@ -639,6 +649,7 @@ def _estimate_ad_pvalue_monte_carlo_cached(
         observed_stat=observed_stat,
         iterations=iterations,
         random_seed=random_seed,
+        kernel_mode=resolve_kernel_mode(kernel_mode),
     )
     cached = memoization_cache.get(cache_key, _CACHE_MISS)
     if cached is not _CACHE_MISS:
@@ -652,6 +663,7 @@ def _estimate_ad_pvalue_monte_carlo_cached(
         observed_stat=observed_stat,
         iterations=iterations,
         random_seed=random_seed,
+        kernel_mode=kernel_mode,
     )
     memoization_cache[cache_key] = p_value
     return p_value
@@ -667,6 +679,36 @@ def _classify_fit_quality(gof_pvalue: float | None, selected_is_acceptable: bool
     if gof_pvalue >= 0.01:
         return {'label': 'weak', 'score': 0.45}
     return {'label': 'unreliable', 'score': 0.1}
+
+
+def _resolve_fit_kernel_mode(kernel_mode: str | None) -> str:
+    resolved = resolve_kernel_mode(kernel_mode)
+    if kernel_mode and resolved == KERNEL_MODE_NATIVE and not (
+        native_metrics_backend_available() and native_gof_backend_available()
+    ):
+        raise RuntimeError('Native distribution-fit kernels requested but unavailable')
+    return resolved
+
+
+def _candidate_gof_statistics(candidate, values, params, ad_stat, ks_stat, *, kernel_mode):
+    if ad_stat is None:
+        try:
+            native_stats = compute_ad_ks_statistics_native(
+                distribution=candidate.name, fitted_params=params, sample_values=values, mode=kernel_mode,
+            )
+        except ValueError:
+            native_stats = None  # The native kernel can reject parameters that SciPy accepts.
+        if native_stats is not None:
+            ad_stat, ks_stat = native_stats
+
+    if ad_stat is None:
+        ad_stat = _ad_statistic(values, lambda x: candidate.scipy_dist.cdf(x, *params))
+
+    if ks_stat is None:
+        ks_stat, ks_pvalue = kstest(values, candidate.scipy_dist.cdf, args=params)
+    else:
+        ks_pvalue = kstwo.sf(ks_stat, values.size)
+    return ad_stat, ks_stat, ks_pvalue
 
 
 def _fit_candidate(candidate: _CandidateDistribution, values: np.ndarray, *, kernel_mode: str | None = None):
@@ -700,25 +742,9 @@ def _fit_candidate(candidate: _CandidateDistribution, values: np.ndarray, *, ker
         aic = float(2 * k + 2 * nll)
         bic = float(k * math.log(n) + 2 * nll)
 
-    if ad_stat is None:
-        native_stats = compute_ad_ks_statistics_native(
-            distribution=candidate.name,
-            fitted_params=params,
-            sample_values=values,
-        )
-        if native_stats is not None:
-            ad_stat, ks_stat = native_stats
-
-    if ad_stat is None:
-        ad_stat = _ad_statistic(values, lambda x: candidate.scipy_dist.cdf(x, *params))
-
-    if ks_stat is None:
-        ks_stat, ks_pvalue = kstest(values, candidate.scipy_dist.cdf, args=params)
-        ks_stat = float(ks_stat)
-        ks_pvalue = float(ks_pvalue)
-    else:
-        ks_stat = float(ks_stat)
-        ks_pvalue = float(kstwo.sf(ks_stat, n)) if n > 0 else None
+    ad_stat, ks_stat, ks_pvalue = _candidate_gof_statistics(
+        candidate, values, params, ad_stat, ks_stat, kernel_mode=kernel_mode,
+    )
 
     return {
         'model': candidate.name,
@@ -849,16 +875,9 @@ def _fit_candidates_batch_native(
             aic = float(2 * k + 2 * nll)
             bic = float(k * math.log(n) + 2 * nll)
 
-        if ad_stat is None:
-            ad_stat = _ad_statistic(values, lambda x: candidate.scipy_dist.cdf(x, *params))
-
-        if ks_stat is None:
-            ks_stat, ks_pvalue = kstest(values, candidate.scipy_dist.cdf, args=params)
-            ks_stat = float(ks_stat)
-            ks_pvalue = float(ks_pvalue)
-        else:
-            ks_stat = float(ks_stat)
-            ks_pvalue = float(kstwo.sf(ks_stat, n)) if n > 0 else None
+        ad_stat, ks_stat, ks_pvalue = _candidate_gof_statistics(
+            candidate, values, params, ad_stat, ks_stat, kernel_mode=kernel_mode,
+        )
 
         result.setdefault(group_name, {})[candidate.name] = {
             'model': candidate.name,
@@ -1087,6 +1106,7 @@ def fit_measurement_distribution(
     code, zero iterations, and null seed and sample policy.
     """
 
+    kernel_mode = _resolve_fit_kernel_mode(candidate_kernel_mode)
     values = _coerce_measurements_array(measurements)
     sample_size = int(values.size)
     lsl_value = _safe_float(lsl)
@@ -1113,6 +1133,7 @@ def fit_measurement_distribution(
             gof_sample_policy=resolved_gof_sample_policy,
             gof_max_sample_size=resolved_gof_max_sample_size,
             gof_subsample_method=resolved_gof_subsample_method,
+            kernel_mode=kernel_mode,
         )
         cached = memoization_cache.get(cache_key)
         if cached is not None:
@@ -1154,7 +1175,7 @@ def fit_measurement_distribution(
         try:
             fitted = None if precomputed_candidates_by_model is None else precomputed_candidates_by_model.get(candidate.name)
             if fitted is None:
-                fitted = _fit_candidate(candidate, values, kernel_mode=candidate_kernel_mode)
+                fitted = _fit_candidate(candidate, values, kernel_mode=kernel_mode)
             else:
                 fitted = dict(fitted)
                 fitted['metrics'] = dict(fitted.get('metrics') or {})
@@ -1189,6 +1210,7 @@ def fit_measurement_distribution(
                     iterations=monte_carlo['iterations'],
                     random_seed=monte_carlo['seed'],
                     memoization_cache=memoization_cache,
+                    kernel_mode=kernel_mode,
                 )
                 fitted['gof']['ad_pvalue_method'] = (
                     'ad_parametric_bootstrap_subsampled'
@@ -1320,6 +1342,7 @@ def fit_measurement_distribution_batch(
 ) -> dict[str, dict]:
     """Batch distribution-fit API for pre-cleaned, contiguous ndarray inputs."""
 
+    kernel_mode = _resolve_fit_kernel_mode(candidate_kernel_mode)
     lsl_by_group = lsl_by_group or {}
     usl_by_group = usl_by_group or {}
     result: dict[str, dict] = {}
@@ -1332,7 +1355,7 @@ def fit_measurement_distribution_batch(
     precomputed_by_group = _fit_candidates_batch_native(
         normalized_values,
         support_mode_by_group=support_mode_by_group,
-        kernel_mode=candidate_kernel_mode,
+        kernel_mode=kernel_mode,
         fit_batch_mode=candidate_fit_batch_mode,
     ) or {}
 

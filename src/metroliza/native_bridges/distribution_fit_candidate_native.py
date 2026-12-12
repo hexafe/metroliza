@@ -107,13 +107,17 @@ def native_fit_backend_available() -> bool:
     return _native_compute_candidate_fit_params_batch is not None
 
 
-def resolve_kernel_mode(explicit_mode: str | None = None) -> str:
-    mode = parse_choice(
+def resolve_requested_kernel_mode(explicit_mode: str | None = None) -> str:
+    return parse_choice(
         explicit_mode or env_value('METROLIZA_DISTRIBUTION_FIT_KERNEL', env=os.environ) or KERNEL_MODE_AUTO,
         choices=frozenset({KERNEL_MODE_PYTHON, KERNEL_MODE_NATIVE, KERNEL_MODE_AUTO}),
         default=KERNEL_MODE_PYTHON,
     )
-    if mode == KERNEL_MODE_AUTO and should_prefer_python_backend_in_auto_mode():
+
+
+def resolve_kernel_mode(explicit_mode: str | None = None) -> str:
+    mode = resolve_requested_kernel_mode(explicit_mode)
+    if mode == KERNEL_MODE_AUTO and should_prefer_python_backend_in_auto_mode(experimental=True):
         return KERNEL_MODE_PYTHON
     return mode
 

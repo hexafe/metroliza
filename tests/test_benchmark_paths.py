@@ -1025,6 +1025,7 @@ def test_distribution_candidate_kernel_uses_metric_tolerances_with_native_fitter
     })
     monkeypatch.setattr(batch_benchmark, 'native_candidate_fit_backend_available', lambda: True)
     monkeypatch.setattr(batch_benchmark, 'native_candidate_metrics_backend_available', lambda: True)
+    monkeypatch.setattr(batch_benchmark, 'native_gof_backend_available', lambda: True)
 
     def results(nll):
         return {'M000': {'G000': {

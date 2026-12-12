@@ -30,11 +30,11 @@ Application-level wrappers live in:
 
 ## Backend env toggles
 
-Distribution-fit candidate kernels are controlled by `METROLIZA_DISTRIBUTION_FIT_KERNEL`:
+Experimental candidate, AD/KS and Monte Carlo kernels are controlled by `METROLIZA_DISTRIBUTION_FIT_KERNEL`:
 
-- `auto` (default): attempt native candidate-kernel dispatch; if native symbols are unavailable, callers continue with Python implementations.
-- `native`: require native candidate-kernel execution; unavailable native symbols return flagged kernel output and callers remain explicit about native-only intent.
-- `python`: force Python candidate-kernel execution and skip native dispatch.
+- `auto` (default) and `python` use Python implementations.
+- `native` opts into native kernels. Unavailable candidate symbols return flagged
+  kernel output where supported. The analysis service can fill missing metrics in Python.
 
 Native fit batch coverage currently includes:
 
@@ -49,9 +49,7 @@ Native fit batch coverage currently includes:
 
 ## Fallback semantics
 
-- Native is opportunistic by default (`METROLIZA_DISTRIBUTION_FIT_KERNEL=auto`).
 - Absence of the extension is non-fatal and expected to trigger Python fallback.
-- Operators may force rollback (`python`) or require native (`native`) via `METROLIZA_DISTRIBUTION_FIT_KERNEL`.
 
 ## Build commands
 

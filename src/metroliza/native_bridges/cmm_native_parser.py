@@ -239,8 +239,6 @@ def resolve_cmm_normalization_backend(use_native: bool = False) -> ResolvedBacke
             raise RuntimeError("Native measurement row normalization requested but unavailable")
         return "native"
 
-    if _native_normalize_measurement_rows is not None:
-        return "native"
     return "python"
 
 

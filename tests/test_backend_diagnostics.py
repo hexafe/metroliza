@@ -97,7 +97,7 @@ def test_backend_diagnostics_reports_mixed_chart_capabilities(monkeypatch):
 
 
 def test_backend_diagnostics_reports_distribution_fit_candidate_capabilities(monkeypatch):
-    monkeypatch.setattr(backend_diagnostics.distribution_fit_candidate_native, "resolve_kernel_mode", lambda: "auto")
+    monkeypatch.setenv("METROLIZA_DISTRIBUTION_FIT_KERNEL", "native")
     monkeypatch.setattr(backend_diagnostics.distribution_fit_candidate_native, "native_backend_available", lambda: True)
     monkeypatch.setattr(backend_diagnostics.distribution_fit_candidate_native, "native_metrics_backend_available", lambda: True)
     monkeypatch.setattr(backend_diagnostics.distribution_fit_candidate_native, "native_fit_backend_available", lambda: True)
@@ -106,14 +106,15 @@ def test_backend_diagnostics_reports_distribution_fit_candidate_capabilities(mon
     fit_status = summary["distribution_fit_candidate"]
 
     assert fit_status["available"] is True
-    assert fit_status["selected_mode"] == "auto"
+    assert fit_status["selected_mode"] == "native"
     assert fit_status["effective_backend"] == "native"
     assert fit_status["metrics_available"] is True
     assert fit_status["fit_available"] is True
     assert fit_status["status"] == "native_available"
 
 
-def test_backend_diagnostics_reports_distribution_fit_effective_python_in_frozen_auto(monkeypatch):
+def test_backend_diagnostics_reports_distribution_fit_effective_python_in_auto(monkeypatch):
+    monkeypatch.setenv("METROLIZA_DISTRIBUTION_FIT_KERNEL", "auto")
     monkeypatch.setattr(backend_diagnostics.distribution_fit_native, "native_backend_available", lambda: True)
     monkeypatch.setattr(
         backend_diagnostics.distribution_fit_native,

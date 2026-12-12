@@ -7,7 +7,7 @@ from typing import Sequence
 from metroliza.native_bridges.native_array_utils import (
     as_float64_1d_contiguous as _as_float64_1d_contiguous,
 )
-from metroliza.shared.runtime_backend_policy import should_prefer_python_backend_in_auto_mode
+from metroliza.native_bridges.distribution_fit_candidate_native import KERNEL_MODE_NATIVE, resolve_kernel_mode
 
 try:
     from _metroliza_distribution_fit_native import (  # type: ignore
@@ -32,10 +32,8 @@ def native_backend_available() -> bool:
 
 
 def resolve_distribution_fit_backend() -> str:
-    """Return the backend that distribution-fit native wrappers will use in auto mode."""
-    if should_prefer_python_backend_in_auto_mode():
-        return "python"
-    return "native" if native_backend_available() else "python"
+    """Return the effective backend for the AD/KS and Monte Carlo wrappers."""
+    return "native" if resolve_kernel_mode() == KERNEL_MODE_NATIVE and native_backend_available() else "python"
 
 
 def estimate_ad_pvalue_monte_carlo_native(
@@ -46,9 +44,10 @@ def estimate_ad_pvalue_monte_carlo_native(
     observed_stat: float,
     iterations: int,
     seed: int | None,
+    mode: str | None = None,
 ) -> tuple[float | None, int] | None:
     """Execute AD Monte Carlo p-value estimation via native backend when available."""
-    if should_prefer_python_backend_in_auto_mode():
+    if resolve_kernel_mode(mode) != KERNEL_MODE_NATIVE:
         return None
     if _native_estimate_ad_pvalue_monte_carlo is None:
         return None
@@ -70,9 +69,10 @@ def compute_ad_ks_statistics_native(
     distribution: str,
     fitted_params: Sequence[float],
     sample_values: Sequence[float],
+    mode: str | None = None,
 ) -> tuple[float, float] | None:
     """Execute AD+KS statistic kernels via native backend when available."""
-    if should_prefer_python_backend_in_auto_mode():
+    if resolve_kernel_mode(mode) != KERNEL_MODE_NATIVE:
         return None
     if _native_compute_ad_ks_statistics is None:
         return None

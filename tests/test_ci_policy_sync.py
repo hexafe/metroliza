@@ -39,9 +39,9 @@ def test_native_crates_are_checked_and_tested_before_wheel_builds():
     steps = workflow['jobs']['native-artifacts']['steps']
     setup = next(step for step in steps if step['name'] == 'Setup Rust toolchain')
     checks = next(step for step in steps if step['name'] == 'Check and test native Rust crates')
-    build = next(step for step in steps if step['name'] == 'Build native wheels')
+    builds = [step for step in steps if 'maturin build' in step.get('run', '')]
     assert setup['with'] == {'toolchain': '1.95.0', 'components': 'rustfmt, clippy'}
-    assert steps.index(setup) < steps.index(checks) < steps.index(build)
+    assert builds and steps.index(setup) < steps.index(checks) < min(steps.index(build) for build in builds)
     assert checks['shell'] == 'bash'
     assert {'continue-on-error', 'if'}.isdisjoint(checks)
     assert "git ls-files -z -- ':(top,glob)**/Cargo.toml'" in checks['run']

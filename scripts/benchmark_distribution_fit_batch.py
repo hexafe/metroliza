@@ -26,6 +26,7 @@ from metroliza.native_bridges.distribution_fit_candidate_native import (  # noqa
     native_metrics_backend_available as native_candidate_metrics_backend_available,
 )
 from metroliza.native_bridges.distribution_fit_native import (  # noqa: E402
+    native_backend_available as native_gof_backend_available,
     native_monte_carlo_backend_available,
     estimate_ad_pvalue_monte_carlo_native,
 )
@@ -126,6 +127,12 @@ def _run_marshaling_benchmark(*, groups: int, samples: int, repeats: int, seed: 
     }
 
 
+
+def _explicit_native_kernels_available():
+    # Explicit native mode needs every kernel it routes: candidate metrics, AD/KS and Monte Carlo.
+    return native_candidate_metrics_backend_available() and native_gof_backend_available()
+
+
 def _validate_parity(baseline, candidate, *, full_ranking=False, candidate_fit_batch_mode='auto'):
     native_fit = candidate_fit_batch_mode != 'legacy' and native_candidate_fit_backend_available()
     outside_probability_tolerance = _NATIVE_FIT_RISK_TOLERANCE if native_fit else _STRICT_RISK_TOLERANCE
@@ -185,6 +192,7 @@ def _run_native_monte_carlo_once(*, iterations: int, sample_size: int, seed: int
             observed_stat=0.65,
             iterations=iterations,
             seed=seed,
+            mode='native',
         )
         if result is None:
             raise RuntimeError('Native backend unavailable in worker process.')
@@ -300,7 +308,7 @@ def main():
             candidate_kernel_mode='python',
             candidate_fit_batch_mode='legacy',
         )
-        mode = 'native' if native_candidate_metrics_backend_available() else 'auto'
+        mode = 'native' if _explicit_native_kernels_available() else 'auto'
         kernel_seconds, kernel_results = _run_batch(
             fixture,
             candidate_kernel_mode=mode,
@@ -328,7 +336,7 @@ def main():
 
     batch_native_payload = None
     if args.batch_native_benchmark:
-        native_mode = 'native' if native_candidate_metrics_backend_available() else 'auto'
+        native_mode = 'native' if _explicit_native_kernels_available() else 'auto'
         batch_legacy_seconds, batch_legacy_results = _run_batch(
             fixture,
             candidate_kernel_mode=native_mode,

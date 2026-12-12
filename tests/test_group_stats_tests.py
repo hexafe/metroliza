@@ -23,7 +23,9 @@ class TestGroupStatsNativeCoercion(unittest.TestCase):
     def test_coerce_sequence_to_float64_parity_for_mixed_python_values(self):
         values = [1, '2.5', '-7', 'bad-token', '', None, 'nan', '1e3']
 
-        native_values = native_helper.coerce_sequence_to_float64(values)
+        mode = "native" if native_helper.native_backend_available() else "python"
+        with mock.patch.dict("os.environ", {"METROLIZA_GROUP_STATS_BACKEND": mode}):
+            native_values = native_helper.coerce_sequence_to_float64(values)
         python_values = native_helper._coerce_sequence_to_float64_python(values)
 
         np.testing.assert_allclose(native_values[:3], np.array([1.0, 2.5, -7.0]))
@@ -43,7 +45,9 @@ class TestGroupStatsNativeCoercion(unittest.TestCase):
             captured['values'] = values
             return np.asarray(values, dtype=np.float64)
 
-        with mock.patch.object(native_helper, '_native_coerce_sequence_to_float64', side_effect=_fake_native):
+        with mock.patch.dict("os.environ", {"METROLIZA_GROUP_STATS_BACKEND": "native"}), mock.patch.object(
+            native_helper, '_native_coerce_sequence_to_float64', side_effect=_fake_native,
+        ):
             arr = native_helper.coerce_sequence_to_float64(source)
 
         self.assertIsInstance(captured['values'], np.ndarray)

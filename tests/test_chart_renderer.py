@@ -87,10 +87,10 @@ def _attach_histogram_resolved_spec(payload):
     return payload
 
 
-def test_resolve_backend_defaults_to_matplotlib_when_native_unavailable(monkeypatch):
+def test_resolve_backend_defaults_to_matplotlib_even_with_native_available(monkeypatch):
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_BACKEND", raising=False)
     monkeypatch.delenv("METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS", raising=False)
-    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png", None):
+    with mock.patch("metroliza.charts.chart_renderer._native_render_histogram_png"):
         assert resolve_chart_renderer_backend() == "matplotlib"
 
 
