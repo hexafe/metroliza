@@ -161,6 +161,13 @@ with Qt imports blocked.
 4. Group assignments remain isolated analysis state unless explicitly saved by a product feature.
 5. Large selections are counted/streamed before broad materialization when possible.
 
+The Reports analysis CLI and the desktop Industrial Data batch summary use the Qt-free
+`metroliza.shared.batch_outcomes` classifier. Each workflow maps its item results to
+succeeded, partial, failed, interrupted, or not run. Interruption takes precedence.
+A batch succeeds when every item succeeds, is partial when it has usable results and
+any item is incomplete, and fails when it has no usable results. The CLI maps these
+outcomes to its existing statuses and exit codes.
+
 ### 4.4 Export
 
 1. UI builds `ExportRequest` and nested package-owned contracts.

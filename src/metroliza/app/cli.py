@@ -16,6 +16,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from metroliza.app.workspace_file import inspect_workspace, read_workspace
+from metroliza.shared.batch_outcomes import BatchItemStatus, BatchStatus, classify_batch
 
 if TYPE_CHECKING:
     from metroliza.parsing.preflight import ParsePreflightResult
@@ -263,15 +264,22 @@ def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool)
 
 
 def _reports_batch_outcome(exit_codes: set[int | None], *, cancelled: bool) -> tuple[str, str, int]:
-    if cancelled:
-        return "cancelled", "Reports analysis batch cancelled.", 130
-    if exit_codes == {0}:
-        return "ready", "Reports analysis batch complete.", 0
-    if 0 in exit_codes:
-        return "partial", "Reports analysis batch partially succeeded.", 3
-    if exit_codes == {1}:
+    item_statuses = {
+        0: BatchItemStatus.SUCCEEDED,
+        1: BatchItemStatus.FAILED,
+        2: BatchItemStatus.FAILED,
+        130: BatchItemStatus.INTERRUPTED,
+        None: BatchItemStatus.NOT_RUN,
+    }
+    outcome = classify_batch((item_statuses[code] for code in exit_codes), interrupted=cancelled)
+    if outcome is BatchStatus.ALL_FAILED and exit_codes == {1}:
         return "error", "Unexpected errors prevented all Reports analysis jobs from succeeding.", 1
-    return "invalid", "No Reports analysis jobs succeeded.", 2
+    return {
+        BatchStatus.ALL_SUCCEEDED: ("ready", "Reports analysis batch complete.", 0),
+        BatchStatus.PARTIAL: ("partial", "Reports analysis batch partially succeeded.", 3),
+        BatchStatus.ALL_FAILED: ("invalid", "No Reports analysis jobs succeeded.", 2),
+        BatchStatus.INTERRUPTED: ("cancelled", "Reports analysis batch cancelled.", 130),
+    }[outcome]
 
 
 def _run_reports_batch(jobs: Sequence[str], *, as_json: bool, include_statistics: bool) -> int:
