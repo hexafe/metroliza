@@ -27,7 +27,11 @@ from itertools import chain
 
 import numpy as np
 
-from metroliza.analytics.distribution_shape_analysis import compute_distribution_difference, resolve_distribution_fit_policy
+from metroliza.analytics.distribution_shape_analysis import (
+    build_pooled_fit_risk,
+    compute_distribution_difference,
+    resolve_distribution_fit_policy,
+)
 from metroliza.analytics.grouping_labels import GroupDescriptor, normalize_default_group_label, normalize_group_labels
 from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric
 from metroliza.analytics.row_table import RowTable, coerce_to_row_table
@@ -1952,6 +1956,18 @@ def _build_metric_distribution_stage(*, metric_partition, alpha, correction_meth
     )
 
 
+def _build_pooled_metric_result(metric_partition, *, fit_policy, fit_cache):
+    groups = metric_partition['grouped_values']
+    stats = _pooled_descriptive_stats(groups)
+    common_spec = metric_partition['analysis_policy']['allow_capability']
+    risk = build_pooled_fit_risk(
+        groups, spec=metric_partition['spec_payload'] if common_spec else {},
+        statistical_spec=metric_partition['statistical_spec_payload'] if common_spec else {},
+        sample_size=stats['n'], fit_policy=fit_policy, fit_cache=fit_cache,
+    )
+    return {'pooled_descriptive_stats': stats, 'pooled_fit_risk': risk}
+
+
 def _identify_descriptive_groups(rows, group_index):
     try:
         rows.sort(key=lambda row: group_index[row['group']][0])
@@ -1978,7 +1994,7 @@ def _assemble_metric_payload(
     distribution_stage,
     normalized_level,
     include_chart_payloads=True,
-    include_pooled_descriptive_stats=False,
+    pooled_result=None,
     group_index=None,
 ):
     descriptive_stats = descriptive_stage['descriptive_stats']
@@ -2096,10 +2112,8 @@ def _assemble_metric_payload(
     if group_index:
         _identify_descriptive_groups(descriptive_stats, group_index)
         _identify_pairwise_groups(pairwise_rows, group_index)
-    if include_pooled_descriptive_stats:
-        metric_payload['pooled_descriptive_stats'] = _pooled_descriptive_stats(
-            metric_partition['grouped_values'],
-        )
+    if pooled_result:
+        metric_payload.update(pooled_result)
     return metric_payload
 
 
@@ -2301,6 +2315,12 @@ def build_group_analysis_payload(
         )
         _check_cancelled(should_cancel=should_cancel, cancel_check=cancel_check)
         _emit_progress(progress_callback, f'Assembling metric payload {metric_index}/{total_metrics}: {metric_identity}')
+        pooled_result = (
+            _build_pooled_metric_result(
+                metric_partition, fit_policy=distribution_fit_policy, fit_cache=distribution_fit_cache,
+            )
+            if include_pooled_descriptive_stats else None
+        )
         metrics.append(
             _assemble_metric_payload(
                 metric_partition=metric_partition,
@@ -2309,7 +2329,7 @@ def build_group_analysis_payload(
                 distribution_stage=distribution_stage,
                 normalized_level=normalized_level,
                 include_chart_payloads=include_chart_payloads,
-                include_pooled_descriptive_stats=include_pooled_descriptive_stats,
+                pooled_result=pooled_result,
                 group_index=group_index,
             )
         )

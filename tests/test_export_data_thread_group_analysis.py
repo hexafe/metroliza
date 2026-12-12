@@ -1247,8 +1247,14 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
             self.assertEqual(html_text.count(combined_title), 1)
             combined_table = html_text.split(combined_title, 1)[1].split('</table>', 1)[0]
             self.assertIn('<th>N</th><th>Mean</th><th>Sample SD</th><th>Min</th><th>Max</th>', combined_table)
-            self.assertIn('<tbody><tr><td>6</td><td>10.2533</td><td>0.168721</td>'
-                          '<td>10.08</td><td>10.42</td></tr></tbody>', combined_table)
+            table = ET.fromstring(combined_table + '</table></div>').find('table')
+            labels = [cell.text for cell in table.findall('thead/tr/th')]
+            values = [cell.text for cell in table.findall('tbody/tr/td')]
+            self.assertEqual(values[:5], ['6', '10.2533', '0.168721', '10.08', '10.42'])
+            combined = dict(zip(labels, values))
+            self.assertEqual((combined['Fit quality'], combined['NOK'], combined['NOK %']), ('unreliable', '0', '0'))
+            for label in ('Est. NOK %', 'Est. PPM', 'Yield %'):
+                self.assertIsNone(combined[label])
             self.assertIn('plotly-chart', html_text)
             self.assertIn('data-plotly-spec-dark=', html_text)
             self.assertIn(f'{generations[0].name}/plotly-2.27.0.min.js', html_text)

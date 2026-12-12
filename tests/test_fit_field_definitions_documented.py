@@ -5,7 +5,7 @@ from metroliza.exporting.export_data_thread import _build_distribution_fit_table
 
 
 MANUAL = Path(__file__).resolve().parents[1] / "docs/user_manual/group_analysis/user_manual.md"
-SECTION_HEADING = "### Distribution fit and NOK fields"
+SECTION_HEADING = "### Capability, distribution and risk inventory"
 
 
 def test_histogram_fit_fields_have_manual_definitions():
@@ -40,9 +40,11 @@ def test_histogram_fit_fields_have_manual_definitions():
         f"\n{SECTION_HEADING}\n"
     )
     section = re.split(r"^#{1,3} ", manual_after_heading, maxsplit=1, flags=re.MULTILINE)[0]
-    documented_labels = set(
-        re.findall(r"^\| \*\*([^|\n]+)\*\* \|[ \t]*[^|\s]", section, flags=re.MULTILINE)
-    )
+    documented_labels = {
+        label.strip().strip("`*").strip()
+        for first_cell in re.findall(r"^\| ([^|\n]+) \|[ \t]*[^|\s-]", section, flags=re.MULTILINE)
+        for label in first_cell.split(", ")
+    }
 
     missing = sorted(fit_labels - documented_labels)
     assert not missing, f"Histogram fit fields missing definitions in {SECTION_HEADING}: {missing}"
