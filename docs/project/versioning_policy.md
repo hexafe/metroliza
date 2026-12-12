@@ -71,12 +71,12 @@ the application version supplied by the [GUI export](../../src/metroliza/ui/expo
 This is the product producer identity alongside independently versioned report formats.
 The [native build guide](../native_build_distribution.md) describes the optional Rust/PyO3
 extensions, built with locked Cargo dependencies through Maturin and bundled for the Windows
-target. The native launcher receives the public label from the build. Extension builds are
-bound to the application release by exact source and the packaged inventory and payload.
-Each Cargo crate/wheel retains separate component metadata. The source checkout has no
-application wheel distribution metadata, and the extension wheel versions do not derive
-from `RELEASE_VERSION`. This policy records the public product identity and its current
-propagation limits.
+target. The native launcher receives the public label from the build. Every extension build
+reads the same `RELEASE_VERSION` literal through Cargo and exposes it as
+`METROLIZA_PRODUCT_VERSION`. The stamp binds the extension to the product version. Exact
+source, packaged inventory and payload evidence identify the specific build.
+Cargo crate and wheel versions remain independent component metadata. The source checkout
+has no application wheel distribution metadata.
 
 The supported profile is stable, `-dev.N` or `-rc.N` only (no alpha/beta or `+metadata`), with
 core components `0..65535` and counters `1..19999`. PE `FileVersion`/`ProductVersion` strings keep

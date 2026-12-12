@@ -38,7 +38,6 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $originalBuildProvenancePath = $env:METROLIZA_BUILD_PROVENANCE_PATH
 $originalBuildTimestamp = $env:METROLIZA_BUILD_TIMESTAMP_UTC
-$originalNativeProductVersion = $env:METROLIZA_NATIVE_PRODUCT_VERSION
 
 $invocationBoundParameters = @{}
 foreach ($entry in $PSBoundParameters.GetEnumerator()) {
@@ -369,22 +368,10 @@ try {
     }
 
     Write-Host '[3/6] Building native extensions in release mode'
-    $writeNativeProductReceipt = $Packager -eq 'pyinstaller' -and $PyInstallerMode -eq 'onedir' -and
-        [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT -and
-        $selectedTargets.Count -eq $nativeTargetCatalog.Count
-    $env:METROLIZA_NATIVE_PRODUCT_VERSION = $null
-    if ($writeNativeProductReceipt) {
-        $names = Get-CheckedCommandOutput -Executable 'python' -Arguments @('scripts/release_identity.py', 'names') `
-            -FailureMessage 'Failed to resolve the canonical native product version.'
-        if (-not $DryRun) {
-            $env:METROLIZA_NATIVE_PRODUCT_VERSION = ($names | ConvertFrom-Json).version
-        }
-    }
     foreach ($target in $selectedTargets) {
         Write-Host "      Building $($target.Name) -> $($target.ModuleName)"
         Invoke-CheckedPythonCommand -Arguments @('-m', 'maturin', 'develop', '--locked', '--release', '--manifest-path', $target.ManifestPath) -FailureMessage "Failed to build/install $($target.ModuleName)."
     }
-    $env:METROLIZA_NATIVE_PRODUCT_VERSION = $originalNativeProductVersion
 
     if ($SkipBackendVerification) {
         Write-Host '[4/6] Backend verification skipped by request'
@@ -530,6 +517,9 @@ try {
                 }
             }
 
+            $writeNativeProductReceipt = $PyInstallerMode -eq 'onedir' -and
+                [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT -and
+                $selectedTargets.Count -eq $nativeTargetCatalog.Count
             if ($writeNativeProductReceipt) {
                 $onedir = Split-Path -Parent ($expectedArtifacts[0])
                 $receiptArguments = @('-m', 'scripts.build_native_component_receipt', '--onedir', $onedir)
@@ -570,6 +560,5 @@ finally {
         $env:METROLIZA_BUILD_PROVENANCE_PATH = $originalBuildProvenancePath
     }
     $env:METROLIZA_BUILD_TIMESTAMP_UTC = $originalBuildTimestamp
-    $env:METROLIZA_NATIVE_PRODUCT_VERSION = $originalNativeProductVersion
     Pop-Location
 }
