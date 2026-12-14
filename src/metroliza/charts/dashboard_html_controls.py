@@ -10,8 +10,12 @@ import json
 import math
 from typing import Any, Iterable
 
-from metroliza.charts.dashboard_controls_styles import DASHBOARD_CONTROLS_CSS
+from metroliza.charts.dashboard_controls_styles import DASHBOARD_CONTROLS_CSS, RECIPE_CONTROLS_CSS
 from metroliza.charts.dashboard_point_search import POINT_SEARCH_RUNTIME_JS
+from metroliza.charts.dashboard_recipe_contract import (
+    RECIPE_TRACE_TYPES, RENDERER_CAPABILITIES, recipe_display_styles,
+)
+from metroliza.charts.dashboard_recipe_runtime import RECIPE_RUNTIME_JS
 from metroliza.charts.dashboard_visual_options import (
     DEFAULT_DASHBOARD_PALETTE,
     DEFAULT_HIGHLIGHT_ANCHOR,
@@ -449,7 +453,7 @@ def _render_visual_range_field(
         f'<label class="visual-field visual-range-field"{field_attr}><span>{escaped_label}</span>'
         '<div class="visual-range-row">'
         f'<input type="range" min="{min_text}" max="{max_text}" step="{step_text}" '
-        f'value="{value_text}"{id_attr}{extra_attrs}>'
+        f'value="{value_text}" aria-label="{escaped_label}"{id_attr}{extra_attrs}>'
         f'<input type="number" min="{min_text}" max="{max_text}" step="{step_text}" '
         f'value="{value_text}" class="visual-range-number" data-visual-range-value{number_for} '
         f'aria-label="{escaped_label} value">'
@@ -555,6 +559,13 @@ def render_dashboard_control_bar(*, include_visuals: bool) -> str:
     visual_button = (
         '<button type="button" class="visual-settings-trigger" id="dashboard-visuals-open">'
         "Visuals</button>"
+        '<button type="button" class="visual-settings-trigger" id="dashboard-visual-compare" '
+        'aria-pressed="false" aria-describedby="dashboard-comparison-scope">Show exported style</button>'
+        '<span class="comparison-scope" role="status" id="dashboard-comparison-scope" hidden>'
+        'Showing the exported style. Press again to return to your changes. '
+        'Scales: equivalent axis definitions (zoom may reset). Filters: equivalent. '
+        'Datasets: equivalent. Both views use this saved result.</span>'
+        '<span role="status" id="dashboard-visual-status" hidden></span>'
         if include_visuals
         else ""
     )
@@ -580,9 +591,8 @@ def render_dashboard_visual_dialog(
     ) + '<option value="custom">Custom swatches</option>'
     palette_inputs = "".join(
         (
-            '<label class="visual-swatch" '
-            f'aria-label="Series color {index + 1}">'
-            f'<input type="color" data-visual-palette-index="{index}" value="{html.escape(color)}">'
+            '<label class="visual-swatch">'
+            f'<input type="color" aria-label="Series color {index + 1}" data-visual-palette-index="{index}" value="{html.escape(color)}">'
             "</label>"
         )
         for index, color in enumerate(DEFAULT_DASHBOARD_PALETTE[:6])
@@ -800,10 +810,10 @@ def render_dashboard_visual_dialog(
     )
 
 
-def render_dashboard_controls_css() -> str:
+def render_dashboard_controls_css(*, include_visuals: bool = True) -> str:
     """Return CSS shared by the theme switch and visual settings dialog."""
 
-    return DASHBOARD_CONTROLS_CSS
+    return DASHBOARD_CONTROLS_CSS + (RECIPE_CONTROLS_CSS if include_visuals else "")
 
 
 def _dashboard_visual_state_signature(settings: dict) -> str:
@@ -814,6 +824,7 @@ def _dashboard_visual_state_signature(settings: dict) -> str:
 def dashboard_visual_runtime_config_json(
     initial_settings: dict | None = None,
     *,
+    snapshot_id: str = "",
     preview_labels: list[str] | tuple[str, ...] | None = None,
 ) -> str:
     """Return shared defaults as compact JSON for browser runtime."""
@@ -826,6 +837,10 @@ def dashboard_visual_runtime_config_json(
             "storageKey": DASHBOARD_VISUAL_STORAGE_KEY,
             "themeStorageKey": DASHBOARD_VISUAL_THEME_STORAGE_KEY,
             "pointMarkStorageKey": DASHBOARD_POINT_MARK_STORAGE_KEY,
+            "snapshotId": snapshot_id,
+            "rendererCapabilities": RENDERER_CAPABILITIES,
+            "traceTypes": RECIPE_TRACE_TYPES,
+            "displayStyles": {theme: recipe_display_styles(theme) for theme in ("light", "dark")},
             "storageVersion": 1,
             "defaults": default_settings,
             "initialSettings": normalized_initial_settings,
@@ -888,15 +903,19 @@ def render_dashboard_visual_runtime_js(
     config_var: str = "dashboardVisualConfig",
     *,
     initial_settings: dict | None = None,
+    snapshot_id: str = "",
     preview_labels: list[str] | tuple[str, ...] | None = None,
 ) -> str:
     """Return browser functions for applying dashboard visual settings to Plotly specs."""
 
     return render_dashboard_component_keys_js() + f"""
-      const {config_var} = {dashboard_visual_runtime_config_json(initial_settings, preview_labels=preview_labels)};
+      const {config_var} = {dashboard_visual_runtime_config_json(initial_settings, snapshot_id=snapshot_id, preview_labels=preview_labels)};
+      const recipeConfig = {config_var};
+{RECIPE_RUNTIME_JS}
       const visualStorageBaseKey = {config_var}.storageKey;
       const visualThemeStorageKey = {config_var}.themeStorageKey;
-      const pointMarkStorageBaseKey = {config_var}.pointMarkStorageKey || 'metroliza-dashboard-point-marks';
+      const snapshotId = recipeConfig.snapshotId;
+      const pointMarkStorageBaseKey = recipeConfig.pointMarkStorageKey + ':v2:' + snapshotId;
       let dashboardVisualState = null;
       let dashboardVisualThemeLibrary = null;
       let dashboardVisualSelectedTarget = null;
@@ -1150,7 +1169,9 @@ def render_dashboard_visual_runtime_js(
           const defaultSignature = {config_var}.defaultSettingsSignature || '';
           if (parsed && typeof parsed === 'object' && parsed.state) {{
             if (parsed.initialSettingsSignature === currentSignature) {{
-              return sanitizeVisualState(parsed.state);
+              const error = recipeStateError(parsed.state);
+              if (!error) return sanitizeVisualState(parsed.state);
+              visualStatus('Using the exported settings: ' + error + '.');
             }}
             return sanitizeVisualState(embedded);
           }}
@@ -1204,7 +1225,8 @@ def render_dashboard_visual_runtime_js(
 
       const pointMarkId = (mark) => [
         mark.chartKey,
-        Number.isInteger(mark.curveNumber) ? mark.curveNumber : -1,
+        normalizeLabelKey(mark.label),
+        mark.xaxis || 'x', mark.yaxis || 'y',
         Number.isInteger(mark.pointNumber) ? mark.pointNumber : -1,
         stablePointValue(mark.x),
         stablePointValue(mark.y),
@@ -1220,7 +1242,7 @@ def render_dashboard_visual_runtime_js(
         const chartKey = String(value.chartKey || value.chart_key || '').trim();
         const x = cloneJsonValue(value.x);
         const y = cloneJsonValue(value.y);
-        if (!chartKey || x === undefined || y === undefined) return null;
+        if (!chartKey || x == null || y == null) return null;
         const mark = {{
           chartKey,
           curveNumber: sanitizePointIndex(value.curveNumber ?? value.curve_number),
@@ -1236,14 +1258,15 @@ def render_dashboard_visual_runtime_js(
         }}
         if (typeof value.xaxis === 'string') mark.xaxis = value.xaxis;
         if (typeof value.yaxis === 'string') mark.yaxis = value.yaxis;
-        mark.id = String(value.id || pointMarkId(mark)).slice(0, 320);
+        mark.id = pointMarkId(mark);
         return mark;
       }};
 
       const sanitizePointMarkState = (value) => {{
         const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {{}};
         const state = {{
-          version: 1,
+          version: 2,
+          snapshotId,
           activeColor: normalizeColor(source.activeColor || source.color, '#d66e2f'),
           marks: [],
         }};
@@ -1258,18 +1281,37 @@ def render_dashboard_visual_runtime_js(
 
       const readStoredPointMarks = () => {{
         try {{
-          const raw = window.localStorage.getItem(pointMarkStorageKey);
-          return sanitizePointMarkState(raw ? JSON.parse(raw) : null);
+          const raw = snapshotId && window.localStorage.getItem(pointMarkStorageKey);
+          if (!raw) {{
+            const legacyKey = recipeConfig.pointMarkStorageKey + ':' + dashboardVisualScope();
+            if (window.localStorage.getItem(legacyKey)) {{
+              visualStatus('Older marks have no result snapshot and were left unchanged.');
+            }}
+            return sanitizePointMarkState(null);
+          }}
+          const stored = JSON.parse(raw);
+          if (!stored || stored.version !== 2 || stored.snapshotId !== snapshotId) {{
+            visualStatus('Point marks from a different or unknown snapshot were ignored.');
+            return sanitizePointMarkState(null);
+          }}
+          return sanitizePointMarkState(stored);
         }} catch (_error) {{
+          visualStatus('Saved marks could not be read for this snapshot.');
           return sanitizePointMarkState(null);
         }}
       }};
 
       const persistPointMarks = (state) => {{
+        if (!snapshotId) {{
+          visualStatus('Snapshot identity unavailable. Marks last only until you close this page.');
+          return;
+        }}
         try {{
-          window.localStorage.setItem(pointMarkStorageKey, JSON.stringify(sanitizePointMarkState(state)));
+          const stored = sanitizePointMarkState(state);
+          stored.marks.forEach(mark => delete mark.customdata);
+          window.localStorage.setItem(pointMarkStorageKey, JSON.stringify(stored));
         }} catch (_error) {{
-          // Ignore storage failures in locked-down browser contexts.
+          visualStatus('Browser storage unavailable. Changes to marks are temporary.');
         }}
       }};
 
@@ -1437,18 +1479,16 @@ def render_dashboard_visual_runtime_js(
         next.reference_lines = recipe === 'custom'
           ? clonePlotlySpec(state.reference_lines || defaults.reference_lines)
           : clonePlotlySpec(next.reference_lines || defaults.reference_lines);
-        if (next.preset === 'custom') {{
+        if (recipe === 'custom') {{
           next.preset = 'custom';
         }}
         return sanitizeVisualState(next);
       }};
 
       const lowLevelVisualSettings = (state) => {{
-        if (!state || state.preset === 'auto') {{
-          return {{}};
-        }}
+        if (!state || state.preset === 'auto') return {{}};
         const useDistinguishers = state.distinguish !== 'color_only' || state.preset === 'print';
-        return {{
+        return themedRecipe(state, {{
           recipe: state.recipe,
           color_source: state.color_source,
           preserve_colors_on_theme: true,
@@ -1467,7 +1507,7 @@ def render_dashboard_visual_runtime_js(
             overrides: clonePlotlySpec(state.stat_line_overrides || {{}}),
           }}),
           reference_lines: clonePlotlySpec(state.reference_lines),
-        }};
+        }});
       }};
 
       const stripGroupCount = (label) => String(label || '').replace(/\\s*\\(n\\s*=\\s*\\d+\\)\\s*$/i, '').trim();
@@ -1755,7 +1795,10 @@ def render_dashboard_visual_runtime_js(
         const baseData = Array.isArray(spec.data)
           ? spec.data.filter((trace) => !isMetrolizaPointOverlayTrace(trace))
           : [];
-        const marks = pointState.marks.filter((mark) => mark.chartKey === normalizedChartKey);
+        const marks = pointState.marks
+          .filter(mark => mark.chartKey === normalizedChartKey)
+          .map(mark => bindSnapshotMark(mark, baseData)).filter(Boolean);
+        spec = Object.assign({{}}, spec);
         const searchPoint = dashboardVisualSelectedPoint
           && dashboardVisualSelectedPoint.chartKey === normalizedChartKey
           && dashboardPointSearchMatches.length
@@ -1837,6 +1880,7 @@ def render_dashboard_visual_runtime_js(
 
       const isStaticImageLayerProxyTrace = (trace) => (
         isRawLayerProxyTrace(trace) || isStaticPopulationLayerProxyTrace(trace)
+        || Boolean(trace && typeof trace.metroliza_static_group_layer_index === 'number')
       );
 
       const isMetrolizaPointMarkTrace = (trace) => {{
@@ -1982,10 +2026,17 @@ def render_dashboard_visual_runtime_js(
       }};
 
       const applyDashboardVisualsToPlotlySpec = (spec, state = dashboardVisualState) => {{
-        const settings = lowLevelVisualSettings(state);
-        if (!settings || Object.keys(settings).length === 0 || !spec || typeof spec !== 'object') {{
+        if (comparingSavedChart || !state || !spec || typeof spec !== 'object') return spec;
+        // Auto keeps the entire export, including metadata on unfamiliar charts.
+        if (state.preset === 'auto') return spec;
+        const error = recipeStateError(state) || recipeCompatibilityError(spec);
+        if (error) {{
+          spec.metadata = Object.assign({{}}, spec.metadata, {{dashboard_visual_fallback: error}});
+          delete spec.metadata.dashboard_visual_settings_applied;
+          visualStatus('Kept the original chart style: ' + error + '.');
           return spec;
         }}
+        const settings = lowLevelVisualSettings(state);
         const series = settings.series || {{}};
         const palette = Array.isArray(series.palette) ? series.palette : [];
         const labels = seriesLabelsForSpec(spec);
@@ -2024,7 +2075,7 @@ def render_dashboard_visual_runtime_js(
         }}
 
         const traces = Array.isArray(spec.data) ? spec.data : [];
-        traces.forEach((trace, traceIndex) => {{
+        traces.forEach((trace) => {{
           if (!trace || typeof trace !== 'object') return;
           if (isStaticImageLayerProxyTrace(trace)) return;
           if (isMetrolizaPointOverlayTrace(trace)) return;
@@ -2033,14 +2084,20 @@ def render_dashboard_visual_runtime_js(
           if (stat) {{
             const groupLabel = stat.group || (labels.length === 1 ? labels[0] : '');
             const override = statOverrides[statOverrideKey(groupLabel, stat.stat)] || statOverrides[normalizeLabelKey(stat.stat)] || {{}};
-            let color = traceColor(trace);
+            const display = recipeDisplay(state);
+            let color = display ? display.stat : traceColor(trace);
+            if (display) trace.opacity = 1;
+            if (settings.stat_lines && settings.stat_lines.accent_by_stat) {{
+              trace.meta = Object.assign({{dashboard_stat_base_color: color}}, trace.meta || {{}});
+              color = trace.meta.dashboard_stat_base_color;
+            }}
             if (groupLabel) {{
               const groupIndex = labels.findIndex((item) => normalizeLabelKey(item) === normalizeLabelKey(groupLabel));
               const labelIndex = paletteIndexForLabel(
                 groupLabel,
                 labels,
                 populationBaseline,
-                groupIndex >= 0 ? groupIndex : traceIndex
+                groupIndex >= 0 ? groupIndex : 0
               );
               color = palette[labelIndex % Math.max(1, palette.length)] || color;
             }}
@@ -2123,7 +2180,7 @@ def render_dashboard_visual_runtime_js(
             label,
             labels,
             populationBaseline,
-            rawLabelIndex >= 0 ? rawLabelIndex : traceIndex
+            rawLabelIndex >= 0 ? rawLabelIndex : 0
           );
           const override = seriesOverrides[normalizeLabelKey(label)] || {{}};
           let style = {{
@@ -2148,6 +2205,9 @@ def render_dashboard_visual_runtime_js(
           }}
           if (!isTrendLine) {{
             trace.marker = Object.assign({{}}, trace.marker || {{}});
+            if (recipeDisplay(state) && typeof trace.marker.opacity === 'number') {{
+              trace.marker.opacity = 1;
+            }}
             const resolvedMarkerSize = Number.isFinite(Number(style.marker_size)) ? Number(style.marker_size) : Number(series.marker_size);
             if (traceHasMarkers(trace) && Number.isFinite(resolvedMarkerSize)) {{
               trace.marker.size = resolvedMarkerSize;
@@ -2304,14 +2364,15 @@ def render_dashboard_visual_runtime_js(
       }};
 
       const refreshResolvedPalettePreview = (state) => {{
-        const palette = resolvedVisualPalette(state, 6);
+        const series = lowLevelVisualSettings(state).series || state;
+        const palette = state.preset === 'auto' ? resolvedVisualPalette(state, 6) : series.palette;
         const previewStyles = effectiveSeriesColors(
           visualPreviewLabels,
           'grouped_histogram',
           {{ __labels: visualPreviewLabels }},
           palette,
-          state.population_baseline || {{}},
-          state.comparison_focus || {{}},
+          series.population_baseline,
+          series.comparison_focus,
           state.series_overrides || {{}}
         );
         document.querySelectorAll('[data-visual-group-chip]').forEach((chip) => {{
@@ -2387,6 +2448,8 @@ def render_dashboard_visual_runtime_js(
       }};
 
       const setDashboardVisualState = (state, {{ persist = true, rerender = true }} = {{}}) => {{
+        if (comparingSavedChart) setDashboardComparison(false);
+        visualStatus('');
         dashboardVisualState = sanitizeVisualState(state);
         applyVisualStateToControls(dashboardVisualState);
         if (dashboardVisualSelectedTarget) rehydrateSelectedVisualTarget();
@@ -2570,8 +2633,8 @@ def render_dashboard_visual_runtime_js(
         if (curveNumber < 0) return null;
         const trace = Array.isArray(container.data) ? container.data[curveNumber] : null;
         if (!trace || isMetrolizaPointOverlayTrace(trace)) return null;
-        const x = tracePointValue(trace, 'x', pointNumber, point.x);
-        const y = tracePointValue(trace, 'y', pointNumber, point.y);
+        const x = tracePointValue(trace, 'x', pointNumber, undefined);
+        const y = tracePointValue(trace, 'y', pointNumber, undefined);
         if (x === undefined || y === undefined) return null;
         const visualTarget = selectedTargetFromTrace(trace, curveNumber);
         const customdata = point.customdata !== undefined
@@ -2924,8 +2987,12 @@ def render_dashboard_visual_runtime_js(
         const seriesTargets = orderSeriesTargetsPopulationFirst(
           targets.filter((target) => target.role === 'series')
         );
-        const target = seriesTargets[index] || targets[index] || null;
-        if (target) applySelectedVisualTargetToControls(target);
+        const target = seriesTargets[index];
+        if (!target) {{
+          visualStatus('The selected series is unavailable. No settings were changed.');
+          return;
+        }}
+        applySelectedVisualTargetToControls(target);
       }};
 
       const selectedTargetOverrideKey = (target) => (
@@ -3220,6 +3287,10 @@ def render_dashboard_visual_runtime_js(
         syncPointMarkControls();
         renderPointSearchResults();
         const dialog = document.getElementById('dashboard-visual-dialog');
+        const compareButton = document.getElementById('dashboard-visual-compare');
+        if (compareButton) {{
+          compareButton.addEventListener('click', () => setDashboardComparison(!comparingSavedChart));
+        }}
         const openButton = document.getElementById('dashboard-visuals-open');
         const closeButton = document.getElementById('dashboard-visuals-close');
         const resetButton = document.getElementById('dashboard-visual-reset');

@@ -14,6 +14,7 @@ from typing import Any
 from io import BytesIO
 
 from metroliza.charts.dashboard_plotly_visuals import apply_dashboard_visual_settings
+from metroliza.charts.dashboard_recipe_contract import apply_recipe_theme
 from metroliza.charts.plotly_stat_helpers import (
     normalize_group_label_key as _normalize_label_key,
     strip_group_count_suffix as _strip_group_count_suffix,
@@ -1177,7 +1178,7 @@ def _scatter_preview_spec(
         "metadata": {"kind": "scatter"},
     }
     if plotly_settings:
-        apply_dashboard_visual_settings(spec, visual_settings=plotly_settings)
+        apply_dashboard_visual_settings(spec, visual_settings=plotly_settings, theme=theme)
     return spec
 
 
@@ -1921,8 +1922,9 @@ def _preview_reference_traces_with_settings(
     renderer does not emit reference-line traces for the sample payload.
     """
 
-    normalized = normalize_dashboard_visual_settings(settings)
-    reference_styles = normalized["reference_lines"]
+    preview = _dashboard_visual_preview_plotly_settings(settings)
+    apply_recipe_theme(preview, "light")
+    reference_styles = preview["reference_lines"]
     merged: dict[str, Mapping[str, Any]] = {}
     for trace in traces:
         key = _preview_reference_key(str(trace.get("name") or ""))

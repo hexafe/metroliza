@@ -50,6 +50,7 @@ from metroliza.charts.dashboard_shell import (
     render_dashboard_takeaways_section,
 )
 from metroliza.charts.dashboard_plotly_visuals import apply_dashboard_visual_settings
+from metroliza.charts.dashboard_recipe_contract import GROUP_COMPARISON_SCOPE, dashboard_snapshot_id
 from metroliza.charts.dashboard_visual_options import dashboard_visual_preview_labels
 from metroliza.charts.matplotlib_runtime import serialize_matplotlib_render
 from metroliza.exporting.export_summary_utils import resolve_histogram_bin_count
@@ -200,9 +201,8 @@ def build_production_dashboard_manifest(
         else pd.DataFrame()
     )
 
-    available_group_colors = _unambiguous_manual_group_colors(
-        frame, manual_group_colors, plotly_visual_settings,
-    )
+    # A recipe can supersede paint, never the dimension chosen for grouping.
+    available_group_colors = _unambiguous_manual_group_colors(frame, manual_group_colors)
     chart_specs: list[dict[str, Any]] = []
     for metric in metric_selection:
         _raise_if_cancelled(cancel_check)
@@ -230,7 +230,7 @@ def build_production_dashboard_manifest(
                 aggregation=aggregation,
                 group_columns=chart_group_columns,
                 plotly_visual_settings=plotly_visual_settings,
-                group_colors=group_colors,
+                group_colors={} if plotly_visual_settings else group_colors,
                 include_plotly_specs=include_plotly_specs,
                 population_layer_mode=population_layer_mode,
                 **cancel_kwargs,
@@ -275,8 +275,9 @@ def build_production_dashboard_manifest(
             if spec:
                 chart_specs.append(spec)
 
-        for chart in chart_specs[first_chart_index:]:
-            _apply_manual_group_trace_colors(chart, group_colors)
+        if not plotly_visual_settings:
+            for chart in chart_specs[first_chart_index:]:
+                _apply_manual_group_trace_colors(chart, group_colors)
 
     _raise_if_cancelled(cancel_check)
     summary = {
@@ -324,9 +325,8 @@ def build_production_dashboard_manifest(
     }
 
 
-def _unambiguous_manual_group_colors(frame, manual_group_colors, plotly_visual_settings) -> dict[str, str]:
-    # Explicit dashboard presets keep control of chart styling.
-    if not manual_group_colors or plotly_visual_settings or "GROUP" not in frame.columns:
+def _unambiguous_manual_group_colors(frame, manual_group_colors) -> dict[str, str]:
+    if not manual_group_colors or "GROUP" not in frame.columns:
         return {}
     keys = {label: normalize_group_label_key(label) for label in frame["GROUP"].dropna().unique()}
     counts = Counter(keys.values())
@@ -362,6 +362,7 @@ def _set_manual_group_trace_color(trace: dict[str, Any], meta: dict[str, Any], c
     if isinstance(trace.get("fillcolor"), str):
         trace["fillcolor"] = color
     meta["dashboard_visual_preserve_color"] = True
+    meta["dashboard_manual_color"] = True
 
 
 def resolve_production_dashboard_assets_dir(output_path: str | Path) -> Path:
@@ -1881,6 +1882,14 @@ def _build_time_series_charts(
     )
     if not traces:
         return []
+    # Keep the legacy compact caption without changing the grouping used by
+    # aggregation, statistics or static layers.
+    if (
+        group_columns == ["GROUP"] and not group_colors and len(traces) == 1
+        and not (plotly_visual_settings or {}).get("schema")
+        and not _is_population_layer_label(traces[0]["name"])
+    ):
+        traces[0]["name"] = metric.display_label
     return [
         _chart_payload(
             chart_id=f"time-series-{metric.field_name}",
@@ -2465,6 +2474,8 @@ def _resolved_static_group_colors(
                 "type": "scatter",
                 "mode": "markers",
                 "name": label,
+                "x": [None],
+                "y": [None],
                 "marker": {"color": colors.get(label) or _plot_color(index, label)},
                 "meta": {
                     "metroliza_trace_schema": "metroliza.plotly_trace.v1",
@@ -2483,10 +2494,11 @@ def _resolved_static_group_colors(
         visual_settings=plotly_visual_settings,
         theme=metroliza_dashboard_plotstats_theme(),
     )
-    for label, trace in zip(labels, style_probe["data"], strict=False):
+    # Population-first draw order is independent of the source layer order.
+    for trace in style_probe["data"]:
         resolved = _trace_color(trace)
         if resolved:
-            colors[label] = resolved
+            colors[trace["name"]] = resolved
     return colors
 
 
@@ -4030,7 +4042,7 @@ def _render_dashboard_html(
     _raise_if_cancelled(cancel_check)
     theme_bootstrap_script = render_dashboard_theme_bootstrap_script()
     dashboard_controls_markup = render_dashboard_control_bar(include_visuals=bool(plotly_charts))
-    dashboard_controls_css = render_dashboard_controls_css()
+    dashboard_controls_css = render_dashboard_controls_css(include_visuals=bool(plotly_charts))
     visual_preview_labels = _dashboard_visual_preview_labels_from_charts(charts)
     visual_dialog_markup = (
         render_dashboard_visual_dialog(preview_labels=visual_preview_labels)
@@ -4045,6 +4057,7 @@ def _render_dashboard_html(
     plotly_runtime = (
         _render_plotly_runtime(
             charts_json,
+            snapshot_id=dashboard_snapshot_id(summary, charts),
             dashboard_visual_settings=dashboard_visual_settings,
             preview_labels=visual_preview_labels,
         )
@@ -4138,7 +4151,7 @@ def _render_dashboard_html(
         groupstats_markup = _render_dashboard_section(
             section_id="groupstats",
             title="Group comparison",
-            body=groupstats_markup,
+            body=GROUP_COMPARISON_SCOPE + groupstats_markup,
         )
     chart_sections = []
     for chart in charts:
@@ -4872,6 +4885,7 @@ def _production_dashboard_plotly_theme_tokens() -> dict[str, Any]:
 def _render_plotly_runtime(
     charts_json: str,
     *,
+    snapshot_id: str = "",
     dashboard_visual_settings: dict[str, Any] | None = None,
     preview_labels: list[str] | tuple[str, ...] | None = None,
 ) -> str:
@@ -4881,6 +4895,7 @@ def _render_plotly_runtime(
         separators=(",", ":"),
     )
     visual_runtime_js = render_dashboard_visual_runtime_js(
+        snapshot_id=snapshot_id,
         initial_settings=dashboard_visual_settings,
         preview_labels=preview_labels,
     )

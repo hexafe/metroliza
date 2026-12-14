@@ -8,6 +8,7 @@ import math
 import re
 from typing import Any
 
+from metroliza.charts.dashboard_recipe_contract import RECIPE_TRACE_TYPES, apply_recipe_theme, recipe_settings_error
 from metroliza.charts.plotly_stat_helpers import (
     STAT_LEGEND_VALUE_PATTERN as _GROUP_STAT_PATTERN,
     normalize_group_label_key as _normalize_label_key,
@@ -104,6 +105,135 @@ def tag_plotly_visual_trace(
     return trace
 
 
+def _copy_style_fields(item: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    # The adapter may share traces and layout with its input. Keep large
+    # measurement arrays shared read-only and detach only writable containers.
+    result = item.copy()
+    for key in fields:
+        if isinstance(item.get(key), dict):
+            result[key] = item[key].copy()
+    return result
+
+
+def _presentation_trace(trace: Any, marker_opacity: float | None) -> Any:
+    if not isinstance(trace, dict):
+        return trace
+    result = _copy_style_fields(trace, ("meta", "line"))
+    if isinstance(trace.get("marker"), dict):
+        result["marker"] = _copy_style_fields(trace["marker"], ("line", "pattern"))
+        # Built-ins specify total opacity. Preserve per-record opacity arrays.
+        if marker_opacity is not None and isinstance(result["marker"].get("opacity"), (int, float)):
+            result["marker"]["opacity"] = marker_opacity
+    return result
+
+
+def _payload_series_labels(payload: Mapping[str, Any]) -> Any:
+    # Trend and XY distribution labels identify individual samples. Multiple
+    # points may legitimately share one label, even within a single series.
+    if (payload.get("type") in ("trend", "distribution", "scatter")
+            and "x_values" in payload and "y_values" in payload):
+        return None
+    return payload.get("labels")
+
+
+def _payload_label_error(payload: Mapping[str, Any]) -> str:
+    for key, values in (("groups", payload.get("groups")), ("labels", _payload_series_labels(payload))):
+        if values is None:
+            continue
+        if not isinstance(values, (tuple, list)):
+            return "invalid series labels"
+        if key == "groups" and not all(isinstance(group, Mapping) for group in values):
+            return "invalid series groups"
+        names = [
+            (item.get("group") or item.get("label")) if isinstance(item, Mapping) else item
+            for item in values
+        ]
+        if any(not isinstance(name, str) or not name.strip() for name in names):
+            return "missing series label"
+        if len({_normalize_label_key(name) for name in names}) != len(names):
+            return "ambiguous series label"
+    return ""
+
+
+def _coordinate_error(trace: Mapping[str, Any], family: str) -> str:
+    kind = str(trace.get("type") or "scatter").lower()
+    if kind not in RECIPE_TRACE_TYPES.get(family, ()):
+        return "unsupported chart or trace type"
+    if family in {"histogram", "grouped_histogram"} and _trace_has_markers(trace):
+        return "incompatible histogram trace"
+    x, y = trace.get("x"), trace.get("y")
+    if kind in {"violin", "box", "histogram"}:
+        if any(isinstance(axis, (list, tuple)) and axis for axis in (x, y)):
+            return ""
+        return "missing distribution values"
+    if not isinstance(x, (list, tuple)) or not isinstance(y, (list, tuple)) or not x or len(x) != len(y):
+        return "missing or unequal point coordinates"
+    return ""
+
+
+def _recipe_error(spec: Mapping[str, Any], payload: Mapping[str, Any], labels: list[str]) -> str:
+    data = spec.get("data")
+    if not isinstance(data, list) or not data:
+        return "missing chart data"
+    declared = _chart_kind({}, spec)
+    if declared and declared not in RECIPE_TRACE_TYPES:
+        return "unsupported chart type"
+    family = _chart_kind(payload, spec) or _infer_recipe_family(data)
+    seen: set[str] = set()
+    for trace in data:
+        if not isinstance(trace, Mapping):
+            return "invalid trace"
+        if _is_static_image_layer_proxy_trace(trace):
+            continue
+        if error := _coordinate_error(trace, family):
+            return error
+        name = str(trace.get("name") or "").strip()
+        if not name:
+            return "missing series label"
+        if not _is_primary_series(trace):
+            continue
+        key = _normalize_label_key(name)
+        if key in seen or _series_label_for_trace(trace, labels) is None:
+            return "ambiguous or incompatible series label"
+        seen.add(key)
+    return _payload_label_error(payload)
+
+
+def _infer_recipe_family(data: list[Any]) -> str:
+    types = {str(trace.get("type")) for trace in data if isinstance(trace, Mapping)}
+    if "bar" in types or "histogram" in types:
+        return "histogram"
+    if "violin" in types or "box" in types:
+        return "distribution"
+    return "scatter"
+
+
+def _is_primary_series(trace: Mapping[str, Any]) -> bool:
+    return _trace_has_markers(trace) or trace.get("type") in ("histogram", "bar", "violin", "box")
+
+
+def _prepare_visual_spec(
+    spec: dict[str, Any], payload: Mapping[str, Any], settings: dict[str, Any], theme: Any,
+) -> bool:
+    metadata = spec.get("metadata")
+    spec["metadata"] = dict(metadata) if isinstance(metadata, Mapping) else {}
+    if "schema" in settings or "recipe" in settings:
+        error = recipe_settings_error(settings) or _recipe_error(spec, payload, _series_labels(payload, spec))
+        if error:
+            spec["metadata"].pop("dashboard_visual_settings_applied", None)
+            spec["metadata"]["dashboard_visual_fallback"] = error
+            return False
+        if theme is not None:
+            apply_recipe_theme(settings, "dark" if theme == "dark" else "light")
+    if isinstance(spec.get("data"), list):
+        opacity = _series_settings(settings).get("marker_opacity")
+        spec["data"] = [_presentation_trace(trace, opacity) for trace in spec["data"]]
+    if isinstance(spec.get("layout"), dict):
+        spec["layout"] = _copy_style_fields(spec["layout"], ("meta",))
+    spec["metadata"].pop("dashboard_visual_fallback", None)
+    return True
+
+
 def apply_dashboard_visual_settings(
     spec: dict[str, Any],
     *,
@@ -125,7 +255,7 @@ def apply_dashboard_visual_settings(
     payload_visual = _payload_visual_settings(payload_map)
     theme_visual = dashboard_visual_settings_from_theme(theme)
     resolved = merge_dashboard_visual_settings(theme_visual, payload_visual, visual_settings)
-    if not resolved:
+    if not resolved or not _prepare_visual_spec(spec, payload_map, resolved, theme):
         return spec
     preserve_colors = bool(resolved.get("preserve_colors_on_theme")) or bool(
         payload_visual or visual_settings
@@ -175,7 +305,7 @@ def apply_dashboard_visual_settings(
     if not isinstance(data, list):
         return spec
 
-    for trace_index, trace in enumerate(data):
+    for trace in data:
         if not isinstance(trace, dict):
             continue
         if _is_static_image_layer_proxy_trace(trace):
@@ -184,19 +314,24 @@ def apply_dashboard_visual_settings(
         group_stat = _group_stat_match(name)
         if group_stat is not None:
             group_label, stat_label = group_stat
+            # A global line has no palette slot. Derive every accent from its
+            # original colour, including the second adapter/export styling pass.
+            meta = trace.setdefault("meta", {})
+            base_color = _trace_color(trace)
+            if isinstance(meta, dict) and stat_settings.get("accent_by_stat"):
+                base_color = meta.setdefault("dashboard_stat_base_color", base_color)
             style_label = _stat_style_label(group_label, labels)
             style = (
                 _resolve_series_style(
                     style_label,
                     labels,
-                    trace_index=trace_index,
                     palette=palette,
                     overrides=overrides,
                     population=population_settings,
-                    fallback_color=_trace_color(trace),
+                    fallback_color=base_color,
                 )
                 if style_label
-                else {"color": _trace_color(trace)}
+                else {"color": stat_settings.get("global_color") or base_color}
             )
             _apply_stat_trace_style(
                 trace,
@@ -225,7 +360,6 @@ def apply_dashboard_visual_settings(
         style = _resolve_series_style(
             label,
             labels,
-            trace_index=trace_index,
             palette=palette,
             overrides=overrides,
             population=population_settings,
@@ -359,7 +493,7 @@ def _series_labels(payload: Mapping[str, Any], spec: Mapping[str, Any]) -> list[
                 label = str(group.get("group") or group.get("label") or f"Group {index}").strip()
                 if label:
                     labels.append(_strip_group_count_suffix(label))
-    raw_labels = payload.get("labels")
+    raw_labels = _payload_series_labels(payload)
     if isinstance(raw_labels, Sequence) and not isinstance(raw_labels, (str, bytes)):
         for index, raw_label in enumerate(raw_labels, start=1):
             label = str(raw_label or f"Group {index}").strip()
@@ -418,7 +552,6 @@ def _resolve_series_style(
     label: str,
     labels: Sequence[str],
     *,
-    trace_index: int,
     palette: Sequence[str],
     overrides: Mapping[str, Mapping[str, Any]],
     population: Mapping[str, Any] | None = None,
@@ -434,7 +567,8 @@ def _resolve_series_style(
         try:
             label_index = comparison_labels.index(label)
         except ValueError:
-            label_index = trace_index
+            # Fitted curves have no group slot. Their draw order can change.
+            label_index = 0
     color = _string_or_none(style.get("color")) or (
         palette[label_index % len(palette)] if palette else fallback_color
     )
@@ -453,11 +587,10 @@ def _effective_series_colors(
 ) -> list[str]:
     colors: list[str] = []
     population_settings = population if isinstance(population, Mapping) else {}
-    for label_index, label in enumerate(labels):
+    for label in labels:
         style = _resolve_series_style(
             label,
             labels,
-            trace_index=label_index,
             palette=palette,
             overrides=overrides,
             population=population_settings,
@@ -701,7 +834,7 @@ def _apply_stat_trace_style(
         line = trace.setdefault("line", {})
         if isinstance(line, dict):
             line["dash"] = dash
-    opacity = _finite_float(override.get("opacity"))
+    opacity = _finite_float(override.get("opacity", stat_settings.get("opacity")))
     if opacity is not None:
         trace["opacity"] = max(0.0, min(1.0, opacity))
     tag_plotly_visual_trace(

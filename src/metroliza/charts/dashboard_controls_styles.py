@@ -424,3 +424,32 @@ DASHBOARD_CONTROLS_CSS = """
       }
     }
     """
+
+
+# Leave snapshot-only pages independent of the interactive recipe panel.
+RECIPE_CONTROLS_CSS = """
+    .dashboard-control-bar .comparison-scope,
+    #dashboard-visual-status {
+      flex-basis: 100%;
+      max-width: 46ch;
+      line-height: 1.45;
+      color: var(--ink, var(--text));
+    }
+    #dashboard-visual-compare[aria-pressed="true"] {
+      border-color: currentColor;
+      text-decoration: underline;
+    }
+    .dashboard-control-bar .theme-switch,
+    .dashboard-control-bar .theme-option,
+    .visual-dialog .visual-section-title,
+    .visual-dialog .visual-field,
+    .plotly-point-controls label {
+      color: var(--ink, var(--text));
+    }
+    .visual-dialog :focus-visible,
+    .dashboard-control-bar :focus-visible,
+    .plotly-point-controls :focus-visible {
+      outline: 3px solid var(--ink, var(--text));
+      outline-offset: 2px;
+    }
+"""

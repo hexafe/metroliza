@@ -427,8 +427,8 @@ class DashboardVisualOptionsDialog(QDialog):
         preview_colors.setContentsMargins(0, 0, 0, 0)
         for index, label in enumerate(self._preview_series_labels):
             chip = self._color_button(DEFAULT_DASHBOARD_PALETTE[index % len(DEFAULT_DASHBOARD_PALETTE)])
-            chip.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            chip.clicked.connect(lambda _checked=False, index=index: self._select_preview_series(index))
+            chip.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            chip.clicked.connect(lambda _checked=False, label=label: self._select_preview_series(label))
             self._preview_color_buttons.append(chip)
             preview_colors.addWidget(QLabel(label), index, 0)
             preview_colors.addWidget(chip, index, 1)
@@ -469,6 +469,7 @@ class DashboardVisualOptionsDialog(QDialog):
         palette_layout.addWidget(self.gradient_spread_combo, 2, 3)
         for index, color in enumerate(DEFAULT_DASHBOARD_PALETTE):
             button = self._color_button(color)
+            configure_accessibility(button, name=f"Series color {index + 1}")
             button.clicked.connect(lambda _checked=False, button=button: self._choose_color(button))
             self._palette_buttons.append(button)
             palette_layout.addWidget(button, 3 + index // 3, index % 3)
@@ -650,11 +651,39 @@ class DashboardVisualOptionsDialog(QDialog):
         configure_accessibility(self.element_opacity_slider, name="Selected element opacity")
         configure_accessibility(self.element_opacity_spin, name="Selected element opacity percent")
 
+        self._name_visual_controls()
+        self.setTabOrder(self.preset_combo, self._preview_color_buttons[0])
         self.setTabOrder(self.chart_type_combo, self.preview_tabs)
         self.setTabOrder(self.preview_tabs, self.element_combo)
         self.setTabOrder(self.element_combo, self.element_color_button)
         self.setTabOrder(self.element_color_button, self.element_opacity_slider)
         self.setTabOrder(self.element_opacity_slider, self.element_opacity_spin)
+
+    def _name_visual_controls(self) -> None:
+        for widget, name in (
+            (self.theme_combo, "Saved visual theme"),
+            (self.theme_name_edit, "Visual theme name"),
+            (self.palette_preset_combo, "Palette preset"),
+            (self.palette_mode_combo, "Palette mode"),
+            (self.anchor_color_button, "Anchor color"),
+            (self.gradient_spread_combo, "Gradient spread"),
+            (self.distinguish_combo, "Differentiate groups"),
+            (self.marker_size_spin, "Default marker size"),
+            (self.stat_accent_combo, "Statistic accents"),
+            (self.stat_width_spin, "Statistic line width"),
+            (self.reference_width_spin, "Reference line width"),
+            (self.element_outline_color_button, "Selected marker border color"),
+            (self.element_outline_color_mode_combo, "Selected marker border color mode"),
+            (self.preview_tabs, "Chart preview"),
+        ):
+            configure_accessibility(widget, name=name)
+        for label, color, dash in (
+            ("LSL", self.lsl_color_button, self.lsl_dash_combo),
+            ("USL", self.usl_color_button, self.usl_dash_combo),
+            ("Nominal", self.nominal_color_button, self.nominal_dash_combo),
+        ):
+            configure_accessibility(color, name=f"{label} line color")
+            configure_accessibility(dash, name=f"{label} line dash")
 
     def _handle_chart_type_changed(self, *_args) -> None:
         _record_closed_dashboard_choice(
@@ -670,6 +699,8 @@ class DashboardVisualOptionsDialog(QDialog):
         widget: QWidget,
     ) -> None:
         layout.addRow(label, widget)
+        if label and not widget.layout():
+            configure_accessibility(widget, name=f"Selected element {label.lower()}")
         row_widgets = [widget]
         label_widget = layout.labelForField(widget)
         if label_widget is not None:
@@ -826,6 +857,7 @@ class DashboardVisualOptionsDialog(QDialog):
             color = str(style.get("color") or palette[index % len(palette)])
             label = str(style.get("label") or self._preview_series_labels[index])
             self._set_button_color(button, color)
+            configure_accessibility(button, name=f"Select series {label}")
             button.setToolTip(f"{label}: {color}")
         if not custom_swatches_enabled:
             for index, button in enumerate(self._palette_buttons):
@@ -1320,15 +1352,21 @@ class DashboardVisualOptionsDialog(QDialog):
                 self._sync_custom_controls()
                 return
 
-    def _select_preview_series(self, index: int) -> None:
-        series_targets = [
-            target
-            for target in self._preview_targets
-            if str(target.get("role") or "") == "series"
-        ]
-        target = series_targets[index] if 0 <= index < len(series_targets) else None
-        if target is None and 0 <= index < len(self._preview_targets):
-            target = self._preview_targets[index]
+    def _select_preview_series(self, selection: str | int) -> None:
+        series_targets = [item for item in self._preview_targets if item.get("role") == "series"]
+        if isinstance(selection, str):
+            # A labelled chip must still denote its series after a chart change.
+            key = _preview_label_key(selection)
+            matches = [
+                item for item in series_targets if _preview_label_key(str(item.get("label") or "")) == key
+            ]
+            if len(matches) != 1:
+                self.summary_label.setText("The selected series is unavailable. No settings were changed.")
+                return
+            target = matches[0]
+        else:
+            targets = series_targets or self._preview_targets
+            target = targets[selection] if 0 <= selection < len(targets) else None
         if target is None:
             return
         self._selected_target = dict(target)
@@ -1750,7 +1788,11 @@ class DashboardVisualOptionsDialog(QDialog):
     @staticmethod
     def _set_button_color(button: QPushButton, color: str) -> None:
         button.setProperty("color", color)
-        button.setStyleSheet(f"QPushButton {{ background: {color}; border: 1px solid #8a93a3; }}")
+        button.setAccessibleDescription(color)
+        button.setStyleSheet(
+            f"QPushButton {{ background: {color}; border: 1px solid #8a93a3; }}"
+            "QPushButton:focus { border: 3px solid palette(highlight); }"
+        )
         button.setToolTip(color)
 
     @staticmethod

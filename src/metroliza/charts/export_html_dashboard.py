@@ -56,6 +56,7 @@ from metroliza.charts.dashboard_html_controls import (
 )
 from metroliza.charts.distribution_iqr_plotly_specs import build_distribution_iqr_plotly_spec
 from metroliza.charts.dashboard_plotly_visuals import apply_dashboard_visual_settings
+from metroliza.charts.dashboard_recipe_contract import GROUP_COMPARISON_SCOPE, dashboard_snapshot_id
 from metroliza.charts.dashboard_visual_options import dashboard_visual_preview_labels
 from metroliza.charts.chart_numeric_helpers import (
     coerce_string_list as _coerce_string_list,
@@ -2584,7 +2585,7 @@ def _build_plotly_chart_spec(
             return apply_dashboard_visual_settings(
                 spec,
                 payload=payload,
-                visual_settings=plotly_visual_settings,
+                visual_settings=plotly_visual_settings, theme=theme,
             )
     if plotstats_export_charts_enabled():
         spec = build_plotstats_dashboard_spec(payload, title=title, theme=theme, static=False)
@@ -2592,7 +2593,7 @@ def _build_plotly_chart_spec(
             return apply_dashboard_visual_settings(
                 normalize_distribution_stat_legend(spec, payload),
                 payload=payload,
-                visual_settings=plotly_visual_settings,
+                visual_settings=plotly_visual_settings, theme=theme,
             )
     if chart_type == "histogram":
         spec = _build_plotly_histogram_spec(payload, title=title, theme=theme)
@@ -2609,7 +2610,7 @@ def _build_plotly_chart_spec(
     return apply_dashboard_visual_settings(
         spec,
         payload=payload,
-        visual_settings=plotly_visual_settings,
+        visual_settings=plotly_visual_settings, theme=theme,
     )
 
 
@@ -2627,7 +2628,17 @@ def _build_plotly_chart_spec_bundle(
     )
     if not light_spec:
         return {}
+    return _dashboard_theme_variants(light_spec, payload, plotly_visual_settings)
+
+
+def _dashboard_theme_variants(
+    light_spec: dict[str, Any],
+    payload: dict[str, Any] | None,
+    settings: dict[str, Any] | None,
+) -> dict[str, Any]:
     dark_spec = _derive_plotly_spec_theme(light_spec, theme="dark")
+    if dark_spec and settings and settings.get("recipe"):
+        apply_dashboard_visual_settings(dark_spec, payload=payload, visual_settings=settings, theme="dark")
     return {"light": light_spec, "dark": dark_spec or light_spec}
 
 
@@ -2641,13 +2652,11 @@ def _build_group_analysis_plotly_spec_bundle(
     light_spec = _build_group_analysis_plotly_spec(metric_name, plot_key, chart_payload, theme="light")
     if not light_spec:
         return {}
-    light_spec = apply_dashboard_visual_settings(
-        light_spec,
-        payload=_group_analysis_plotly_payload_for_visuals(plot_key, chart_payload),
-        visual_settings=plotly_visual_settings,
+    payload = _group_analysis_plotly_payload_for_visuals(plot_key, chart_payload)
+    apply_dashboard_visual_settings(
+        light_spec, payload=payload, visual_settings=plotly_visual_settings, theme="light",
     )
-    dark_spec = _derive_plotly_spec_theme(light_spec, theme="dark")
-    return {"light": light_spec, "dark": dark_spec or light_spec}
+    return _dashboard_theme_variants(light_spec, payload, plotly_visual_settings)
 
 
 def _group_analysis_plotly_payload_for_visuals(
@@ -3369,7 +3378,7 @@ def _render_dashboard_html(
     dashboard_controls_markup = render_dashboard_control_bar(
         include_visuals=interactive_plotly_available
     )
-    dashboard_controls_css = render_dashboard_controls_css()
+    dashboard_controls_css = render_dashboard_controls_css(include_visuals=interactive_plotly_available)
     dashboard_semantic_css = render_dashboard_semantic_css()
     visual_preview_labels = _dashboard_visual_preview_labels_from_manifest(
         sections,
@@ -3382,6 +3391,11 @@ def _render_dashboard_html(
     )
     visual_runtime_js = (
         render_dashboard_visual_runtime_js(
+            snapshot_id=dashboard_snapshot_id(
+                {key: manifest.get(key) for key in ("source_label", "generated_at", "data_through", "report_scope")},
+                (chart for container in (*sections, *(group_analysis.get("metrics") or ()))
+                 for chart in (container.get("charts") or container.get("plots") or ())),
+            ),
             initial_settings=dashboard_visual_settings,
             preview_labels=visual_preview_labels,
         )
@@ -5066,6 +5080,7 @@ def _render_group_analysis(group_analysis: dict[str, Any]) -> str:
         '<div class="section-meta">Compare grouped measurements by metric. Start with the '
         'summary and recommended action, then open detailed tables when needed.</div></div>'
         f'<div class="pill-row">{pill_markup}</div></div>'
+        f'{GROUP_COMPARISON_SCOPE}'
         f'{skip_message}'
         f'{summary_table}'
         f'{definition_panel}'
