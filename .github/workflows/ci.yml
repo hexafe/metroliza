@@ -1567,8 +1567,13 @@ jobs:
         env:
           METROLIZA_CHART_RENDERER_BACKEND: auto
           METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS: histogram,distribution,iqr,trend
+          METROLIZA_REQUIRE_NATIVE_HISTOGRAM: '1'
         run: >-
           PYTHONPATH=. python -m pytest tests/test_native_chart_renderer_smoke.py
+          tests/test_histogram_visual_parity.py
+          tests/test_histogram_visual_parity_gate.py
+          tests/test_histogram_rendered_geometry.py
+          tests/test_histogram_shifted_bar.py
           tests/test_benchmark_native_provenance.py::test_installed_metroliza_native_execution
           -v -s
 
