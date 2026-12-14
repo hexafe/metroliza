@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from metroliza.ui.control_state import set_available
 from metroliza.industrial.industrial_data_repository import (
     IndustrialDataRepository,
     IndustrialSyncRunSummary,
@@ -717,7 +718,7 @@ class IndustrialDataDialog(QDialog):
             QMessageBox.StandardButton.Save
             | QMessageBox.StandardButton.Discard
             | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Save,
+            QMessageBox.StandardButton.Cancel,
         )
         if choice == QMessageBox.StandardButton.Cancel:
             return False
@@ -1459,11 +1460,17 @@ class IndustrialDataDialog(QDialog):
             self.analysis_source_combo.clear()
             if repository is None:
                 self.analysis_source_combo.addItem("Select cache storage", None)
-                self.analysis_source_combo.setEnabled(False)
+                set_available(
+                    self.analysis_source_combo, False,
+                    "Select cache storage to choose an analysis source.",
+                )
                 return
             if total_records <= 0:
                 self.analysis_source_combo.addItem("No cached rows", None)
-                self.analysis_source_combo.setEnabled(False)
+                set_available(
+                    self.analysis_source_combo, False,
+                    "Fetch production rows into the local cache first.",
+                )
                 return
             self.analysis_source_combo.addItem(f"All sources ({int(total_records):,} rows)", None)
             self._analysis_cache_details = self._cached_scope_by_profile(repository)
@@ -1478,7 +1485,7 @@ class IndustrialDataDialog(QDialog):
             selected_index = self.analysis_source_combo.findData(current)
             if selected_index >= 0:
                 self.analysis_source_combo.setCurrentIndex(selected_index)
-            self.analysis_source_combo.setEnabled(True)
+            set_available(self.analysis_source_combo, True)
         finally:
             self.analysis_source_combo.blockSignals(False)
             self._show_analysis_cache_scope()
@@ -1533,21 +1540,38 @@ class IndustrialDataDialog(QDialog):
 
     def _set_action_buttons_enabled(self, *, cache_available: bool) -> None:
         refresh_active = self._background_work_owns_context()
+        cache_reason = ("Wait for background cache work to finish." if refresh_active
+                        else "Select a readable cache database or use temporary storage.")
         storage_change_enabled = not refresh_active
         cache_action_enabled = bool(cache_available and self._cache_status_available and not refresh_active)
-        self.select_database_button.setEnabled(storage_change_enabled)
-        self.use_temp_button.setEnabled(storage_change_enabled)
-        self.create_database_button.setEnabled(storage_change_enabled)
-        self.sources_button.setEnabled(storage_change_enabled and (self._cache_status_available or not self.db_file))
-        self.initialize_button.setEnabled(cache_action_enabled)
-        self.initialize_cache_action.setEnabled(cache_action_enabled)
-        self.diagnostics_button.setEnabled(cache_action_enabled)
-        self.sync_button.setEnabled(cache_action_enabled)
-        self.export_button.setEnabled(cache_action_enabled)
-        self.analyze_button.setEnabled(cache_action_enabled)
+        set_available(
+            self.select_database_button, storage_change_enabled,
+            "Wait for background cache work to finish.",
+        )
+        set_available(self.use_temp_button, storage_change_enabled, "Wait for background cache work to finish.")
+        set_available(
+            self.create_database_button, storage_change_enabled,
+            "Wait for background cache work to finish.",
+        )
+        set_available(
+            self.sources_button, storage_change_enabled and (self._cache_status_available or not self.db_file),
+            cache_reason,
+        )
+        set_available(self.initialize_button, cache_action_enabled, cache_reason)
+        set_available(self.initialize_cache_action, cache_action_enabled, cache_reason)
+        set_available(self.diagnostics_button, cache_action_enabled, cache_reason)
+        set_available(self.sync_button, cache_action_enabled, cache_reason)
+        set_available(self.export_button, cache_action_enabled, cache_reason)
+        set_available(self.analyze_button, cache_action_enabled, cache_reason)
         links_available = bool(cache_action_enabled and self.report_db_file)
-        self.links_button.setEnabled(links_available)
-        self.refresh_links_button.setEnabled(links_available)
+        set_available(
+            self.links_button, links_available,
+            cache_reason if not cache_action_enabled else "Select a Reports database to link cached rows.",
+        )
+        set_available(
+            self.refresh_links_button, links_available,
+            cache_reason if not cache_action_enabled else "Select a Reports database to link cached rows.",
+        )
 
     def _configure_accessibility(self) -> None:
         configure_accessibility(self.database_field, name="Selected industrial cache storage")

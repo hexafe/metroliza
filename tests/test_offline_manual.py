@@ -121,7 +121,6 @@ def test_qt_printable_pdf_links_keep_the_current_page(tmp_path, monkeypatch, qap
     from PyQt6.QtGui import QDesktopServices, QTextCursor
     from PyQt6.QtTest import QTest
 
-    from metroliza.shared.docs_links import github_blob_url
     from metroliza.ui.offline_manual_dialog import OfflineManualDialog
 
     checkout = Path(__file__).resolve().parents[1]
@@ -152,7 +151,9 @@ def test_qt_printable_pdf_links_keep_the_current_page(tmp_path, monkeypatch, qap
         assert dialog.browser.toPlainText() == previous_page
         assert not dialog.status.isHidden()
         assert "printable PDF" in dialog.status.text()
-        assert github_blob_url("docs/user_manual/group_analysis/user_manual.md") in dialog.status.text()
+        build = dialog._manual.provenance
+        assert (f"/blob/{build.git_sha}/docs/user_manual/group_analysis/user_manual.md"
+                f"?version={build.release_label}") in dialog.status.text()
 
     try:
         check_pdf("Printable PDF", "group_analysis/user_manual.pdf")

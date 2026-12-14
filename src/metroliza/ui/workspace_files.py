@@ -19,6 +19,8 @@ from metroliza.app.workspace_session import (
 from metroliza.reports.db import DatabaseSourceChanged
 from metroliza.shared.sqlite_paths import SQLITE_FILE_FILTER
 from metroliza.ui.analysis_history_dialog import collect_output_consent
+from metroliza.ui.confirmations import confirm_change
+from metroliza.ui.control_state import set_available
 from metroliza.ui.local_file_task import LocalFileTask
 
 
@@ -34,8 +36,8 @@ class WorkspaceFiles(QObject):
         self.session = WorkspaceSession()
 
     def _start(self, operation, callback, *args):
-        self.open_action.setEnabled(False)
-        self.save_action.setEnabled(False)
+        set_available(self.open_action, False, "Wait for the current workspace file operation to finish.")
+        set_available(self.save_action, False, "Wait for the current workspace file operation to finish.")
         self.task = LocalFileTask(operation, *args)
         self.task.succeeded.connect(callback)
         self.task.failed.connect(self._error)
@@ -48,8 +50,8 @@ class WorkspaceFiles(QObject):
     def _finished(self, task):
         if self.task is task:
             self.task = None
-            self.open_action.setEnabled(True)
-            self.save_action.setEnabled(True)
+            set_available(self.open_action, True)
+            set_available(self.save_action, True)
         task.deleteLater()
 
     def save(self):
@@ -232,14 +234,27 @@ class WorkspaceFiles(QObject):
         selected, _ = QFileDialog.getOpenFileName(self.window, f"Locate {name}", "", file_filter)
         return selected
 
-    def _apply(self, prepared):
-        state = prepared.state
-        database_binding = prepared.database_binding
+    def _workspace_unchanged(self):
         version, draft = self._report_context_token()
         opening_version, opening_draft = self.context_at_open
         if version != opening_version or draft is not opening_draft:
             self._error("The current workspace changed while this file was opening. Open it again to apply it.")
+            return False
+        return True
+
+    def _apply(self, prepared):
+        if not self._workspace_unchanged():
             return
+        snapshot = self.window.workspace_context.snapshot
+        if snapshot.database_file or snapshot.source_directory or self.window.report_grouping_draft is not None:
+            if not confirm_change(
+                self.window, "Replace current workspace?",
+                "Opening this workspace replaces the selected source, database and unsaved grouping draft. "
+                "A saved filter replaces the current export filter. The original files stay unchanged.",
+            ) or not self._workspace_unchanged():
+                return
+        state = prepared.state
+        database_binding = prepared.database_binding
         if state.report_filter is not None and not self._can_restore_filter(prepared.database, database_binding):
             return
         try:

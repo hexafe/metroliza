@@ -36,6 +36,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from metroliza.ui.confirmations import confirm_change
+from metroliza.ui.control_state import set_available
 from metroliza.charts.dashboard_visual_options import (
     DEFAULT_DASHBOARD_PALETTE,
     DASHBOARD_VISUAL_MARKER_SYMBOLS,
@@ -836,15 +838,15 @@ class DashboardVisualOptionsDialog(QDialog):
             self.distinguish_combo,
             self.marker_size_spin,
         ):
-            widget.setEnabled(not is_auto)
+            set_available(widget, not is_auto, "Switch off automatic colors to edit the palette.")
         for button in self._palette_buttons:
-            button.setEnabled(custom_swatches_enabled)
+            set_available(button, custom_swatches_enabled, "Choose a custom fixed palette to edit these colors.")
         gradient_enabled = is_custom and self.palette_mode_combo.currentData() in {
             "auto_gradient",
             "highlight_gradient",
         }
-        self.gradient_spread_combo.setEnabled(gradient_enabled)
-        self.anchor_color_button.setEnabled(gradient_enabled)
+        set_available(self.gradient_spread_combo, gradient_enabled, "Choose a custom gradient palette.")
+        set_available(self.anchor_color_button, gradient_enabled, "Choose a custom gradient palette.")
         has_selection = self._selected_target is not None
         for widget in (
             self.element_color_button,
@@ -853,7 +855,7 @@ class DashboardVisualOptionsDialog(QDialog):
             self.element_stat_accent_checkbox,
             self.reset_element_button,
         ):
-            widget.setEnabled(has_selection)
+            set_available(widget, has_selection, "Select a chart element to edit its style.")
         role = str((self._selected_target or {}).get("role") or "")
         capabilities = self._selected_target_capabilities(self._selected_target)
         self._set_selection_row_visible("color", has_selection)
@@ -863,11 +865,26 @@ class DashboardVisualOptionsDialog(QDialog):
         self._set_selection_row_visible("marker_size", has_selection and capabilities["marker_size"])
         self._set_selection_row_visible("marker_symbol", has_selection and capabilities["marker_symbol"])
         self._set_selection_row_visible("outline", has_selection and capabilities["outline"])
-        self.element_width_spin.setEnabled(has_selection and capabilities["line"])
-        self.element_dash_combo.setEnabled(has_selection and capabilities["line"])
-        self.element_marker_size_spin.setEnabled(has_selection and capabilities["marker_size"])
-        self.element_marker_symbol_combo.setEnabled(has_selection and capabilities["marker_symbol"])
-        self.element_outline_checkbox.setEnabled(has_selection and capabilities["outline"])
+        set_available(
+            self.element_width_spin, has_selection and capabilities["line"],
+            "Select an element that supports lines.",
+        )
+        set_available(
+            self.element_dash_combo, has_selection and capabilities["line"],
+            "Select an element that supports lines.",
+        )
+        set_available(
+            self.element_marker_size_spin, has_selection and capabilities["marker_size"],
+            "Select an element that supports this marker setting.",
+        )
+        set_available(
+            self.element_marker_symbol_combo, has_selection and capabilities["marker_symbol"],
+            "Select an element that supports this marker setting.",
+        )
+        set_available(
+            self.element_outline_checkbox, has_selection and capabilities["outline"],
+            "Select a chart element with an outline.",
+        )
         outline_enabled = (
             has_selection
             and capabilities["outline"]
@@ -875,15 +892,25 @@ class DashboardVisualOptionsDialog(QDialog):
         )
         self._set_selection_row_visible("outline_width", outline_enabled)
         self._set_selection_row_visible("outline_color", outline_enabled)
-        self.element_outline_width_spin.setEnabled(outline_enabled)
-        self.element_outline_color_mode_combo.setEnabled(outline_enabled)
-        self.element_outline_color_button.setEnabled(
-            outline_enabled and self.element_outline_color_mode_combo.currentData() == "custom"
+        set_available(self.element_outline_width_spin, outline_enabled, "Enable the selected element's outline.")
+        set_available(
+            self.element_outline_color_mode_combo, outline_enabled,
+            "Enable the selected element's outline.",
+        )
+        set_available(
+            self.element_outline_color_button, outline_enabled and self.element_outline_color_mode_combo.currentData() == "custom",
+            "Enable the outline and select a custom outline color.",
         )
         self._set_selection_row_visible("pattern", has_selection and capabilities["pattern"])
-        self.element_pattern_combo.setEnabled(has_selection and capabilities["pattern"])
+        set_available(
+            self.element_pattern_combo, has_selection and capabilities["pattern"],
+            "Select an element that supports patterns.",
+        )
         self._set_selection_row_visible("stat_accent", has_selection and role == "stat")
-        self.element_stat_accent_checkbox.setEnabled(has_selection and role == "stat")
+        set_available(
+            self.element_stat_accent_checkbox, has_selection and role == "stat",
+            "Select a statistical chart element.",
+        )
 
     def _set_selection_row_visible(self, row_key: str, visible: bool) -> None:
         for widget in self._selection_rows.get(row_key, []):
@@ -982,6 +1009,11 @@ class DashboardVisualOptionsDialog(QDialog):
         if not theme_id:
             self._save_theme_as()
             return
+        if not confirm_change(
+            self, "Update saved theme?",
+            "Replace the previous settings and make this theme the default for future dashboards?",
+        ):
+            return
         name = self.theme_name_edit.text().strip() or dashboard_visual_settings_summary(
             self.visual_settings()
         )
@@ -999,6 +1031,11 @@ class DashboardVisualOptionsDialog(QDialog):
     def _delete_theme(self) -> None:
         theme_id = str(self.theme_combo.currentData() or "")
         if not theme_id:
+            return
+        if not confirm_change(
+            self, "Delete saved theme?",
+            "Remove this saved theme from your library? Previously exported dashboards stay unchanged.",
+        ):
             return
         self._theme_library = save_dashboard_visual_theme_library(
             remove_dashboard_visual_theme(self._theme_library, theme_id=theme_id)

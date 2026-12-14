@@ -34,12 +34,14 @@ from metroliza.industrial.industrial_source_config import (
     import_source_profiles_to_repository,
     load_source_profiles_from_config,
     normalize_source_columns,
+    source_profile_configuration_signature,
     upsert_source_profile_in_config,
     upsert_source_profile_to_repository,
 )
 from metroliza.reports.db import DatabaseSourceChanged, sqlite_selected_reports_connection_scope
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
 from metroliza.ui.shortcuts import install_button_commands
+from metroliza.ui.confirmations import confirm_change
 from metroliza.ui.help_menu import attach_help_menu_to_layout
 from metroliza.ui.ui_foundation import (
     apply_metroliza_theme,
@@ -203,7 +205,7 @@ class IndustrialSourceProfilesDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
-        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_data")])
+        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_sources")])
         layout.addWidget(section_label("Production line database configuration"))
         layout.addWidget(section_label("Production source config file"))
         config_controls = QHBoxLayout()
@@ -451,9 +453,19 @@ class IndustrialSourceProfilesDialog(QDialog):
         self.status_label.setText("New production source profile.")
 
     def save_source(self) -> None:
-        _bugreport_recorder.record(BugReportAction.INDUSTRIAL_SOURCE_PROFILE_SAVE_STARTED)
         try:
             profile = self.profile_from_form()
+            previous = (self.profile_combo.itemData(i) for i in range(1, self.profile_combo.count()))
+            existing = next((saved for saved in previous if saved.profile_key == profile.profile_key), None)
+            if existing and source_profile_configuration_signature(existing) != source_profile_configuration_signature(profile):
+                before = self.config_path, self.db_file, self._form_snapshot()
+                if not confirm_change(
+                    self, "Replace production source?",
+                    "This replaces the saved connection and column settings for this source. "
+                    "Future fetches will use the new settings.",
+                ) or before != (self.config_path, self.db_file, self._form_snapshot()):
+                    return
+            _bugreport_recorder.record(BugReportAction.INDUSTRIAL_SOURCE_PROFILE_SAVE_STARTED)
             _bugreport_recorder.record(
                 BugReportAction.OPTION_INDUSTRIAL_SOURCE_ORDER_BY,
                 enabled=profile.order_by_enabled,

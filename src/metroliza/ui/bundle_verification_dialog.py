@@ -1,5 +1,6 @@
 """Verify an explicitly selected local results bundle away from the GUI thread."""
 
+from metroliza.ui.help_menu import attach_help_menu_to_layout
 from PyQt6.QtCore import QThread, Qt
 from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QProgressBar, QVBoxLayout
 
@@ -26,6 +27,7 @@ class BundleVerificationDialog(QDialog):
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Verify results", "verify_bundle")])
         layout.addWidget(self.status)
         layout.addWidget(self.progress)
         layout.addWidget(self.buttons)

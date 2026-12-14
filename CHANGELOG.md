@@ -2,8 +2,25 @@
 
 ## 0.8.0-dev.12 — current version
 
+### New features
+
 - Continue by keyboard from the visible status when an offline Reports chart fails.
+
+### Behavior changes
+
 - Preserve distribution ranking when using native batch fitting.
+
+### Migrations
+
+The changelog lists no migration steps for this version.
+
+### Known limitations
+
+The online manuals need access to GitHub.
+
+### Manual gates
+
+Release qualification checks startup and core workflows on a clean Windows machine using the exact package.
 
 ## 0.8.0-dev.11 — previous development version
 

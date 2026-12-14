@@ -180,8 +180,22 @@ class SafeQtOutcomePresenter:
 
         self._log_issue(issue)
         primary_copy = self._primary_copy(issue)
-        presenter = self._message_box_presenter(issue.severity)
-        return presenter(parent, issue.title, primary_copy)
+        if issue.severity is UiIssueSeverity.INFO:
+            return QMessageBox.information(parent, issue.title, primary_copy)
+        from PyQt6 import sip
+        from PyQt6.QtCore import Qt
+        from metroliza.ui.troubleshooting import add_troubleshooting_link
+
+        icon = QMessageBox.Icon.Warning if issue.severity is UiIssueSeverity.WARNING else QMessageBox.Icon.Critical
+        box = QMessageBox(icon, issue.title, "", QMessageBox.StandardButton.Ok, parent)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(primary_copy)
+        add_troubleshooting_link(box)
+        try:
+            return QMessageBox.StandardButton(box.exec())
+        finally:
+            if not sip.isdeleted(box):
+                box.deleteLater()
 
     def present_outcome(
         self,
@@ -241,14 +255,6 @@ class SafeQtOutcomePresenter:
         if issue.diagnostic_id.strip():
             parts.append(f"Diagnostic ID: {issue.diagnostic_id.strip()}")
         return "\n\n".join(parts)
-
-    @staticmethod
-    def _message_box_presenter(severity: UiIssueSeverity):
-        if severity is UiIssueSeverity.INFO:
-            return QMessageBox.information
-        if severity is UiIssueSeverity.WARNING:
-            return QMessageBox.warning
-        return QMessageBox.critical
 
 
 __all__ = [

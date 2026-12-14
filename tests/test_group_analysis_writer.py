@@ -6,6 +6,7 @@ from openpyxl import load_workbook
 from xlsxwriter import Workbook
 
 from metroliza.exporting.export_backends import XlsxWorkbookAdapter
+from metroliza.app.version import VERSION_LABEL
 from metroliza.shared.docs_links import DEFAULT_RELEASE_DOCS_REF
 from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
 
@@ -780,7 +781,7 @@ class TestGroupAnalysisWriter(unittest.TestCase):
             (GROUP_ANALYSIS_MANUAL_GITHUB_URL, 'docs/user_manual/group_analysis/user_manual.md'),
             (GROUP_ANALYSIS_MANUAL_PDF_GITHUB_URL, 'docs/user_manual/group_analysis/user_manual.pdf'),
         ):
-            self.assertEqual(url, f'https://github.com/hexafe/metroliza/blob/{DEFAULT_RELEASE_DOCS_REF}/{path}')
+            self.assertEqual(url, f'https://github.com/hexafe/metroliza/blob/{DEFAULT_RELEASE_DOCS_REF}/{path}?version={VERSION_LABEL}')
             self.assertRegex(DEFAULT_RELEASE_DOCS_REF, r'^[0-9a-f]{40}$')
 
 

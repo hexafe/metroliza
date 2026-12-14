@@ -22,6 +22,10 @@ __all__ = [
 
 
 def __getattr__(name: str):
+    if name == "__version__":
+        from metroliza.app.version import VERSION_LABEL
+
+        return VERSION_LABEL
     if name not in __all__:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

@@ -3,10 +3,9 @@
 from pathlib import Path
 
 from PyQt6.QtCore import QIODeviceBase, QSaveFile, QSignalBlocker, QThread, Qt
-from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
     QCheckBox, QDialog, QFileDialog, QHeaderView, QHBoxLayout, QLabel, QLineEdit,
-    QMenuBar, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
 from metroliza.reports.report_grouping_rules import (
@@ -14,8 +13,10 @@ from metroliza.reports.report_grouping_rules import (
     ReportGroupingSource, dump_grouping_preset, load_grouping_preset, preview_grouping_preset,
 )
 from metroliza.ui import detached_threads
+from metroliza.ui.confirmations import confirm_output_replacement
+from metroliza.ui.control_state import set_available
+from metroliza.ui.help_menu import attach_help_menu_to_layout
 from metroliza.ui.local_file_task import LocalFileTask
-from metroliza.ui.shortcuts import MAIN_SHORTCUTS, bind_shortcut
 from metroliza.ui.ui_foundation import apply_metroliza_theme, configure_window_size
 
 _JSON_FILTER = "Grouping presets (*.json)"
@@ -62,17 +63,13 @@ class ReportGroupingRulesDialog(QDialog):
         self.default_checkbox = QCheckBox("Assign remaining reports to POPULATION")
         self.preview_button = self._button("Preview", self._preview_rules)
         self.apply_button = self._button("Use rule grouping", self._apply)
-        self.apply_button.setEnabled(False)
+        set_available(
+            self.apply_button, False,
+            "Preview the rules, resolve overlaps and assign all reports or choose POPULATION.",
+        )
 
         layout = QVBoxLayout(self)
-        menu_bar = QMenuBar(self)
-        help_menu = menu_bar.addMenu("Help")
-        help_action = QAction("Grouping rule help", self)
-        bind_shortcut(help_action, MAIN_SHORTCUTS["manual"][0])
-        help_action.triggered.connect(self._show_rule_help)
-        self.addAction(help_action)
-        help_menu.addAction(help_action)
-        layout.setMenuBar(menu_bar)
+        attach_help_menu_to_layout(layout, self, [("Grouping rule help", "grouping_rules")])
         layout.addLayout(self._row(name_label, self.name_input))
         layout.addWidget(self.rules_table)
         layout.addLayout(self._row(
@@ -109,18 +106,6 @@ class ReportGroupingRulesDialog(QDialog):
         self._invalidate_preview()
         apply_metroliza_theme(self)
         configure_window_size(self, minimum=(660, 480), initial=(820, 570), screen_margin=44)
-
-    def _show_rule_help(self):
-        QMessageBox.information(
-            self,
-            "Grouping rules",
-            "Write rules for reports in the current filter scope. Use Reference, Part, Revision, "
-            "Template, Sample or Date.\n\n"
-            'Try Reference="001" AND Date>=2026-01-01\n\n'
-            "Preview shows group counts, overlaps and unassigned reports. Resolve overlaps before applying. "
-            "With POPULATION checked, unassigned reports join POPULATION. With it unchecked, every "
-            "report must match a rule before applying. Use rule grouping replaces the grouping for this export.",
-        )
 
     @staticmethod
     def _row(*widgets):
@@ -198,18 +183,18 @@ class ReportGroupingRulesDialog(QDialog):
     def _update_apply_button(self):
         preview = self._preview
         include_population = self.default_checkbox.isChecked()
-        self.apply_button.setEnabled(bool(
-            preview and not preview.overlap_count
-            and (not preview.unassigned_count or include_population)
-        ))
         if preview is None:
+            set_available(self.apply_button, False, "Preview the rules before applying them.")
             return
         if preview.overlap_count:
-            self.feedback.setText("Edit the rules to resolve overlaps before using this grouping.")
+            reason = "Edit the rules to resolve overlaps before using this grouping."
         elif preview.unassigned_count and not include_population:
-            self.feedback.setText(
-                "Choose POPULATION or edit the rules. Every report must be assigned before applying."
-            )
+            reason = "Choose POPULATION or edit the rules. Every report must be assigned before applying."
+        else:
+            reason = ""
+        set_available(self.apply_button, not reason, reason)
+        if reason:
+            self.feedback.setText(reason)
         elif preview.unassigned_count:
             self.feedback.setText(
                 "Unassigned reports will be included in POPULATION. Applying rules replaces the current grouping."
@@ -230,7 +215,7 @@ class ReportGroupingRulesDialog(QDialog):
         task = LocalFileTask(_run_rule_preview, preset, self._database, self._filter_query)
         self._preview_task = task
         self._preview_preset = preset
-        self.preview_button.setEnabled(False)
+        set_available(self.preview_button, False, "Wait for the current grouping preview to finish.")
         self.feedback.setText("Previewing grouping rules…")
         task.succeeded.connect(self._show_rule_preview)
         task.failed.connect(self._rule_preview_failed)
@@ -248,7 +233,7 @@ class ReportGroupingRulesDialog(QDialog):
     def _finish_rule_preview(self, task):
         if self._preview_task is task:
             self._preview_task = None
-            self.preview_button.setEnabled(True)
+            set_available(self.preview_button, True)
 
     def _rule_preview_failed(self, message):
         if self._preview_preset is not None:
@@ -318,11 +303,15 @@ class ReportGroupingRulesDialog(QDialog):
         except ValueError as exc:
             self.feedback.setText(str(exc))
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Save grouping preset", "Grouping.json", _JSON_FILTER)
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save grouping preset", "Grouping.json", _JSON_FILTER, "", QFileDialog.Option.DontConfirmOverwrite,
+        )
         if not path:
             return
         if Path(path).suffix.lower() != ".json":
             self.feedback.setText("Use a .json file name for the grouping preset.")
+            return
+        if not confirm_output_replacement(self, path):
             return
         save = QSaveFile(path)
         save.setDirectWriteFallback(False)

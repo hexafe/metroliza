@@ -3141,13 +3141,13 @@ def test_f1_main_including_embedded_reports(app, window, monkeypatch):
     for control in (window.home_next_action, host.scan_button):
         window._show_workspace_page("reports" if control is host.scan_button else "home")
         key(app, control, "F1")
-    assert opened == [(window, "main_window")] * 2
+    assert opened == [(window, "main_window"), (window, "parsing")]
     action = action_for(window, "F1")
     assert action in window.help_menu.actions()
     action.setEnabled(False)
     key(app, host.scan_button, "F1")
     action.trigger()
-    assert opened == [(window, "main_window")] * 2
+    assert opened == [(window, "main_window"), (window, "parsing")]
 
 
 @pytest.mark.parametrize("manual", help_menu.MANUAL_RELATIVE_PATHS)

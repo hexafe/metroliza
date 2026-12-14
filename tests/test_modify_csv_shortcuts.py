@@ -469,7 +469,7 @@ def test_p5d_editor_f1_and_modal_mnemonic_boundary(search_window, monkeypatch):
     opened = []
     monkeypatch.setitem(build.__globals__, "open_manual", lambda owner, key: opened.append((owner, key)))
     _press(dialog, Qt.Key.Key_F1)
-    assert opened == [(dialog, "csv_summary")]
+    assert opened == [(dialog, kind)]
     button = dialog.cancel_button
     button.clicked.disconnect()
     hits = []
@@ -485,7 +485,7 @@ def test_p5d_editor_f1_and_modal_mnemonic_boundary(search_window, monkeypatch):
         QTest.qWait(150)
         assert not hits
         _press(child, Qt.Key.Key_F1)
-        assert opened == [(dialog, "csv_summary"), (child, "export_overview")]
+        assert opened == [(dialog, kind), (child, "export_overview")]
     finally:
         child.hide()
         child.deleteLater()

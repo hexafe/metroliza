@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QTableView, QVBoxLayout, QWidget,
 )
 
+from metroliza.ui.control_state import set_available
 from metroliza.parsing.preflight import ParsePreflightStatus
 from metroliza.reports.report_metadata_review import (
     CORE_FIELDS, FIELD_LABELS, OCR_ACCEPTED, OCR_DEFERRED, OCR_REJECTED, REVIEW_FIELDS,
@@ -337,9 +338,12 @@ class ReportPlanner(QWidget):
 
     def set_busy(self, busy):
         self._busy = bool(busy)
-        self.table.setEnabled(not busy)
-        self.clear.setEnabled(not busy and self.model.valid)
-        self.select_ready.setEnabled(not busy and self._visible_ready_count > 0)
+        set_available(self.table, not busy, "Wait for the Reports operation to finish.")
+        set_available(self.clear, not busy and self.model.valid, "Wait for a valid report review.")
+        set_available(
+            self.select_ready, not busy and self._visible_ready_count > 0,
+            "Wait for review and show at least one ready report.",
+        )
         self._update_metadata_actions()
 
     def show_outcome(self, text):
@@ -530,12 +534,27 @@ class ReportPlanner(QWidget):
         usable = not self._busy and self.model.valid
         editable = row is not None and row.editable
         can_resolve = self._can_resolve_ocr_suggestion(row, field_name)
-        self.accept_ocr_action.setEnabled(can_resolve)
-        self.keep_value_action.setEnabled(can_resolve)
-        self.defer_ocr_action.setEnabled(can_resolve and not row.has_deferred_ocr_suggestion(field_name))
+        set_available(
+            self.accept_ocr_action, can_resolve,
+            "Select an editable cell with a pending OCR suggestion.",
+        )
+        set_available(
+            self.keep_value_action, can_resolve,
+            "Select an editable cell with a pending OCR suggestion.",
+        )
+        set_available(
+            self.defer_ocr_action, can_resolve and not row.has_deferred_ocr_suggestion(field_name),
+            "Select an editable cell with a pending OCR suggestion.",
+        )
         can_copy = usable and editable and self._worker_mode is None and bool(row.value(field_name))
-        self.copy_to_checked.setEnabled(can_copy)
-        self.undo_copy_action.setEnabled(usable and self._worker_mode is None and self.model.can_undo_copy)
+        set_available(
+            self.copy_to_checked, can_copy,
+            "Select a filled, editable cell after the metadata read finishes.",
+        )
+        set_available(
+            self.undo_copy_action, usable and self._worker_mode is None and self.model.can_undo_copy,
+            "Finish the metadata read and make a copy before undoing it.",
+        )
         if can_copy and include_copy_counts:
             counts = self.model.copy_scope_counts(field_name, self._visible_report_ids(), row.value(field_name))
             self.copy_to_checked.setText(
@@ -553,13 +572,13 @@ class ReportPlanner(QWidget):
             else "Select a filled metadata cell of an editable report, then copy its value to all checked reports."
         )
         can_reset = usable and editable and bool(row.edited_fields or row.conflict_fields)
-        self.reset_to_detected.setEnabled(can_reset)
+        set_available(self.reset_to_detected, can_reset, "Select an edited report.")
         self.reset_to_detected.setToolTip(
             "Drop the manual edits of the current report and return to the detected values."
             if can_reset
             else "The current report has no manual edits."
         )
-        self.stop_action.setEnabled(self._worker_mode is not None)
+        set_available(self.stop_action, self._worker_mode is not None, "No metadata read is running.")
         checked_ready = self.model.has_checked_editable_rows()
         if self._ocr_reason:
             tooltip = self._ocr_reason
@@ -572,11 +591,12 @@ class ReportPlanner(QWidget):
                 "Read the report headers of the checked reports with OCR. "
                 "Values you entered are kept; nothing is written before Import."
             )
-        self.ocr_button.setEnabled(
-            usable and checked_ready and self._worker_mode is None and not self._ocr_reason
+        set_available(
+            self.ocr_button, usable and checked_ready and self._worker_mode is None and not self._ocr_reason,
+            tooltip,
         )
         self.ocr_button.setToolTip(tooltip)
-        self.metadata_button.setEnabled(usable)
+        set_available(self.metadata_button, usable, "Review reports and wait for the active operation to finish.")
 
     def _metadata_updated(self):
         self._update_counts()
@@ -608,7 +628,10 @@ class ReportPlanner(QWidget):
             hidden_selected = self.model.hidden_selection_count(visible_ids)
         self._visible_ready_count = visible_ready
         self.select_ready.setText(f"Zaznacz widoczne ({visible_ready})")
-        self.select_ready.setEnabled(not self._busy and visible_ready > 0)
+        set_available(
+            self.select_ready, not self._busy and visible_ready > 0,
+            "Wait for review and show at least one ready report.",
+        )
         text = (
             f"{counts['selected']} selected ({hidden_selected} hidden) · {visible_count} visible / "
             f"{counts['total']} reviewed · {counts['ready']} ready · "

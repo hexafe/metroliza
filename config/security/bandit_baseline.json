@@ -373,7 +373,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "757482bc83849bf031261702a6162390fc90597af0db667815996183296760fb",
+      "fingerprint": "d8abc3e9be5ab9392ac5fc1465077b812d813d7ad3e5f385c3a453e201daa576",
       "test_id": "B608",
       "path": "src/metroliza/industrial/industrial_join_service.py",
       "owner": "Security review",
@@ -1264,7 +1264,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "88b30eb174a3120bc3ec911e51863741a99b8af23720aa2444b4b975c9d0954b",
+      "fingerprint": "f537ef8cb1f241490a279b1ded4f6d18fc7843aa8f0d82151f40d33466d2fefc",
       "test_id": "B608",
       "path": "src/metroliza/ui/industrial_linking_dialog.py",
       "owner": "Security review",
@@ -1273,7 +1273,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "b74a34fc7df430b336e1fd8210cf2d7d642fa1e0e1e589f9344a326050baffd3",
+      "fingerprint": "6bb4d19f3a14e51cfe2ca24efd90e2a9d0d65213a37ff6663d890a1ffcb84574",
       "test_id": "B608",
       "path": "src/metroliza/ui/modify_db.py",
       "owner": "Security review",
@@ -1282,7 +1282,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "fbb39a637de0568dbfe045bfbd514c3dad1cc82f993dceb9c1bff473d999bbe6",
+      "fingerprint": "acf1a8034c6b8d15d5b350e60ca1617cfe16bccc1bbb7eca2996f31904e83d7a",
       "test_id": "B608",
       "path": "src/metroliza/ui/modify_db.py",
       "owner": "Security review",
@@ -1291,7 +1291,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "daf8ec60d14e6f917031e83e25ba5d703194642addae56a87a6e2d4f359c5f90",
+      "fingerprint": "1026ddfebaee7cfaf94cd27ebf724f5a3237490771e788e9d11baed31c7d3da8",
       "test_id": "B608",
       "path": "src/metroliza/ui/modify_db.py",
       "owner": "Security review",
@@ -1300,7 +1300,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "8ec00ed516d0638f031854d4bddc16330f13df24e6a35ea20cd480ee50b54c25",
+      "fingerprint": "09141163206ea25860096bac7ec21e97466280ae31e4ea745dfbb14151f757a2",
       "test_id": "B608",
       "path": "src/metroliza/ui/modify_db.py",
       "owner": "Security review",
@@ -1309,7 +1309,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "5ce6680ddfb73f7a3c89830b9fc453fb1d57536f5cbccfd4c6ad1ed4c28d7096",
+      "fingerprint": "928d50c3fe45e550b4dd80d78e82c0c8c0eba6a09131bf0afe9e9f237ad34840",
       "test_id": "B608",
       "path": "src/metroliza/ui/modify_db.py",
       "owner": "Security review",
@@ -1318,7 +1318,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "85eb718f2784458f582bbbd68b54312641f08c8aebcafeebe6b518148a223e71",
+      "fingerprint": "238eeebe4753d959fb8230561cef94d29d4820ce4f26326cf7947f8bf9456a27",
       "test_id": "B608",
       "path": "src/metroliza/ui/modify_db.py",
       "owner": "Security review",

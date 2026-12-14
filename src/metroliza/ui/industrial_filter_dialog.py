@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from metroliza.ui.control_state import set_available
 from metroliza.reports.db import sqlite_report_schema_connection_scope as sqlite_connection_scope
 from metroliza.reports.db import selected_reports_worker_options
 from metroliza.industrial.industrial_workflow_state import (
@@ -141,11 +142,11 @@ class IndustrialFilterDialog(QDialog):
         self.add_filter_button = QPushButton("Add filter")
 
         self.load_db_references_button = QPushButton("Use report DB values")
-        self.load_db_references_button.setEnabled(bool(self.db_file))
         self.load_db_references_button.setToolTip(
             "Load references from the open Metroliza report database. "
             "Paste values manually when using a temporary industrial cache."
         )
+        set_available(self.load_db_references_button, bool(self.db_file), "Select a Reports database first.")
         self.clear_button = QPushButton("Reset filters")
         self.apply_button = QPushButton("Apply filters")
         self.cancel_button = QPushButton("Cancel")
@@ -171,7 +172,7 @@ class IndustrialFilterDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(10)
-        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_data")])
+        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_filters")])
         layout.addWidget(self.summary_label)
         layout.addWidget(self.validation_error_label)
         source_context = (
@@ -287,15 +288,19 @@ class IndustrialFilterDialog(QDialog):
         except ValueError:
             return True
 
+    def _show_filter_error(self, error: ValueError) -> None:
+        reason = str(error).strip() or "Correct the industrial filter conditions before applying."
+        self.validation_error_label.setText(reason)
+        self.validation_error_label.show()
+        set_available(self.apply_button, False, reason)
+
     def _sync_draft_state(self, *_args) -> None:
         try:
             state = self._validated_current_state()
         except ValueError as exc:
             self.summary_label.setText("Draft needs attention")
             set_status_variant(self.summary_label, "warning")
-            self.validation_error_label.setText(str(exc))
-            self.validation_error_label.show()
-            self.apply_button.setEnabled(False)
+            self._show_filter_error(exc)
             return
 
         count = (1 if state.references else 0) + len(state.query_filters)
@@ -304,7 +309,7 @@ class IndustrialFilterDialog(QDialog):
         set_status_variant(self.summary_label, "success" if count else "neutral")
         self.validation_error_label.clear()
         self.validation_error_label.hide()
-        self.apply_button.setEnabled(True)
+        set_available(self.apply_button, True)
 
     def _request_reset_filter(self) -> None:
         try:
@@ -375,7 +380,7 @@ class IndustrialFilterDialog(QDialog):
     def _sync_filter_builder_value_state(self) -> None:
         operator = str(self.filter_operator_combo.currentData() or "").upper()
         value_required = operator not in {"IS NULL", "IS NOT NULL"}
-        self.filter_value_edit.setEnabled(value_required)
+        set_available(self.filter_value_edit, value_required, "This operator takes no value.")
         if value_required:
             self.filter_value_edit.setPlaceholderText(
                 "Value, or comma-separated values for IN"
@@ -418,9 +423,7 @@ class IndustrialFilterDialog(QDialog):
         try:
             state = self._validated_current_state()
         except ValueError as exc:
-            self.validation_error_label.setText(str(exc))
-            self.validation_error_label.show()
-            self.apply_button.setEnabled(False)
+            self._show_filter_error(exc)
             return
         parent = self.parent()
         if parent is not None and hasattr(parent, "set_industrial_filter_state"):
@@ -449,7 +452,7 @@ class IndustrialFilterDialog(QDialog):
                 on_cancel=lambda: None, action_started_at=started_at, cancellable=False,
             )
             bar.setRange(0, 0)
-            self.load_db_references_button.setEnabled(False)
+            set_available(self.load_db_references_button, False, "Wait for references to load.")
             self._reference_progress.show()
             thread.start()
         except Exception as exc:
@@ -468,7 +471,7 @@ class IndustrialFilterDialog(QDialog):
         self._reference_thread = None
         dismiss_worker_progress_dialog(self._reference_progress)
         self._reference_progress = None
-        self.load_db_references_button.setEnabled(bool(self.db_file))
+        set_available(self.load_db_references_button, bool(self.db_file), "Select a Reports database first.")
 
     def _reference_error(self, error) -> None:
         QMessageBox.warning(

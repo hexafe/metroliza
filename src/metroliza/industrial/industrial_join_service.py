@@ -193,11 +193,40 @@ def ensure_manual_industrial_join_rule(
     )
 
 
+@dataclass(frozen=True)
+class ReportLink:
+    record_id: int | None
+    manual: bool
+
+
+def current_report_link(database: str, report_id: int, *, connection=None) -> ReportLink:
+    """Read the report-level target that export would use, preferring manual links."""
+    conn = connection if connection is not None else connect_sqlite(database)
+    try:
+        row = conn.execute(
+            """
+            SELECT c.industrial_record_id, r.rule_key
+            FROM industrial_link_candidates c
+            LEFT JOIN industrial_join_rules r ON r.id = c.join_rule_id
+            WHERE c.report_id = ? AND c.measurement_id IS NULL AND c.status = 'accepted'
+            ORDER BY CASE WHEN r.rule_key = ? THEN 0 ELSE 1 END,
+                     COALESCE(r.priority, 100), c.confidence DESC, c.id
+            LIMIT 1
+            """,
+            (report_id, MANUAL_LINK_RULE_KEY),
+        ).fetchone()
+        return ReportLink(row[0], row[1] == MANUAL_LINK_RULE_KEY) if row else ReportLink(None, False)
+    finally:
+        if connection is None:
+            conn.close()
+
+
 def set_manual_industrial_report_link(
     database: str,
     *,
     report_id: int,
     industrial_record_id: int,
+    expected_link: ReportLink | None = None,
     connection: sqlite3.Connection | None = None,
 ) -> int:
     """Accept one explicit user-managed link between a report and a cached production row."""
@@ -209,6 +238,11 @@ def set_manual_industrial_report_link(
         rule_id = ensure_manual_industrial_join_rule(database, connection=conn)
         now = utc_timestamp()
         with conn:
+            if expected_link is not None:
+                # The UI must not hold a database lock across a modal question.
+                conn.execute("BEGIN IMMEDIATE")
+                if current_report_link(database, report_id, connection=conn) != expected_link:
+                    raise ValueError("The production link changed. Refresh and review the report before saving.")
             report_exists = conn.execute(
                 "SELECT 1 FROM parsed_reports WHERE id = ?",
                 (int(report_id),),

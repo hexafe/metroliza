@@ -339,6 +339,7 @@ def test_clear_history_confirms_only_after_writer_completion(qapplication_sessio
     monkeypatch.setattr(dialog, "_report_text", lambda: "safe report")
     callbacks.clear()
     try:
+        monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
         dialog.clear_button.click()
         assert not dialog.clear_button.isEnabled()
         assert not dialog.copy_button.isEnabled()
@@ -374,6 +375,7 @@ def test_immediately_completed_history_clear_is_acknowledged(qapplication_sessio
     dialog = SafeBugReportDialog()
     callbacks.clear()
     try:
+        monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
         dialog.clear_history()
         assert not dialog.clear_button.isEnabled()
         assert len(callbacks) == 1
@@ -436,6 +438,7 @@ def test_second_dialog_cannot_copy_preview_while_history_clear_pending(qapplicat
     clipboard = QGuiApplication.clipboard()
     clipboard.setText("existing clipboard")
     try:
+        monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
         first.clear_history()
         second.copy_report()
         assert clipboard.text() == "existing clipboard"

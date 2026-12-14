@@ -7,18 +7,29 @@ CURRENT_RELEASE_HIGHLIGHT = (
 )
 PUBLIC_VERSION_LABEL = VERSION_LABEL
 
-release_notes = f"""
-    <br><b>Current version {PUBLIC_VERSION_LABEL}:</b><br>
-    <br><b>New features:</b><br>
-    - Continue by keyboard from the visible status when an offline Reports chart fails<br>
-    - Preserve distribution ranking when using native batch fitting<br>
-    <br><b>Migrations:</b><br>
-    The changelog lists no migration steps for this version.<br>
-    <br><b>Known limitations:</b><br>
-    The online manuals need access to GitHub.<br>
-    <br><b>Manual gates:</b><br>
-    Release qualification checks startup and core workflows on a clean Windows machine using the exact package.<br>
+# One template for the in-app release notes and the current changelog entry.
+CURRENT_RELEASE_SECTIONS = {
+    "New features": "- Continue by keyboard from the visible status when an offline Reports chart fails",
+    "Behavior changes": "- Preserve distribution ranking when using native batch fitting",
+    "Migrations": "The changelog lists no migration steps for this version.",
+    "Known limitations": "The online manuals need access to GitHub.",
+    "Manual gates": (
+        "Release qualification checks startup and core workflows on a clean Windows machine using the exact package."
+    ),
+}
 
+
+def render_current_notes():
+    from html import escape
+
+    sections = [f"<br><b>Current version {PUBLIC_VERSION_LABEL}:</b><br>"]
+    for heading, content in CURRENT_RELEASE_SECTIONS.items():
+        sections.append(f"<br><b>{heading}:</b><br>")
+        sections.extend(f"{escape(line)}<br>" for line in content.splitlines())
+    return "\n".join(sections)
+
+
+release_notes = render_current_notes() + """
     <br><b>Earlier development highlights:</b><br>
     <br><b>Features:</b><br>
     - Reconnect moved files when reopening a Reports workspace<br>

@@ -190,7 +190,7 @@ def test_replacing_saved_filter_requires_consent(monkeypatch, tmp_path, unavaila
         dialog._show_saved_filters()
         assert path.read_bytes() != original
         assert store.load() == ([("january", expected)], [])
-        assert prompts == [("Replace the saved filter 'january'?", no)] * 2
+        assert prompts == [("Replace the saved filter 'january'? Its previous conditions will be lost.", no)] * 2
     finally:
         dialog.close()
 

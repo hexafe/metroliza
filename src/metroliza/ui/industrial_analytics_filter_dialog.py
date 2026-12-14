@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from metroliza.ui.control_state import set_available
+from metroliza.ui.help_menu import attach_help_menu_to_layout
 from PyQt6.QtWidgets import (
     QDialog,
     QFormLayout,
@@ -118,6 +120,7 @@ class IndustrialAnalyticsFilterDialog(QDialog):
 
     def _build_layout(self) -> None:
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Production filters", "production_filters")])
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
 
@@ -202,15 +205,19 @@ class IndustrialAnalyticsFilterDialog(QDialog):
         except ValueError:
             return True
 
+    def _show_filter_error(self, error: ValueError) -> None:
+        reason = str(error).strip() or "Correct the production analytics filter conditions before applying."
+        self.validation_error_label.setText(reason)
+        self.validation_error_label.show()
+        set_available(self.apply_button, False, reason)
+
     def _sync_draft_state(self, *_args) -> None:
         try:
             state = self.current_state()
         except ValueError as exc:
             self.summary_label.setText("Draft needs attention")
             set_status_variant(self.summary_label, "warning")
-            self.validation_error_label.setText(str(exc))
-            self.validation_error_label.show()
-            self.apply_button.setEnabled(False)
+            self._show_filter_error(exc)
             return
 
         count = _active_condition_count(state)
@@ -219,7 +226,7 @@ class IndustrialAnalyticsFilterDialog(QDialog):
         set_status_variant(self.summary_label, "success" if count else "neutral")
         self.validation_error_label.clear()
         self.validation_error_label.hide()
-        self.apply_button.setEnabled(True)
+        set_available(self.apply_button, True)
 
     def _request_reset_filters(self) -> None:
         if self._is_dirty() and self.current_state_or_none() != ProductionFilterState():
@@ -283,9 +290,7 @@ class IndustrialAnalyticsFilterDialog(QDialog):
         try:
             state = self.current_state()
         except ValueError as exc:
-            self.validation_error_label.setText(str(exc))
-            self.validation_error_label.show()
-            self.apply_button.setEnabled(False)
+            self._show_filter_error(exc)
             return
         self.filter_state = state
         self._committed_filter_state = state

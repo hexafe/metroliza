@@ -127,6 +127,7 @@ def test_industrial_source_save_failure_does_not_record_profile_text(monkeypatch
         config_path="PRIVATE_PATH_SENTINEL",
         db_file="PRIVATE_PATH_SENTINEL",
         profile_from_form=lambda: SimpleNamespace(order_by_enabled=True),
+        profile_combo=SimpleNamespace(count=lambda: 1),
         _cache_repository=nullcontext,
     )
 

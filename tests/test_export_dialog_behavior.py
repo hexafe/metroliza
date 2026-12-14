@@ -1338,6 +1338,7 @@ def test_export_result_offers_diagnostic_guide_for_actionable_outcomes(
 
     def exercise(box):
         buttons = {button.text(): button for button in box.buttons()}
+        assert bool(box.findChild(export_dialog.QLabel, "troubleshootingLink")) is (level != "info")
         assert ("Diagnostic incidents guide" in buttons) is offers_guide
         assert ("Copy diagnostics" in buttons) == bool(details)
         assert ("Report a problem…" in box.text()) is offers_guide

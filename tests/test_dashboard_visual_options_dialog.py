@@ -820,6 +820,8 @@ def test_dashboard_visual_dialog_theme_select_save_update_and_delete(monkeypatch
         assert saved_libraries[-1]["themes"][-1]["name"] == "Saved copy"
 
         dialog.theme_name_edit.setText("Updated copy")
+        from PyQt6.QtWidgets import QMessageBox
+        monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
         dialog._update_theme()
         assert any(theme.get("name") == "Updated copy" for theme in saved_libraries[-1]["themes"])
 

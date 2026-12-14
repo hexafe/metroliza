@@ -5,6 +5,17 @@
 The main window groups work into **Home**, **Reports**, the domain workspaces and
 **Tools**. Use the sidebar in a large window or the workspace selector in a compact window.
 
+## Choose a workflow
+
+Press **F1** or open **Help** for the selected page or active dialog. Start with
+**Reports** for a folder of inspection reports, **CSV Summary** for spreadsheets,
+or **Industrial Data** to fetch a local copy of production rows. **Realtime Monitor**
+watches configured sources. For a repeatable task, open **Receptury** and select
+a [recipe](recipes.md). Use **Parser Profiles** for unfamiliar formats and **Tools**
+for metadata enrichment. Hover over a disabled command to see what it needs.
+
+If an operation fails, start with [Troubleshooting](diagnostic_incidents.md#troubleshooting).
+
 ### Validate a workspace from the command line
 
 From a source checkout using the [development setup](../../CONTRIBUTING.md#setup),
@@ -320,6 +331,8 @@ missing or unexpected (`member_mismatch`), or a file differs from its checksum
 For any command, invalid command-line arguments exit 2 with a generic message
 on stderr. No JSON is emitted when argument parsing fails.
 
+## Home and Reports
+
 **Home** shows the current source and database, the active report task or last result,
 and one recommended next action. Paths are read-only, selectable, and offer **Copy path** in their context menu
 with the full path on hover. After a successful import or opening a database containing
@@ -400,6 +413,29 @@ reopening or copying, wait until the inputs are idle and review the change befor
 The workspace file holds references and configuration. Your reports and database
 stay in their own files, and credentials stay in their own settings. Share the
 workspace file and its inputs only with people authorized to see them.
+
+Opening a workspace replaces the current locations and grouping draft. A saved
+filter can replace the active Reports filter. Save your current workspace first
+to keep those settings. Declining the replacement leaves your work in place.
+
+## Database copies
+
+Use **File → Back up Reports database…** to make a verified copy. Both backup
+and **Restore database copy…** require a new destination. If the file already
+exists, choose a different name. An optional upgrade affects only the restored
+copy. The current database stays open until you choose a different one.
+
+## Analysis history
+
+Use **File → Analysis history…** to select a saved run. Check whether the inputs
+are still current. **Create ZIP of results…** needs the original output files.
+If they moved or changed, locate the originals or run the analysis again.
+
+## Verify a results bundle
+
+Choose **File → Verify results bundle…** and select a results ZIP. Verification
+checks file names and checksums without extracting files. Ask the sender about
+missing or unexpected files. Verify the sender separately before trusting the data.
 
 ## Keyboard shortcuts
 

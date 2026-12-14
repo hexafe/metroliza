@@ -1,5 +1,6 @@
 """Parsing dialog for selecting input sources and running report ingestion."""
 
+from metroliza.ui.control_state import set_available
 from metroliza.parsing import report_parser_factory
 
 from metroliza.shared.progress_status import build_three_line_status
@@ -481,18 +482,18 @@ class _ReportOperations:
 
         self.scan_button = QPushButton("Review reports")
         self.scan_button.clicked.connect(self.scan_reports)
-        self.scan_button.setEnabled(False)
+        set_available(self.scan_button, False, "Select a report source and database before review.")
         self.scan_button.setToolTip(
             "Inspect report contents and parser evidence without writing to the database."
         )
 
         self.review_scan_button = QPushButton("Report details")
         self.review_scan_button.clicked.connect(self.show_preflight_details)
-        self.review_scan_button.setEnabled(False)
+        set_available(self.review_scan_button, False, "Review reports to see their details.")
 
         self.parse_button = QPushButton("Import 0 selected reports")
         self.parse_button.clicked.connect(self._import_reviewed_reports)
-        self.parse_button.setEnabled(False)
+        set_available(self.parse_button, False, "Review the source and check at least one ready report.")
         self.parse_button.setToolTip(
             "Import only the exact report contents approved by the latest scan."
         )
@@ -513,18 +514,18 @@ class _ReportOperations:
 
         if self.directory:
             self.directory_text_label = path_field(self.directory)
-            self.database_button.setEnabled(True)
+            set_available(self.database_button, True)
         else:
             self.directory_text_label = path_field("")
-            self.database_button.setEnabled(False)
+            set_available(self.database_button, False, "Choose a report source first.")
 
         if self.db_file:
             self.database_text_label = path_field(self.db_file)
             if self.directory:
-                self.parse_button.setEnabled(True)
+                set_available(self.parse_button, True)
         else:
             self.database_text_label = path_field("")
-            self.parse_button.setEnabled(False)
+            set_available(self.parse_button, False, "Review the source and check at least one ready report.")
 
         # Initialize thread and flag
         self.parse_thread = None
@@ -646,22 +647,33 @@ class _ReportOperations:
                    f"Import {count} selected report{'s' if count != 1 else ''}")
         self.parse_button.setText(caption)
         self.parse_button.setAccessibleName(caption)
-        self.parse_button.setEnabled(bool(approved and not busy and not ocr_running and not stopping))
+        message = self._readiness_message(
+            busy=busy, current=current, count=count, inputs_ready=inputs_ready,
+            ocr_running=ocr_running, stopping=stopping,
+        )
+        set_available(
+            self.parse_button, bool(approved and not busy and not ocr_running and not stopping), message,
+        )
         self.scan_button.setText("Refresh review" if self._preflight_result else
                                  "Review again" if self.report_planner.model.execution_rows else "Review reports")
         self.scan_button.setAccessibleName(self.scan_button.text())
-        self.scan_button.setEnabled(inputs_ready and not busy and not stopping)
+        set_available(
+            self.scan_button, inputs_ready and not busy and not stopping,
+            "Wait for Reports to finish." if busy or stopping else "Select a report source and database before review.",
+        )
         self.report_planner.set_busy(busy or stopping)
         self.report_planner.set_metadata_worker(
             self._metadata_mode(), ocr_reason=self._ocr_unavailable_reason()
         )
         for control in (self.directory_button, self.archive_button, self.metadata_mode_combo):
-            control.setEnabled(not busy and not stopping)
-        self.database_button.setEnabled(bool(self.directory) and not busy and not stopping)
-        self.review_scan_button.setEnabled(bool(self._preflight_result))
-        message = self._readiness_message(
-            busy=busy, current=current, count=count, inputs_ready=inputs_ready,
-            ocr_running=ocr_running, stopping=stopping,
+            set_available(control, not busy and not stopping, "Wait for the active Reports operation to finish.")
+        set_available(
+            self.database_button, bool(self.directory) and not busy and not stopping,
+            "Wait for Reports to finish." if busy or stopping else "Choose a report source first.",
+        )
+        set_available(
+            self.review_scan_button, bool(self._preflight_result),
+            "Review reports to see their details.",
         )
         self.readiness_label.setText(message)
         self.readiness_label.setAccessibleDescription(message)
@@ -884,7 +896,7 @@ class _ReportOperations:
         self._invalidate_preflight()
         self.directory = selected_source
         update_path_field(self.directory_text_label, selected_source)
-        self.database_button.setEnabled(True)
+        set_available(self.database_button, True)
         if self.parent() is not None and hasattr(self.parent(), "set_directory"):
             self.parent().set_directory(selected_source)
         self._sync_readiness_state()
@@ -981,8 +993,8 @@ class _ReportOperations:
             )
             if self._external_context:
                 self.scan_loading_dialog.setWindowModality(Qt.WindowModality.NonModal)
-            self.scan_button.setEnabled(False)
-            self.parse_button.setEnabled(False)
+            set_available(self.scan_button, False, "Wait for the review to finish.")
+            set_available(self.parse_button, False, "Wait for the review to finish.")
             self.preflight_thread = ParsePreflightThread(
                 source_path=request.source_directory,
                 database_path=request.db_file,
@@ -1498,8 +1510,8 @@ class _ReportOperations:
                 self.loading_dialog.setWindowModality(Qt.WindowModality.NonModal)
 
             # Disable the parse button before the worker starts.
-            self.parse_button.setEnabled(False)
-            self.scan_button.setEnabled(False)
+            set_available(self.parse_button, False, "Wait for the import to finish.")
+            set_available(self.scan_button, False, "Wait for the import to finish.")
             self.parsing_canceled = False
             self.parse_error_message = None
 

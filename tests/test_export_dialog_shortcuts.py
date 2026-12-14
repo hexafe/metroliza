@@ -253,11 +253,8 @@ def test_export_advanced_caption_retains_mnemonic_and_visible_text(window):
 
 
 def test_f1_uses_dialog_manual(window, monkeypatch):
-    from metroliza.ui import help_menu
-
     kind, dialog, _ = window
     opened = []
-    monkeypatch.setattr(help_menu, "open_manual", lambda owner, key: opened.append((owner, key)))
     _patch_dialog_open_manual(monkeypatch, dialog, opened)
     _press(dialog, Qt.Key.Key_F1)
     expected = {"export": "export_overview", "filter": "export_filtering", "grouping": "export_grouping"}
@@ -274,7 +271,11 @@ def test_modal_child_owns_f1_and_blocks_parent_mnemonic(window, monkeypatch):
     hits = []
     button.clicked.connect(lambda: hits.append(True))
     opened = []
-    monkeypatch.setattr(help_menu, "open_manual", lambda owner, key: opened.append((owner, key)))
+    # Parent and child may share globals. Keep both patches on pytest's setitem undo stack.
+    monkeypatch.setitem(
+        help_menu.build_help_menu.__globals__, "open_manual",
+        lambda owner, key: opened.append((owner, key)),
+    )
     _patch_dialog_open_manual(monkeypatch, dialog, opened)
     child = QDialog(dialog)
     help_menu.build_help_menu(child, [("Child manual", "export_overview")])

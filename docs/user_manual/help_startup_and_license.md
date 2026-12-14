@@ -55,9 +55,10 @@ Use it when you need a quick version check or project reference.
 
 The **Release notes** dialog is also available from **Help > Release notes** in the main window.
 
-It shows short, non-technical release notes inside the app, plus a brief archive of earlier versions.
-
-Use it when you want to review what changed in the current version without leaving the application.
+The current version lists new features, behavior changes, migrations, known
+limitations and manual gates. Check **Migrations** for actions you need to take.
+**Manual gates** lists checks that require a person or the packaged application.
+Earlier development highlights follow the current version.
 
 ## Report a problem
 
@@ -80,10 +81,16 @@ one. Review its contents before sharing. [Diagnostic ZIP guidance](diagnostic_in
 
 ## Opening manuals
 
-Manual entries are available from **Help** menus in the main window and in several tool dialogs.
+Use **F1** or the first contextual entry under **Help**. On the main window the
+entry follows the selected workspace. Dialogs open their own section.
+**Manual index** lists all available guides, including [troubleshooting](diagnostic_incidents.md#troubleshooting).
 
-When you open a manual entry, Metroliza asks the default browser to open the GitHub-rendered manual page. This does not change your database or reports.
+The viewer reads the manual supplied with the build and displays its version and
+source commit. Source runs use the checkout's guides. In supported PyInstaller
+packages, **Help → Offline user manual…** opens the verified index directly.
+Links outside the manual stay unavailable in this viewer.
 
-If the browser cannot be opened, Metroliza shows a message with the manual link. Copy that link into a browser manually, or send it to support if the machine cannot access GitHub.
-
-In supported PyInstaller onedir packages, choose **Help > Offline user manual…** to read the bundled Markdown guides without a network connection. The viewer shows the build label and source commit. Links to pages outside the bundled guides are unavailable offline. The other manual entries still open the online guides.
+When a section is unavailable locally, the browser fallback needs GitHub access.
+Its link carries the version and points to the packaged commit when known or
+the pinned documentation revision for source runs. If the browser does not open,
+copy the displayed link into your browser. Opening help sends no report data.

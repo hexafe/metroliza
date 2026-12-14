@@ -1,5 +1,7 @@
 """Create or restore a verified Reports database copy."""
 
+from metroliza.ui.control_state import set_available
+from metroliza.ui.help_menu import attach_help_menu_to_layout
 from pathlib import Path
 
 from PyQt6.QtCore import QThread, Qt, pyqtSignal
@@ -91,7 +93,7 @@ class DatabaseRestoreDialog(QDialog):
         self.destination_prompt = "Choose backup file…" if create_backup else "Choose new database…"
         self.destination_button = QPushButton(self.destination_prompt)
         self.restore_button = QPushButton("Verify and back up" if create_backup else "Verify and restore")
-        self.restore_button.setEnabled(False)
+        set_available(self.restore_button, False, "Choose a source database and destination file.")
         self.status = QLabel(
             "Choose a new file for a verified backup. The current database stays open."
             if create_backup else "Choose a Reports database or backup and a new file. The current database stays open."
@@ -104,6 +106,7 @@ class DatabaseRestoreDialog(QDialog):
         if self.upgrade_checkbox is not None:
             paths.addRow(self.upgrade_checkbox)
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Backup and restore", "database_copy")])
         layout.addLayout(paths)
         layout.addWidget(self.status)
         layout.addWidget(self.restore_button)
@@ -143,11 +146,14 @@ class DatabaseRestoreDialog(QDialog):
     def _sync_controls(self):
         idle = self._worker is None
         if self.source_button is not None:
-            self.source_button.setEnabled(idle)
+            set_available(self.source_button, idle, "Wait for the database copy to finish.")
         if self.upgrade_checkbox is not None:
-            self.upgrade_checkbox.setEnabled(idle)
-        self.destination_button.setEnabled(idle)
-        self.restore_button.setEnabled(idle and bool(self.source and self.destination))
+            set_available(self.upgrade_checkbox, idle, "Wait for the database copy to finish.")
+        set_available(self.destination_button, idle, "Wait for the database copy to finish.")
+        set_available(
+            self.restore_button, idle and bool(self.source and self.destination),
+            "Wait for the copy to finish." if not idle else "Choose a source database and destination file.",
+        )
 
     def _copy_database(self):
         if not self.restore_button.isEnabled():
@@ -222,7 +228,7 @@ class DatabaseRestoreDialog(QDialog):
             return
         if self._copy_failed:
             self._copy_failed = False
-            self.setEnabled(False)
+            set_available(self, False, "The copy failed. Close this window and try again.")
             self.copy_failed_on_close.emit()
         super().done(result)
 
