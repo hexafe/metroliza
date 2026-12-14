@@ -225,6 +225,16 @@ try {
         Invoke-Step 'Validating Qt runtime' {
             Invoke-Checked -Executable $venvPython -Arguments @('scripts/validate_qt_runtime.py', '--compact')
         }
+        Invoke-Step 'Validating the source CLI' {
+            # Run from src so the repository's desktop launcher cannot shadow the package.
+            Push-Location (Join-Path $repoRoot 'src')
+            try {
+                Invoke-Checked -Executable $venvPython -Arguments @('-B', '-m', 'metroliza.app.cli', 'diagnostics', '--json')
+            }
+            finally {
+                Pop-Location
+            }
+        }
     }
 
     if (-not $SkipValidation -and -not $SkipOcr) {

@@ -158,6 +158,66 @@ numeric mean, including `0.0`.
 return an analysis result. A skipped result has an empty `statistics` list
 when requested.
 
+### Analyze a closed Reports database from the command line
+
+From the source checkout, use the Python runtime installed by
+[`setup_windows_runtime.ps1`](../../setup_windows_runtime.ps1) or the
+[development setup](../../CONTRIBUTING.md#setup). On PowerShell set
+`$env:PYTHONPATH = "src"` first and run the command starting at `python`.
+
+```sh
+PYTHONPATH=src python -B -P -m metroliza.app.cli analyze-reports-db "reports.sqlite" "groups.json" --json
+```
+
+Use a standalone, closed copy of a current Reports database. Keep it unchanged
+throughout the run. The command opens it read-only and refuses snapshots with
+`-wal`, `-shm` or `-journal` sidecars. If you see these files, close the writer
+and obtain a consistent backup. Never delete sidecars to make a copy pass.
+The command reads the job and the database, including saved characteristic
+aliases. It rejects a changed snapshot before returning results. It writes only
+to the terminal, without importing, migrating or exporting.
+
+The version 1 job uses the same limits and group rules as `analyze-reports`.
+Replace `measurements` with one exact `axis`. Assign every report selected by
+that axis exactly once, including reports with only null readings. For example,
+if only reports 1 and 2 have X measurements, use this UTF-8 `groups.json` file.
+
+```json
+{
+  "version": 1,
+  "analysis_level": "standard",
+  "reference_scope": "auto",
+  "axis": "X",
+  "assignments": [
+    {"REPORT_ID": 1, "GROUP": "Batch A"},
+    {"REPORT_ID": 2, "GROUP": "Batch B"}
+  ]
+}
+```
+
+Plain text and schema version 1 JSON give the same summary and exit codes
+as `analyze-reports`. Exit 0 means `ready` or `descriptive_only`. Exit 2 means
+`invalid` (including unreadable snapshots, empty selections, selections over
+2,000 rows and SQLite rows over 128 KiB), `skipped` or `numerical_unavailable`.
+Exit 1 means `error` and 130
+means `cancelled`. Additional fields require explicit options with `--json`.
+
+- `--include-statistics` includes the group statistics above and a `pairs` list
+  for each metric. Each pair reports group numbers `group_a` and `group_b`,
+  sample sizes `n_a` and `n_b`, `test_used`, `p_value` and `adjusted_p_value`.
+  Unavailable p-values are null.
+- `--include-measurements` discloses **sensitive data**. The `measurements` list
+  contains the eight fields in the `analyze-reports` example in measurement ID
+  order. Empty references become null. Repeated and null readings are preserved.
+  The projection omits machine-specific source paths (`FILELOC`, `ABSOLUTE_PATH`),
+  raw parser provenance and other export metadata. Keep this output private.
+
+Requested fields are null when no result can be returned. The
+[shared fixture test](../../tests/test_cli_reports_database.py) runs the
+[synthetic reports](../../tests/fixtures/reports/reference_reports.json) and
+[database job](../../tests/fixtures/reports/canonical_analysis.json) against the
+same Reports selection and Group Analysis services used by the desktop.
+
 ### Analyze multiple Reports jobs
 
 ```sh
