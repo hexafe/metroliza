@@ -534,6 +534,7 @@ class ExportDialog(QDialog):
         self._installing_preset = False
         self._preset_preview = ExportPresetPreview()
         self._preset_sources = {}
+        self._uncached_preset_result = None
         self._preset_task = None
         self._waiting_for_preset = False
         self._refreshing_preset = False
@@ -625,6 +626,8 @@ class ExportDialog(QDialog):
             return self._preset_sources[key]
         # One reader per dialog. Rapid selections coalesce to the latest request.
         if self._preset_task is None:
+            if self._uncached_preset_result is not None and self._preset_task_key == key:
+                return self._uncached_preset_result
             task = LocalFileTask(read_preset_source, profile, path, filter_query, columns)
             self._preset_task = task
             self._preset_task_key = key
@@ -638,6 +641,10 @@ class ExportDialog(QDialog):
         # since replacing a profile preserves its name-derived ID.
         if not self._waiting_for_preset:
             return
+        if result.retryable:
+            # Deliver the conflict once without evicting a valid cached preview.
+            self._uncached_preset_result = result
+            return
         if len(self._preset_sources) >= 8:
             self._preset_sources.pop(next(iter(self._preset_sources)))
         self._preset_sources[self._preset_task_key] = result
@@ -648,10 +655,13 @@ class ExportDialog(QDialog):
     def _preset_read_finished(self, task):
         self._preset_task = None
         task.deleteLater()
-        if self._waiting_for_preset:
-            # Resolve the current selection, stamp, query and UI constraints again.
-            # A stale result cannot enable Apply or overwrite a newer selection.
-            self._preview_selected_preset()
+        try:
+            if self._waiting_for_preset:
+                # Resolve the current selection, stamp, query and UI constraints again.
+                # A stale result cannot enable Apply or overwrite a newer selection.
+                self._preview_selected_preset()
+        finally:
+            self._uncached_preset_result = None
 
     def _discard_preset_draft(self):
         # The coordinated Export window owns the draft until it closes.

@@ -110,6 +110,7 @@ class ExportPresetPreview:
     conflicts: tuple[str, ...] = ()
     notices: tuple[str, ...] = ()
     grouping: ReportGroupingSource | None = None
+    retryable: bool = False
 
     def feedback(self, *, attempted=False):
         if self.conflicts:
@@ -168,10 +169,17 @@ def read_preset_source(profile, database, filter_query, columns):
         if database and Path(database).is_file():
             with sqlite_readonly_connection_scope(str(database), timeout_s=0.10) as connection:
                 require_export_columns(connection, filter_query, sort)
-    except (OSError, sqlite3.Error):
-        return ExportPresetPreview((f"Cannot {operation}. The Reports projection is unavailable.",))
-    except ValueError as exc:
-        return ExportPresetPreview((f"Cannot {operation}. {exc}",))
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        # Grouping wraps SQLite failures in ValueError. Extended SQLite codes
+        # retain their primary result code in the low byte.
+        cause = exc.__cause__ if isinstance(exc, ValueError) else exc
+        if getattr(cause, "sqlite_errorcode", 0) & 0xff in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            return ExportPresetPreview(
+                (f"Cannot {operation}. The Reports database is busy. Choose Apply preset to retry.",),
+                retryable=True,
+            )
+        detail = str(exc) if isinstance(exc, ValueError) else "The Reports projection is unavailable."
+        return ExportPresetPreview((f"Cannot {operation}. {detail}",))
     return ExportPresetPreview()
 
 
@@ -224,7 +232,7 @@ def preview_export_preset(profile, *, database, filter_query, whole_database=Tru
     html_only = profile.base_preset == EXPORT_PRESET_HTML_DASHBOARD_ONLY
     supported = _supported_columns(columns, conflicts)
     eligible = whole_database and not typed_filter
-    source = None
+    result = ExportPresetPreview()
     if supported and (not eligible or editors_open):
         conflicts.append(f"Grouping by {', '.join(supported)} requires Whole database without a typed filter or open scope editors.")
     elif eligible:
@@ -232,9 +240,9 @@ def preview_export_preset(profile, *, database, filter_query, whole_database=Tru
         if result is None:  # Asynchronous reader has not completed yet.
             return None
         conflicts.extend(result.conflicts)
-        source = result.grouping
     notices = _target_notices(profile, html_only, grouped or bool(columns))
-    return ExportPresetPreview(tuple(conflicts), notices, source if not conflicts else None)
+    return ExportPresetPreview(tuple(conflicts), notices, result.grouping if not conflicts else None,
+                               retryable=result.retryable)
 
 
 def load_export_dialog_config(config_path):
