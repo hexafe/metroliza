@@ -94,8 +94,23 @@ Package-owned request contracts live with their workflows: parsing, exporting, i
 tabular. Shared compatibility facades may re-export contracts but must not become the canonical
 owner.
 
-`metroliza.app.workspace_file.prepare_workspace` reads a saved workspace and reports the
-references that need relinking. Call `verify_workspace_relinks` to validate replacement
+`metroliza.app.workspace_file.prepare_workspace` returns a `PreparedWorkspace`. Its
+`state` retains the saved references and settings. Use `locations` for verified input paths.
+Each diagnostic gives the field, input name, code, next action and whether relinking is
+required. `missing`, `unavailable`, `unstable`, `wrong_kind`, `changed` and foreign
+inputs have no usable path until resolved. A matching local
+absolute path carries a machine-specific notice. Preparation and relinking check content
+even for legacy files whose original inode still exists. Three-value unpacking still
+returns the saved state, unresolved field names and database binding.
+
+Use `prepared.relink(replacements)` to verify chosen paths. A user can also confirm
+specific `changed` inputs at their saved paths with
+`prepared.relink(replacements, accept_changed_inputs=("database",))`. The selection
+reuses the verified hashes and rechecks file revisions, folder membership and the SQLite WAL.
+Only a successful save clears the pending identity change, even if the paths stayed the same.
+Versions 1 and 2 compare both historical native folder orders from one set of content hashes.
+Version 3 and later use only slash-separated relative-name order.
+The lower-level `verify_workspace_relinks` validates all replacement
 locations against the saved fingerprints. The selection uses the `source` and `database`
 keys. Every saved location needs an absolute local path. For an unsaved location, omit the
 key or use `None`. Invalid keys and paths raise `ValueError` before fingerprinting. The
@@ -107,6 +122,23 @@ preparation or relinking returns a database binding, call `binding.require(datab
 immediately before use. Use the saved local database path after preparation or the
 verified database path after relinking. The source fingerprint describes the state
 at verification time.
+
+`metroliza.app.workspace_session.WorkspaceSession.from_prepared` rejects unresolved
+inputs. Changes to `WorkspaceConfiguration`, including relinks, are measured against the
+last saved configuration. `save` accepts a new filename for Save As. Only successful
+publication advances the saved configuration, so edits made during a save remain dirty.
+`save_recovery` writes a separate new file on explicit request. Both operations use
+the shared atomic publisher. The destination lock also covers staging and removal of
+older workspace temporaries for that destination. The shell delegates this comparison and records successfully
+opened or saved files through `metroliza.app.recent_locations.RecentLocations`.
+Recent workspaces use the same preparation and relinking path as the file picker.
+
+Version 5 records the whole-database axis selection or NOK filter with optional local
+export settings. `workspace_filter_query` rebuilds the query from the validated filter.
+Use the grouping preset to preview fresh assignments against that selection before
+running Group Analysis. The canonical headless journey in
+[`test_workspace_lifecycle.py`](../../tests/test_workspace_lifecycle.py) compares the saved
+configuration, analysis payload, diagnostics and export rows in fresh processes.
 
 ## 4. Core runtime flows
 

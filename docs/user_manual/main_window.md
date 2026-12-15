@@ -21,6 +21,26 @@ read or is unsupported, 1 indicates an unexpected error, and 130 means
 validation was interrupted. The command reads only the workspace file. Opening
 it in Reports checks whether its referenced inputs are still available and match.
 
+### Open a workspace and check inputs from the command line
+
+```sh
+PYTHONPATH=src python -B -m metroliza.app.cli open-workspace "analysis.metroliza-workspace"
+```
+
+This command checks the inputs and opens a session in memory. It runs no analysis and
+writes no workspace. Exit 0 means the inputs matched or you explicitly accepted changes.
+Exit 2 means the file or a selection needs attention. Exit 1 indicates an unexpected
+error and 130 means interruption. Add `--json` for the status, diagnostic codes by input and guidance.
+Like CLI preflight, folder checks cover built-in PDF reports without loading parser
+plugins. If you saved a folder with additional parser formats, open it in Reports
+with those parsers enabled to check the same set of files.
+
+Use `--database PATH` or `--source PATH` with an absolute path to an unchanged copy.
+If you intend to use the current contents of **all changed inputs at their saved paths**,
+run the command again with `--accept-changed-inputs`. Results may differ. This choice
+applies to this run only. It cannot approve a missing, unreadable or still-changing
+input, a file in place of a folder, or a mismatched replacement.
+
 ### Inspect a workspace format from the command line
 
 Use this from a source checkout to check which format version a workspace uses
@@ -226,10 +246,11 @@ database before starting another report operation. An idle export form can stay 
 with its current settings.
 Closing the main window requests cancellation and waits for the worker.
 
-**File** opens an existing database or chooses a report folder. Recent databases and
-report folders are stored locally (up to eight each, most recent first); hover for the full
-path. Missing entries are removed with guidance to select their new location. **Clear recent
-lists** clears both lists. **Exit** uses the normal close guards. Recent paths are excluded
+**File** opens a workspace or database and lets you choose a report folder. Recent
+workspaces, databases and report folders are stored locally (up to eight each, most recent
+first). Hover for the full path. Opening a recent workspace checks the inputs again.
+Missing entries are removed with guidance to select their new location. **Clear recent
+lists** clears all three lists. **Exit** uses the normal close guards. Recent paths are excluded
 from diagnostic support exports.
 
 **CSV Summary**, **Industrial Data**, **Realtime Monitor** and **Parser Profiles** keep
@@ -240,15 +261,20 @@ for the current database. **Help** provides manuals, release notes and support a
 ## Move or copy a saved Reports workspace
 
 Use **File → Save workspace…** to save the Reports source and database locations,
-the current page, and any Reports grouping rule draft. A workspace also saves
-**Only NOK measurements** when that is the sole applied filter for the whole
-Reports database. Opening that workspace shows the saved filter in Export for
+the current page, and any Reports grouping rule draft. For the whole Reports database,
+you can save an **Axis** selection or **Only NOK measurements** as the sole applied filter.
+An axis selection also saves the local export preset, chart options, dashboard style
+and Group Analysis settings. For NOK these options are saved with a grouping draft.
+Choose local output and use grouping rules for this workflow. Choose the output filename
+on the machine where you export. Opening the workspace shows the saved filter in Export for
 the verified database. If Export is open on another database, close Export and
 open the workspace again. In an Export window already using the saved database,
 close the filter and grouping editors and clear applied grouping before reopening.
 If the database changes while the restored filter is active, reopen the workspace
-with an unchanged input or apply the filter again to the current database.
+and review the change or apply the filter again to the current database.
 Save other filters as presets. Preview and apply reopened grouping drafts again.
+After relinking, save the workspace again to keep the new locations. If a replacement
+save is interrupted before publication, reopen the previous file and retry the save.
 For a portable workspace,
 save the file beside your report folder or archive and SQLite database. You can
 also keep those items in subfolders. Finish any work using the database before
@@ -260,18 +286,21 @@ you to locate each file.
 Sources or databases outside that folder and paths with names that cannot be
 used on both Windows and Linux are saved as machine-specific absolute locations.
 All new workspaces use the version 3 content check for relative and absolute
-paths. When opening a workspace, Metroliza asks you to locate an input if its
-path belongs to the other operating system, if it is missing, or if its contents
-have changed since saving. Choose the original or an unchanged copy.
-Metroliza can still open older workspace files. Save a workspace again to use
-the current content check. A workspace with a saved NOK filter requires support
-for workspace version 4. Location and grouping-only files use version 3.
+paths. A notice identifies verified machine-specific paths. If an input is missing
+or its path belongs to another operating system, locate the original or an unchanged copy.
+If an input has changed, **Cancel** leaves the current session alone. Choose
+**Locate another copy** to keep the original analysis inputs. If the database has
+received new reports and you want to include them, choose **Use current content**.
+Results may differ. The workspace stays marked as changed until you save it.
+The next successful save records the new input identity.
+Metroliza also checks the contents of inputs for older workspace files. A workspace
+with an axis selection or saved export options requires version 5 support. The NOK
+filter alone uses version 4. Location and grouping-only files use version 3.
 
 Opening may take longer for a large report folder or database. The content check
 reads the database file and any non-empty SQLite write-ahead log. A checkpoint
 can change those files even when the report rows stay the same. If that affects
-reopening or copying, select the verified original inputs in Reports and save
-a fresh workspace once the inputs are idle.
+reopening or copying, wait until the inputs are idle and review the change before saving.
 
 The workspace file holds references and configuration. Your reports and database
 stay in their own files, and credentials stay in their own settings. Share the

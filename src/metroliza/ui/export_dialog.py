@@ -485,6 +485,7 @@ class ExportDialog(QDialog):
         self.filter_state = None
         self._typed_report_scope = None
         self.workspace_filter_source = None
+        self.workspace_preview_pending = False
         self.df_for_grouping = None
         self._grouping_rule_source = None
         self._report_grouping_draft = None
@@ -1938,6 +1939,7 @@ class ExportDialog(QDialog):
         self.set_filter_state(filter_state)
         self.set_filter_applied(filter_state)
         self.workspace_filter_source = source
+        self.workspace_preview_pending = True
 
     def _active_workspace_filter_source(self):
         return getattr(self, "workspace_filter_source", None) if self._scope_mode() == _WHOLE_DATABASE else None
@@ -1996,6 +1998,7 @@ class ExportDialog(QDialog):
 
     def set_grouping_applied(self, applied):
         try:
+            self.workspace_preview_pending = False
             self._grouping_applied = bool(applied)
             if applied:
                 self.select_group_label.setText("Applied")
@@ -2039,6 +2042,60 @@ class ExportDialog(QDialog):
         except Exception as e:
             self.log_and_exit(e)
 
+    def _export_option_values(self):
+        violin_input = self.violin_plot_min_samplesize.text()
+        summary_scale_input = self.summary_plot_scale.text()
+        selected_preset = self._base_preset_id(self._active_preset())
+        return dict(
+            selected_preset=selected_preset,
+            export_type=self.export_type_combobox.currentText(),
+            export_target=self._selected_export_target(),
+            sorting_parameter=self.sort_measurements_combobox.currentText(),
+            violin_input=violin_input,
+            summary_scale_input=summary_scale_input,
+            hide_ok_results=self.hide_ok_results_checkbox.isChecked(),
+            generate_html_dashboard=(
+                self.generate_html_dashboard_checkbox.isChecked()
+                or self._is_html_dashboard_only()
+                or self._grouping_is_applied()
+            ),
+            include_industrial_context=(
+                self.include_industrial_context_checkbox.isChecked()
+                if hasattr(self, "include_industrial_context_checkbox")
+                else False
+            ),
+            group_analysis_level=self._selected_group_analysis_level(),
+            group_analysis_scope=self._selected_group_analysis_scope(),
+            dashboard_visual_settings=getattr(self, "dashboard_visual_settings", None),
+        )
+
+    def workspace_export_options(self):
+        """Freeze only the local options, without requiring an output filename."""
+        from metroliza.exporting.contracts import validate_export_options
+
+        if self._preset_pending() or self._first_chart_error_field() is not None:
+            raise ValueError("Apply the preset and correct the chart settings before saving the workspace.")
+        if self._grouping_is_applied() and self._grouping_rule_source is None:
+            raise ValueError("Use grouping rules or clear manual grouping before saving this analysis.")
+        return validate_export_options(build_export_options_payload(**self._export_option_values()))
+
+    def restore_workspace_options(self, options):
+        """Apply verified settings to this dialog only. Do not write user preferences."""
+        self.preset_combobox.setCurrentIndex(self.preset_combobox.findData(options.preset))
+        self._applied_preset = self._requested_preset()
+        self.export_type_combobox.setCurrentText(options.export_type.title())
+        self.sort_measurements_combobox.setCurrentText("Date" if options.sorting_parameter == "date" else "Sample #")
+        self.violin_plot_min_samplesize.setText(str(options.violin_plot_min_samplesize))
+        self.summary_plot_scale.setText(str(options.summary_plot_scale))
+        self.hide_ok_results_checkbox.setChecked(options.hide_ok_results)
+        self.include_google_sheets_checkbox.setChecked(False)
+        if hasattr(self, "include_industrial_context_checkbox"):
+            self.include_industrial_context_checkbox.setChecked(False)
+        self._html_dashboard_preference = options.generate_html_dashboard
+        self.dashboard_visual_settings = options.dashboard_visual_settings
+        self._sync_html_dashboard_only_state()
+        self._preview_selected_preset()
+
     def _build_export_request(self):
         """Freeze the selected report scope and all output settings."""
         if self._preset_pending():
@@ -2061,34 +2118,12 @@ class ExportDialog(QDialog):
             blocker = self.typed_report_filter_blocker()
             if blocker:
                 raise ValueError(blocker)
-        violin_input = self.violin_plot_min_samplesize.text()
-        summary_scale_input = self.summary_plot_scale.text()
-        selected_preset = self._base_preset_id(self._active_preset())
         request = build_validated_export_request(
             db_file=str(batch.database) if batch is not None else self.db_file,
             excel_file=self.excel_file,
-            selected_preset=selected_preset,
-            export_type=self.export_type_combobox.currentText(),
-            export_target=self._selected_export_target(),
-            sorting_parameter=self.sort_measurements_combobox.currentText(),
-            violin_input=violin_input,
-            summary_scale_input=summary_scale_input,
-            hide_ok_results=self.hide_ok_results_checkbox.isChecked(),
-            generate_html_dashboard=(
-                self.generate_html_dashboard_checkbox.isChecked()
-                or self._is_html_dashboard_only()
-                or self._grouping_is_applied()
-            ),
-            include_industrial_context=(
-                self.include_industrial_context_checkbox.isChecked()
-                if hasattr(self, "include_industrial_context_checkbox")
-                else False
-            ),
             filter_query=self.filter_query if batch is None and typed is None else None,
             grouping_df=grouping_df,
-            group_analysis_level=self._selected_group_analysis_level(),
-            group_analysis_scope=self._selected_group_analysis_scope(),
-            dashboard_visual_settings=getattr(self, "dashboard_visual_settings", None),
+            **self._export_option_values(),
         )
         request = replace(request, application_version=VERSION_LABEL,
                           workspace_filter_source=self._active_workspace_filter_source())

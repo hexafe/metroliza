@@ -1049,7 +1049,7 @@ def test_file_menu_recent_acceptance_guards_and_clear(window, tmp_path, monkeypa
         "Open database…", "Back up Reports database…", "Restore database copy…", "Choose report folder…",
         "Save workspace…", "Open workspace…",
         "Analysis history…", "Verify results bundle…", "Record analysis history",
-        "Recent databases", "Recent report folders",
+        "Recent workspaces", "Recent databases", "Recent report folders",
         "Clear recent lists", "", "Exit",
     ]
     database = tmp_path / "accepted.sqlite"
@@ -1256,9 +1256,19 @@ def _open_workspace_menu(window, app, monkeypatch, *paths):
     from metroliza.ui import workspace_files
 
     paths = iter(paths)
-    monkeypatch.setattr(workspace_files.QFileDialog, "getOpenFileName", lambda *_: (str(next(paths)), ""))
+    unexpected = []
+
+    def choose(_parent, title, *_args):
+        path = next(paths, None)
+        if path is None:
+            unexpected.append(title)
+            return "", ""
+        return str(path), ""
+
+    monkeypatch.setattr(workspace_files.QFileDialog, "getOpenFileName", choose)
     window.open_workspace_action.trigger()
     wait_until(app, lambda: window._workspace_files().task is None)
+    assert not unexpected
 
 
 def _keep_workspace_draft(editor):
@@ -1267,6 +1277,111 @@ def _keep_workspace_draft(editor):
     editor.rules_table.item(0, 1).setText("#aAbBcC")
     editor.rules_table.item(0, 2).setText('Reference = "001"')
     _click_rule_button(editor, "Keep draft")
+
+
+def test_recent_workspace_reuses_verified_open_and_session_dirty_state(window, app, tmp_path, monkeypatch):
+    from metroliza.app import workspace_file
+    from metroliza.app.recent_locations import RecentLocations
+    from metroliza.app.workspace_session import WorkspaceSession
+    from metroliza.shared.filter_state import FilterState
+    from metroliza.ui import workspace_files
+
+    database = _create_workspace_reports(tmp_path, "axis.sqlite", ("A", "B"))
+    assert window.set_db_file(str(database))
+    window.launch_export_dialog(whole_database=True)
+    export = window.export_dialog
+    selection = FilterState(ax_values=("X",))
+    export.set_filter_query(workspace_file.workspace_filter_query(selection))
+    export.set_filter_state(selection)
+    export.export_type_combobox.setCurrentText("Scatter")
+    export.summary_plot_scale.setText("4")
+    saved = tmp_path / "axis.metroliza-workspace"
+    _save_workspace_menu(window, app, monkeypatch, saved)
+    commands = window._workspace_files()
+    assert isinstance(commands.session, WorkspaceSession)
+    assert isinstance(window.recent_locations, RecentLocations)
+    assert not commands.dirty
+    assert window.recent_locations.paths("workspaces") == [str(saved)]
+    assert window.recent_workspace_menu.actions()[0].toolTip() == str(saved)
+
+    export.export_type_combobox.setCurrentText("Line")
+    assert commands.dirty
+    export.clear_filters()
+    export.summary_plot_scale.setText("0")
+    opened = []
+    read = workspace_file.read_workspace
+
+    def observe_read(path):
+        opened.append(Path(path))
+        return read(path)
+
+    monkeypatch.setattr(workspace_file, "read_workspace", observe_read)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.No)
+    window.recent_workspace_menu.actions()[0].trigger()
+    assert not opened and commands.task is None and commands.dirty
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
+    window.recent_workspace_menu.actions()[0].trigger()
+    wait_until(app, lambda: commands.task is None)
+    assert opened == [saved]
+    assert export.filter_state == selection
+    assert export.export_type_combobox.currentText() == "Scatter"
+    assert export.summary_plot_scale.text() == "4"
+    assert not commands.dirty
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkspaceSession, "is_dirty", lambda *_: True)
+        assert commands.dirty
+
+    database.rename(tmp_path / "moved.sqlite")
+    prompts = []
+
+    def cancel_relink(_parent, title, *_args):
+        prompts.append(title)
+        return "", ""
+
+    monkeypatch.setattr(workspace_files.QFileDialog, "getOpenFileName", cancel_relink)
+    previous = commands.session
+    window.recent_workspace_menu.actions()[0].trigger()
+    wait_until(app, lambda: commands.task is None)
+    assert opened == [saved, saved] and prompts == ["Locate axis.sqlite"]
+    assert commands.session is previous and not database.exists()
+    window.clear_recent_action.trigger()
+    assert not window.recent_locations.paths("workspaces")
+    assert not window.recent_workspace_menu.isEnabled()
+
+
+@pytest.mark.parametrize("with_options", [True, False])
+def test_restoring_rule_preview_preserves_analysis_intent_until_apply(
+    window, app, tmp_path, monkeypatch, with_options,
+):
+    from metroliza.app.workspace_file import read_workspace, write_workspace
+    from metroliza.exporting.contracts import ExportOptions, validate_export_options
+    from metroliza.reports.db import SQLiteFileBinding
+    from metroliza.reports.report_grouping_rules import ReportGroupRule, ReportGroupingPreset
+    from metroliza.shared.filter_state import FilterState
+    from metroliza.ui.workspace_context import WorkspaceSnapshot
+
+    database = _create_workspace_reports(tmp_path, "axis.sqlite", ("A", "B"))
+    saved = tmp_path / "rule.metroliza-workspace"
+    draft = ReportGroupingPreset("Groups", (
+        ReportGroupRule("1" * 32, "Batch A", "#336699", 'Reference = "A"'),
+        ReportGroupRule("2" * 32, "Batch B", "#995522", 'Reference = "B"'),
+    ))
+    options = validate_export_options(ExportOptions(
+        group_analysis_level="standard", generate_html_dashboard=True, export_type="scatter",
+    )) if with_options else None
+    write_workspace(
+        saved, WorkspaceSnapshot(1, None, str(database)), "reports",
+        report_grouping_draft=draft, database_binding=SQLiteFileBinding.capture(database),
+        report_filter=FilterState(ax_values=("X",)), export_options=options,
+    )
+    _open_workspace_menu(window, app, monkeypatch, saved)
+    export = window.export_dialog
+    assert export.get_report_grouping_draft() == draft and export.df_for_grouping is None
+    assert not window._workspace_files().dirty
+    copy = tmp_path / "copy.metroliza-workspace"
+    _save_workspace_menu(window, app, monkeypatch, copy)
+    assert read_workspace(copy).export_options == options
+    assert not window._workspace_files().dirty
 
 
 @pytest.mark.parametrize("close_export", (False, True), ids=("existing_export", "fresh_export"))
@@ -1851,6 +1966,7 @@ def test_workspace_menu_opens_copied_folder_without_relink(window, app, tmp_path
 
 
 def test_workspace_menu_rejects_an_edited_absolute_database(window, app, tmp_path, monkeypatch):
+    monkeypatch.setattr(window._workspace_files(), "_changed_input_choice", lambda _issue: "locate")
     database = _create_workspace_reports(tmp_path, "original.sqlite", ("Original",))
     other = _create_workspace_reports(tmp_path, "current.sqlite", ("Current",))
     documents = tmp_path / "documents"
@@ -1949,6 +2065,7 @@ def test_workspace_menu_relinks_foreign_absolute_database_in_a_copied_folder(win
         wait_until(app, lambda: window._workspace_files().task is None)
 
     # A native path with the recorded identity still needs its contents checked.
+    monkeypatch.setattr(window._workspace_files(), "_changed_input_choice", lambda _issue: "locate")
     different_stat = different.stat()
     wire["state"]["database"] = {
         **saved_database, "path": str(different), "device": different_stat.st_dev, "inode": different_stat.st_ino,
@@ -2005,19 +2122,24 @@ def test_workspace_menu_relinks_foreign_absolute_database_in_a_copied_folder(win
 
 
 def test_workspace_menu_round_trips_rule_draft_without_reusing_applied_assignments(window, app, tmp_path, monkeypatch):
-    from metroliza.app.workspace_file import read_workspace
+    from metroliza.app.workspace_file import read_workspace, write_workspace
     from metroliza.reports.report_query_service import build_measurement_filter_query
     from metroliza.tabular.contracts import GroupingAssignment
 
     database = _create_workspace_reports(tmp_path, "grouping.sqlite", ("001", "1"))
     assert window.set_db_file(str(database))
     window._show_workspace_page("reports")
-    legacy = tmp_path / "documents" / "legacy.metroliza-workspace"
-    legacy.parent.mkdir()
-    _save_workspace_menu(window, app, monkeypatch, legacy)
-    legacy_payload = json.loads(legacy.read_bytes())
-    legacy_payload["version"] = 1
-    legacy.write_text(json.dumps(legacy_payload), encoding="utf-8")
+    (tmp_path / "documents").mkdir()
+
+    def open_matching_legacy(name):
+        # Manual grouping can refresh the schema. Each v1 fixture must describe
+        # the actual file at open time, even when the inode hasn't changed.
+        legacy = tmp_path / "documents" / name
+        write_workspace(legacy, window.workspace_context.snapshot, "reports")
+        legacy_payload = json.loads(legacy.read_bytes())
+        legacy_payload["version"] = 1
+        legacy.write_text(json.dumps(legacy_payload), encoding="utf-8")
+        _open_workspace_menu(window, app, monkeypatch, legacy)
 
     window.launch_export_dialog(whole_database=True)
     export = window.export_dialog
@@ -2064,7 +2186,7 @@ def test_workspace_menu_round_trips_rule_draft_without_reusing_applied_assignmen
     _edit_workspace_grouping(app, export, apply)
     assert [(row.report_id, row.group) for row in export.df_for_grouping] == [(2, "POPULATION")]
 
-    _open_workspace_menu(window, app, monkeypatch, legacy)
+    open_matching_legacy("before-rule-reset.metroliza-workspace")
     assert window.report_grouping_draft is None
     assert not export._grouping_is_applied()
     assert export.df_for_grouping is None
@@ -2077,7 +2199,7 @@ def test_workspace_menu_round_trips_rule_draft_without_reusing_applied_assignmen
     manual = (GroupingAssignment(report_id=2, group="Manual"),)
     export.set_df_for_grouping(manual)
     export.set_grouping_applied(True)
-    _open_workspace_menu(window, app, monkeypatch, legacy)
+    open_matching_legacy("before-manual-reset.metroliza-workspace")
     assert export.df_for_grouping is manual
 
 
@@ -2243,6 +2365,9 @@ def test_recent_store_bounded_validated_and_windows_dedup(tmp_path):
     assert store.paths("databases")[0] == "c:/reports/9.DB"
     assert store.paths("databases")[-1] == "C:/Reports/2.db"
     assert RecentLocations(settings, windows=True).paths("databases") == store.paths("databases")
+    store.record("workspaces", r"C:\Reports\Project.metroliza-workspace")
+    store.record("workspaces", "c:/reports/project.metroliza-workspace")
+    assert store.paths("workspaces") == ["c:/reports/project.metroliza-workspace"]
     for bad in (None, 12, {"path": "/private"}, "relative.db", "https://host/file.db"):
         settings.setValue("metroliza_recent/v1/databases", bad)
         assert store.paths("databases") == []
@@ -2250,6 +2375,7 @@ def test_recent_store_bounded_validated_and_windows_dedup(tmp_path):
     assert store.paths("databases") == ["C:/valid.db"]
     settings.setValue("metroliza_recent/_schema_version", 99)
     assert store.paths("databases") == []
+    assert store.paths("workspaces") == []
 
 
 def test_recent_paths_absent_from_incident_export(window, tmp_path):
