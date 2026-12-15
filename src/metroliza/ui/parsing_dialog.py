@@ -1861,6 +1861,11 @@ class ReportsWorkspace(_ReportOperations, QWidget):
         super().__init__(parent)
         self._initialize_report_operations(external_context=True)
         self.layout.setContentsMargins(0, 0, 0, 0)
+        # Let the grid measure the wrapped status at the available width. Its
+        # preferred height at a narrow width would force the whole page to scroll.
+        policy = self.readiness_label.sizePolicy()
+        policy.setVerticalPolicy(policy.Policy.Preferred)
+        self.readiness_label.setSizePolicy(policy)
 
 
 class ParsingDialog(_ReportOperations, QDialog):

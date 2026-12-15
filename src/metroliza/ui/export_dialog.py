@@ -989,19 +989,16 @@ class ExportDialog(QDialog):
             self.last_result_row = LastResultRow(self, "Last export")
             self.layout.addWidget(self.last_result_row)
 
-            footer_layout = QHBoxLayout()
-            footer_layout.setContentsMargins(0, 0, 0, 0)
+            from metroliza.ui.workflow_accessibility import action_footer
+
             self.save_recipe_button = QPushButton("Zapisz jako recepturę")
             self.save_recipe_button.clicked.connect(self._save_as_recipe)
             self.stop_export_button = QPushButton("Stop export")
             self.stop_export_button.clicked.connect(self._stop_active_export)
             self.stop_export_button.hide()
-            footer_layout.addWidget(self.save_recipe_button)
-            footer_layout.addStretch(1)
-            footer_layout.addWidget(self.stop_export_button)
-            footer_layout.addWidget(self.close_button)
-            footer_layout.addWidget(self.export_button)
-            self.layout.addLayout(footer_layout)
+            self.layout.addLayout(action_footer(
+                self.save_recipe_button, self.stop_export_button, self.close_button, self.export_button,
+            ))
 
             self.setLayout(self.layout)
             self._apply_window_size_constraints()

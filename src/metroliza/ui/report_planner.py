@@ -28,7 +28,7 @@ PLANNER_ACTION_STYLE = "QPushButton { padding: 3px 9px; min-height: 1.4em; }"
 # The planner's own toolbar is slimmer so its three control rows stay within the
 # compact (720x480) shell; the host's primary actions keep PLANNER_ACTION_STYLE.
 PLANNER_TOOLBAR_STYLE = (
-    "QPushButton { padding: 1px 6px; min-height: 18px; }"
+    "QPushButton { padding: 1px 6px; min-height: 1.3em; }"
     "QLineEdit, QComboBox { min-height: 18px; padding-top: 1px; padding-bottom: 1px; }"
 )
 COMPACT_WIDTH = 850

@@ -3,7 +3,7 @@ import weakref
 
 from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QObject, Qt
-from PyQt6.QtWidgets import QApplication, QFrame, QScrollArea, QWidget
+from PyQt6.QtWidgets import QApplication, QFormLayout, QFrame, QHBoxLayout, QScrollArea, QWidget
 
 
 def restore_focus(target, *, closing=None):
@@ -38,6 +38,25 @@ def return_focus_on_close(dialog, invoker):
         dialog._workflow_focus = _DialogFocus(dialog, invoker)
     else:
         dialog._workflow_focus.invoker = weakref.ref(invoker)
+
+
+def action_footer(secondary, *actions):
+    """Wrap the trailing actions below the secondary button when captions need more room."""
+    trailing = QHBoxLayout()
+    # Qt compares the two column widths without the inter-column gap when
+    # deciding to wrap. Include the gap in the trailing row's own minimum.
+    trailing.addSpacing(8)
+    trailing.addStretch(1)
+    for button in actions:
+        trailing.addWidget(button)
+    footer = QFormLayout()
+    footer.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+    footer.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    footer.setHorizontalSpacing(0)
+    footer.setVerticalSpacing(8)
+    trailing.setSpacing(8)
+    footer.addRow(secondary, trailing)
+    return footer
 
 
 class WorkflowBody(QWidget):

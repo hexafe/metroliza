@@ -600,13 +600,15 @@ class DataGrouping(QDialog):
         """
 
         try:
-            from metroliza.ui.workflow_accessibility import WorkflowBody, scrollable_body
+            from metroliza.ui.workflow_accessibility import action_footer, scrollable_body
 
             outer = QtWidgets.QVBoxLayout(self)
             outer.setContentsMargins(0, 0, 0, 0)
             outer.setSpacing(0)
             attach_help_menu_to_layout(outer, self, [("Grouping manual", 'export_grouping')])
-            body = WorkflowBody()
+            # Let the grid account for wrapped summaries and the list viewport
+            # when the footer takes a second row at large text sizes.
+            body = QtWidgets.QWidget()
             self.layout = QGridLayout(body)
             self.layout.setContentsMargins(10, 10, 10, 10)
             self.layout.setHorizontalSpacing(8)
@@ -670,13 +672,7 @@ class DataGrouping(QDialog):
             actions_row_two.addStretch(1)
             self.layout.addLayout(actions_row_two, 5, 0, 1, 4)
 
-            final_row = QtWidgets.QHBoxLayout()
-            final_row.setContentsMargins(0, 0, 0, 0)
-            final_row.setSpacing(8)
-            final_row.addStretch(1)
-            final_row.addWidget(self.dont_use_grouping_button)
-            final_row.addWidget(self.cancel_button)
-            final_row.addWidget(self.use_grouping_button)
+            final_row = action_footer(self.dont_use_grouping_button, self.cancel_button, self.use_grouping_button)
             outer.addWidget(scrollable_body(body, "Report group assignments"), 1)
             final_row.setContentsMargins(10, 4, 10, 10)
             outer.addLayout(final_row)
