@@ -69,6 +69,7 @@ class _SourceFormSnapshot:
     record_key: str
     timestamp_column: str
     order_by_enabled: bool
+    is_enabled: bool
 
     def draft_values(self) -> tuple[object, ...]:
         """Return editable values without the profile-navigation key."""
@@ -85,6 +86,7 @@ class _SourceFormSnapshot:
             self.record_key,
             self.timestamp_column,
             self.order_by_enabled,
+            self.is_enabled,
         )
 
 
@@ -131,6 +133,7 @@ class IndustrialSourceProfilesDialog(QDialog):
         self.columns_edit = QLineEdit()
         self.record_key_edit = QLineEdit()
         self.timestamp_column_edit = QLineEdit()
+        self.approval_checkbox = QCheckBox("Approve read-only access on save")
         self.order_by_checkbox = QCheckBox("Use server-side ORDER BY")
         self.order_by_checkbox.setChecked(True)
         self.order_by_checkbox.setToolTip(
@@ -192,6 +195,7 @@ class IndustrialSourceProfilesDialog(QDialog):
         form.addRow("Record key / paging column", self.record_key_edit)
         form.addRow("Timestamp column", self.timestamp_column_edit)
         form.addRow("Server ordering", self.order_by_checkbox)
+        form.addRow("Source approval", self.approval_checkbox)
 
         self.form_scroll = QScrollArea()
         self.form_scroll.setWidgetResizable(True)
@@ -410,6 +414,7 @@ class IndustrialSourceProfilesDialog(QDialog):
         self.record_key_edit.setText(profile.default_pagination_column or "")
         self.timestamp_column_edit.setText(profile.timestamp_column or "")
         self.order_by_checkbox.setChecked(profile.order_by_enabled)
+        self.approval_checkbox.setChecked(profile.is_enabled)
         self.status_label.setText(f"Editing production source: {profile.profile_name}")
 
     def on_database_type_changed(self) -> None:
@@ -450,7 +455,8 @@ class IndustrialSourceProfilesDialog(QDialog):
             widget.clear()
         self.port_spin.setValue(1433 if self.db_type_combo.currentData() == "mssql" else 3306)
         self.order_by_checkbox.setChecked(True)
-        self.status_label.setText("New production source profile.")
+        self.approval_checkbox.setChecked(True)
+        self.status_label.setText("New production source. Review before saving or clear approval to save a disabled draft.")
 
     def save_source(self) -> None:
         try:
@@ -510,6 +516,7 @@ class IndustrialSourceProfilesDialog(QDialog):
             record_key=self.record_key_edit.text(),
             timestamp_column=self.timestamp_column_edit.text(),
             order_by_enabled=self.order_by_checkbox.isChecked(),
+            is_enabled=self.approval_checkbox.isChecked(),
         )
 
     def _capture_committed_form_state(self) -> None:
@@ -560,6 +567,7 @@ class IndustrialSourceProfilesDialog(QDialog):
         self.record_key_edit.setText(committed.record_key)
         self.timestamp_column_edit.setText(committed.timestamp_column)
         self.order_by_checkbox.setChecked(committed.order_by_enabled)
+        self.approval_checkbox.setChecked(committed.is_enabled)
 
     def _discard_draft_if_allowed(self, *, title: str, message: str) -> bool:
         if self._discard_gate_active:
@@ -609,6 +617,8 @@ class IndustrialSourceProfilesDialog(QDialog):
                 "Fetch to cache or Fetch to CSV Summary."
             )
         )
+        if not profile.is_enabled:
+            next_step = "Disabled. Review and enable before live access. " + next_step
         return f"Saved production source: {profile.profile_name}. {next_step}"
 
     def profile_from_form(self) -> IndustrialSourceProfile:
@@ -628,8 +638,8 @@ class IndustrialSourceProfilesDialog(QDialog):
             allowed_columns=columns,
             timestamp_column=self.timestamp_column_edit.text().strip() or None,
             default_pagination_column=self.record_key_edit.text().strip() or None,
-            is_enabled=True,
             order_by_enabled=self.order_by_checkbox.isChecked(),
+            is_enabled=self.approval_checkbox.isChecked(),
         )
 
     def _columns_from_form(self) -> tuple[str, ...]:

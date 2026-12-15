@@ -271,6 +271,28 @@ bounded internal modules without changing DOM/storage contracts or requiring a f
    saved rows without an explicit all-or-nothing contract.
 5. Dynamic fields remain available through filtering, grouping, dashboard, and export contracts.
 
+#### Industrial cache boundaries (#940)
+
+* `industrial_source_config` records approval as a YAML comment containing the
+  SHA-256 of the sorted safe YAML mapping of one alias and its complete entry.
+  It preserves the Oznak mapping shape. Missing or stale approval and explicit
+  false flags disable live use. This assumes trusted local configuration and
+  database writers. The digest provides change detection only. Access, live
+  export and queued fetch workers recheck file-backed approvals at dispatch. The sync
+  worker compares the selected configuration with the enabled repository
+  record before calling the adapter.
+* Oznak guided predicates are SQL acquisition constraints. MySQL and MSSQL
+  cannot promise #931 Unicode, blank and invalid-value semantics. Reject typed
+  documents at this boundary. Apply them to the scoped SQLite view through
+  `tabular_typed_filter` and the shared evaluator. The main database and WAL
+  revisions bind preview to execution. The view owner removes the view,
+  leaving the source database intact.
+* New standalone targets carry `app_schema.industrial_cache_only=1` through
+  SQLite backup. Bootstrap omits the two report-link tables and their indexes
+  while there is no report schema. Legacy and paired databases retain their
+  existing schema. See the [operator procedure](../user_manual/industrial_data.md)
+  and [offline acceptance checks](../../tests/test_industrial_acceptance_940.py).
+
 ### 4.7 Realtime monitoring
 
 1. Source pollers/replay readers produce validated samples in bounded batches.

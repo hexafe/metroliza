@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import re
 from collections import OrderedDict
 from collections.abc import Sequence
 from io import StringIO
@@ -41,14 +43,16 @@ def load_source_profiles_from_config(config_path: str | Path) -> list[Industrial
     path = Path(config_path).expanduser()
     if not path.exists():
         return []
-    payload = _read_config_payload(path)
+    approvals: set[str] = set()
+    payload = _read_config_payload(path, approvals)
     databases = _databases_mapping(payload, path)
     profiles: list[IndustrialSourceProfile] = []
     for alias, entry in databases.items():
         if not isinstance(entry, Mapping):
             raise IndustrialSourceConfigError(f"Profile '{alias}' in '{path}' must be a mapping.")
         _raise_if_sensitive(entry, profile_alias=str(alias), path=path)
-        profiles.append(_profile_from_entry(str(alias), entry, path=path))
+        reviewed = _approval_digest(str(alias), entry) in approvals
+        profiles.append(_profile_from_entry(str(alias), entry, path=path, reviewed=reviewed))
     return profiles
 
 
@@ -60,9 +64,13 @@ def save_source_profiles_to_config(
 
     path = Path(config_path).expanduser()
     databases: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
+    approvals = set()
     for profile in profiles:
-        databases[profile.profile_key] = source_profile_to_config_entry(profile)
-    _write_config_payload(path, {CONFIG_ROOT_KEY: databases})
+        entry = source_profile_to_config_entry(profile)
+        databases[profile.profile_key] = entry
+        if profile.is_enabled:
+            approvals.add(_approval_digest(profile.profile_key, entry))
+    _write_config_payload(path, {CONFIG_ROOT_KEY: databases}, approvals)
 
 
 def upsert_source_profile_in_config(
@@ -73,8 +81,9 @@ def upsert_source_profile_in_config(
 
     path = Path(config_path).expanduser()
     payload: dict[str, Any]
+    approvals: set[str] = set()
     if path.exists():
-        payload = dict(_read_config_payload(path))
+        payload = dict(_read_config_payload(path, approvals))
         databases = OrderedDict(_databases_mapping(payload, path))
     else:
         payload = {}
@@ -87,7 +96,9 @@ def upsert_source_profile_in_config(
         existing=existing if isinstance(existing, Mapping) else None,
     )
     payload[CONFIG_ROOT_KEY] = databases
-    _write_config_payload(path, payload)
+    if profile.is_enabled:
+        approvals.add(_approval_digest(profile.profile_key, databases[profile.profile_key]))
+    _write_config_payload(path, payload, approvals)
 
 
 def import_source_profiles_to_repository(
@@ -134,6 +145,7 @@ def source_profile_to_config_entry(
 
     entry: dict[str, Any] = {}
     if existing:
+        _raise_if_sensitive(existing, profile_alias=profile.profile_key, path=Path("config"))
         entry.update(
             {
                 str(key): value
@@ -166,10 +178,17 @@ def source_profile_to_config_entry(
         entry["pagination_column"] = profile.default_pagination_column
     else:
         entry.pop("pagination_column", None)
+    # Preserve the Oznak shape of existing approved profiles. A veto wins on import.
+    for flag in ("enabled", "reviewed", "is_enabled"):
+        if flag in entry:
+            entry[flag] = profile.is_enabled
+    if not profile.is_enabled:
+        entry["enabled"] = False
     if not profile.order_by_enabled:
         entry["order_by_enabled"] = False
     else:
         entry.pop("order_by_enabled", None)
+    _raise_if_sensitive(entry, profile_alias=profile.profile_key, path=Path("config"))
     return entry
 
 
@@ -238,6 +257,8 @@ def build_source_profile(
         normalized_port = int(port)
     if normalized_port < 1 or normalized_port > 65535:
         raise IndustrialSourceConfigError("Production database port must be between 1 and 65535.")
+    if type(is_enabled) is not bool:
+        raise IndustrialSourceConfigError("Source approval must be true or false.")
     if type(order_by_enabled) is not bool:
         raise IndustrialSourceConfigError("Server ORDER BY setting must be true or false.")
 
@@ -280,7 +301,7 @@ def build_source_profile(
     )
 
 
-def _profile_from_entry(alias: str, entry: Mapping[str, Any], *, path: Path) -> IndustrialSourceProfile:
+def _profile_from_entry(alias: str, entry: Mapping[str, Any], *, path: Path, reviewed: bool) -> IndustrialSourceProfile:
     missing = [key for key in _PROFILE_REQUIRED_KEYS if key not in entry]
     if missing:
         raise IndustrialSourceConfigError(
@@ -298,6 +319,10 @@ def _profile_from_entry(alias: str, entry: Mapping[str, Any], *, path: Path) -> 
         allowed_columns=entry.get("allowed_columns") if "allowed_columns" in entry else (),
         timestamp_column=entry.get("timestamp_column"),
         default_pagination_column=entry.get("pagination_column"),
+        is_enabled=all([
+            _bool_config_value(entry.get(key, True), profile_alias=alias, key=key, path=path)
+            for key in ("enabled", "is_enabled", "reviewed")
+        ]) and reviewed,
         order_by_enabled=_bool_config_value(
             entry.get("order_by_enabled", True),
             profile_alias=alias,
@@ -307,9 +332,18 @@ def _profile_from_entry(alias: str, entry: Mapping[str, Any], *, path: Path) -> 
     )
 
 
-def _read_config_payload(path: Path) -> Mapping[str, Any]:
+def _approval_digest(alias, entry):
+    # YAML comments preserve the connector's strict database mapping. This is
+    # a change detector for a trusted local config, not an authentication key.
+    canonical = yaml.safe_dump({alias: _plain_data(entry)}, sort_keys=True)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _read_config_payload(path: Path, approvals: set[str]) -> Mapping[str, Any]:
     try:
-        payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        payload = yaml.safe_load(text)
+        approvals.update(re.findall(r"^# metroliza-reviewed-v1 ([a-f0-9]{64})$", text, re.MULTILINE))
     except yaml.YAMLError as exc:
         raise IndustrialSourceConfigError(f"Invalid YAML in industrial source config: {path}") from exc
     except OSError as exc:
@@ -321,10 +355,13 @@ def _read_config_payload(path: Path) -> Mapping[str, Any]:
     return payload
 
 
-def _write_config_payload(path: Path, payload: Mapping[str, Any]) -> None:
+def _write_config_payload(path: Path, payload: Mapping[str, Any], approvals: set[str]) -> None:
+    _raise_if_sensitive(payload, profile_alias="configuration", path=path)
     path.parent.mkdir(parents=True, exist_ok=True)
     text = yaml.safe_dump(_plain_data(payload), sort_keys=False, allow_unicode=False)
-    path.write_text(text, encoding="utf-8")
+    current = {_approval_digest(str(alias), entry) for alias, entry in _databases_mapping(payload, path).items()}
+    markers = "".join(f"# metroliza-reviewed-v1 {digest}\n" for digest in sorted(current & approvals))
+    path.write_text(markers + text, encoding="utf-8")
 
 
 def _databases_mapping(payload: Mapping[str, Any], path: Path) -> Mapping[str, Any]:
@@ -357,14 +394,20 @@ def _find_sensitive_paths(value: Any, *, prefix: str = "") -> set[str]:
             if _is_sensitive_key(key_text):
                 found.add(path)
             found.update(_find_sensitive_paths(nested, prefix=path))
-    elif isinstance(value, list):
+    elif isinstance(value, str) and re.search(
+        r"://[^/\s@]+@|(?:^|;)\s*(?:user(?:name| id)?|uid|password|pwd|token)\s*=", value, re.I
+    ):
+        found.add(prefix)
+    elif isinstance(value, (tuple, list)):
         for index, nested in enumerate(value):
             found.update(_find_sensitive_paths(nested, prefix=f"{prefix}[{index}]"))
     return found
 
 
 def _is_sensitive_key(key: str) -> bool:
-    return looks_sensitive_key(key)
+    return looks_sensitive_key(key) or re.sub(r"[^a-z0-9]", "", key.lower()) in {
+        "username", "userid", "user", "uid", "login", "dbuser", "dbusername",
+    }
 
 
 def _bool_config_value(value: Any, *, profile_alias: str, key: str, path: Path) -> bool:

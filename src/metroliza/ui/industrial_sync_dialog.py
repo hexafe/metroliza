@@ -56,6 +56,7 @@ from metroliza.industrial.industrial_source_config import (
     IndustrialSourceConfigError,
     default_industrial_source_config_path,
     load_source_profiles_from_config,
+    source_profile_configuration_signature,
 )
 from metroliza.industrial.industrial_workflow_state import (
     INDUSTRIAL_FILTER_FIELDS,
@@ -120,6 +121,25 @@ class _OznakOperation:
     test_only: bool
     access_only: bool
     pending_credential_save: tuple[str, str, str] | None
+
+
+def _saved_rows(result):
+    if _fetch_item_status(result) not in {BatchItemStatus.SUCCEEDED, BatchItemStatus.PARTIAL}:
+        return 0
+    return int((result.get("upsert_summary") or {}).get("processed") or 0)
+
+
+def _batch_lines(results, skipped):
+    lines = []
+    for result in results:
+        name = str(result.get("profile_name") or result.get("profile_key") or "unknown")
+        key = result.get("profile_key")
+        source = f"{name} ({key})" if key and name != key else name
+        status = str(result.get("status") or "unknown").replace("_", " ")
+        saved = "saved rows unknown" if status == "unknown" else f"{_saved_rows(result)} row(s) saved"
+        lines.append(f"{source} · {status} · {saved}")
+    lines.extend(f"{name} · not run · 0 row(s) saved" for name in skipped)
+    return "\n".join(lines)
 
 
 class IndustrialSqlQueryDialog(QDialog):
@@ -478,6 +498,12 @@ class IndustrialSyncDialog(QDialog):
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(8)
         content_layout.addWidget(self.status_label)
+        self.batch_details = QPlainTextEdit()
+        self.batch_details.setReadOnly(True)
+        self.batch_details.setAccessibleName("Saved rows by production source")
+        self.batch_details.setMaximumHeight(120)
+        self.batch_details.hide()
+        content_layout.addWidget(self.batch_details)
 
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
@@ -534,6 +560,10 @@ class IndustrialSyncDialog(QDialog):
         guided_form.addRow("Build filter", filter_builder_row)
         guided_form.addRow("Additional server-side filters", self.additional_filters_edit)
         guided_tab.addLayout(guided_form)
+        server_hint = QLabel("Server comparisons use database collation and SQL NULL rules. "
+                             "For typed filters, fetch a bounded scope and use CSV Summary.")
+        server_hint.setWordWrap(True)
+        guided_tab.addWidget(server_hint)
         filter_row = QGridLayout()
         filter_row.setContentsMargins(0, 0, 0, 0)
         filter_row.setHorizontalSpacing(8)
@@ -553,6 +583,10 @@ class IndustrialSyncDialog(QDialog):
         sql_tab = QVBoxLayout(sql_holder)
         sql_tab.setContentsMargins(8, 8, 8, 8)
         sql_tab.setSpacing(8)
+        sql_hint = QLabel("Preview or fetch only an approved SELECT with read-only credentials. "
+                          "SQL uses the selected source only.")
+        sql_hint.setWordWrap(True)
+        sql_tab.addWidget(sql_hint)
         sql_tab.addWidget(self.sql_query_edit, 1)
         sql_actions = QHBoxLayout()
         sql_actions.setContentsMargins(0, 0, 0, 0)
@@ -698,15 +732,30 @@ class IndustrialSyncDialog(QDialog):
         if self.access_only:
             self.fetch_all_checkbox.setChecked(False)
 
+    def _approved_profiles(self, profiles, *, require_match=True):
+        configured = {item.profile_key: item for item in load_source_profiles_from_config(self.config_path)}
+        self._file_profile_keys.update(configured)
+        return [
+            item for item in profiles if item.is_enabled and (
+                item.profile_key not in self._file_profile_keys or (
+                    item.profile_key in configured and configured[item.profile_key].is_enabled
+                    and (not require_match or source_profile_configuration_signature(item)
+                         == source_profile_configuration_signature(configured[item.profile_key]))
+                )
+            )
+        ]
+
     def reload_profiles(self) -> None:
         if self._loading_profiles:
             return
         self._loading_profiles = True
         self.profile_combo.clear()
+        self._file_profile_keys = set()
         profiles: list[IndustrialSourceProfile]
         if self.access_only:
             try:
                 profiles = load_source_profiles_from_config(self.config_path)
+                self._file_profile_keys.update(item.profile_key for item in profiles)
             except (IndustrialSourceConfigError, OSError) as exc:
                 profiles = []
                 self.status_label.setText(f"Could not load sources from config: {exc}")
@@ -722,10 +771,12 @@ class IndustrialSyncDialog(QDialog):
                 with sqlite_selected_reports_connection_scope(self.db_file, self._source_binding) as connection:
                     options = {"connection": connection} if connection is not None else {}
                     profiles = IndustrialDataRepository(self.db_file, **options).list_source_profiles()
+                profiles = self._approved_profiles(profiles, require_match=False)
             except Exception as exc:
                 profiles = []
                 self.status_label.setText(f"Could not load sources: {exc}")
                 set_status_variant(self.status_label, "warning")
+        profiles = [profile for profile in profiles if profile.is_enabled]
         for profile in profiles:
             self.profile_combo.addItem(profile.profile_name, profile)
         self._populate_source_check_list(profiles)
@@ -1185,6 +1236,9 @@ class IndustrialSyncDialog(QDialog):
         self._present_stage("Stop requested. Wait for the current operation to finish before Close.", self.cancel_sync_button)
         if self._active_batch_total > 1 and self._batch_operations:
             self._bugreport_sync_batch_truncated = True
+            self._skipped_sources = tuple(
+                f"{item.profile.profile_name} ({item.profile.profile_key})" for item in self._batch_operations
+            )
         self._batch_operations.clear()
         if self._active_batch_total > 1:
             self._active_batch_total = len(self._batch_results) + 1
@@ -1199,6 +1253,11 @@ class IndustrialSyncDialog(QDialog):
             set_status_variant(self.status_label, "neutral")
             return
         if thread is not None:
+            if getattr(self, "_bugreport_sync_batch_mode", False):
+                # The terminal signal may still be queued ahead of finished.
+                # Retain this operation's source until both signals are consumed.
+                set_available(self.cancel_sync_button, False, "Waiting for final source status.")
+                return
             self._capture_stopped_worker_bugreport_snapshot()
             self._active_operation = None
             self._active_batch_total = 0
@@ -1283,6 +1342,9 @@ class IndustrialSyncDialog(QDialog):
         set_available(self.cancel_sync_button, True)
         self._present_stage("Remote operation running. Next: Stop [Ctrl+Shift+S] to request cancellation; Close waits for completion.", self.cancel_sync_button)
         self._batch_results = []
+        self._skipped_sources = ()
+        self.batch_details.clear()
+        self.batch_details.hide()
         self._active_batch_total = len(operations)
         self._batch_operations = list(operations)
         self._record_bugreport_operation_start(test_only=test_only)
@@ -1385,6 +1447,8 @@ class IndustrialSyncDialog(QDialog):
         fetch_mode: str,
         test_only: bool,
     ) -> tuple[_OznakOperation, ...]:
+        if len(self._approved_profiles(profiles)) != len(profiles):
+            raise ValueError("Source approval changed. Review production sources and reopen Fetch.")
         use_form_credentials = (
             len(profiles) == 1
             or self.batch_use_current_credentials_checkbox.isChecked()
@@ -1451,6 +1515,7 @@ class IndustrialSyncDialog(QDialog):
             set_status_variant(self.status_label, "neutral")
         if operation.access_only:
             self.oznak_sync_thread = IndustrialOznakAccessCheckThread(
+                config_path=self.config_path,
                 profile=operation.profile,
                 username=operation.username,
                 password=operation.password,
@@ -1462,6 +1527,7 @@ class IndustrialSyncDialog(QDialog):
             )
         else:
             self.oznak_sync_thread = IndustrialOznakSyncThread(
+                config_path=self.config_path if operation.profile.profile_key in self._file_profile_keys else None,
                 db_file=str(self.db_file),
                 profile=operation.profile,
                 username=operation.username,
@@ -1683,11 +1749,15 @@ class IndustrialSyncDialog(QDialog):
         for result, status in zip(results, statuses, strict=True):
             if status is BatchItemStatus.FAILED:
                 failed.append(str(result.get("profile_name") or "unknown"))
-            if status in {BatchItemStatus.SUCCEEDED, BatchItemStatus.PARTIAL}:
-                upsert_summary = result.get("upsert_summary") or {}
-                processed += int(upsert_summary.get("processed", result.get("row_count", 0)) or 0)
+            processed += _saved_rows(result)
+        details = getattr(self, "batch_details", None)
+        if details is not None:
+            details.setPlainText(_batch_lines(results, getattr(self, "_skipped_sources", ())))
+            details.show()
         variant = "warning"
-        if outcome is BatchStatus.INTERRUPTED:
+        if any(result.get("status") == "unknown" for result in results):
+            message = f"Batch result unknown for one or more sources. Confirmed rows saved: {processed}."
+        elif outcome is BatchStatus.INTERRUPTED:
             message = f"Batch fetch interrupted. {processed} row(s) saved from completed sources."
         elif outcome is BatchStatus.ALL_FAILED and not failed:
             message = "Batch fetch failed. No source results are available."
@@ -1784,6 +1854,10 @@ class IndustrialSyncDialog(QDialog):
             self.sql_editor_window.set_preview_records(records)
 
     def on_oznak_error(self, message: str) -> None:
+        if self._active_operation is not None and getattr(self, "_bugreport_sync_batch_mode", False):
+            self.on_oznak_result({"status": "failed", "error": redact_sensitive_text(message),
+                                  "row_count": 0, "test_only": False})
+            return
         if self._active_operation is not None:
             self._bugreport_worker_terminal_seen = True
         else:
@@ -1973,7 +2047,21 @@ class IndustrialSyncDialog(QDialog):
         _bugreport_recorder.record(action)
         self._bugreport_sql_preview_reported = True
 
+    def _complete_batch_display(self) -> None:
+        operation = self._active_operation
+        if operation is not None and not self._bugreport_worker_terminal_seen:
+            self._batch_results.append({
+                "status": "unknown", "profile_key": operation.profile.profile_key,
+                "profile_name": operation.profile.profile_name,
+            })
+        if not self._batch_operations and self._batch_results and (
+            not self._bugreport_worker_terminal_seen or getattr(self, "_skipped_sources", ())
+        ):
+            self._show_batch_result_status()
+
     def on_oznak_thread_stopped(self) -> None:
+        if getattr(self, "_bugreport_sync_batch_mode", False) and hasattr(self, "batch_details"):
+            self._complete_batch_display()
         self._record_stopped_worker_bugreport_outcome()
         self._pending_credential_save = None
         self._pending_sql_preview = False

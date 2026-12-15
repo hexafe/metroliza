@@ -44,12 +44,17 @@ from metroliza.industrial.industrial_export_service import (
     export_live_industrial_workbook,
 )
 from metroliza.industrial.industrial_join_service import materialize_industrial_report_links
+from metroliza.industrial.industrial_source_config import (
+    load_source_profiles_from_config,
+    source_profile_configuration_signature,
+)
 from metroliza.industrial.industrial_workflow_state import (
     IndustrialFetchState,
     IndustrialFilterState,
     IndustrialGroupingState,
 )
 from metroliza.industrial.oznak_adapter import (
+    OznakAdapterFetchResult,
     create_oznak_cancellation_token,
     deduplicate_reference_query_filters,
     fetch_oznak_records_for_source_profile,
@@ -277,6 +282,16 @@ class IndustrialExportThread(WorkerCancellationMixin, QThread):
             self.error_occurred.emit(redact_sensitive_text(exc))
 
 
+def _require_file_approval(profile: IndustrialSourceProfile, config_path: Path | None) -> None:
+    if config_path is None:
+        return
+    signature = source_profile_configuration_signature(profile)
+    for saved in load_source_profiles_from_config(config_path):
+        if saved.is_enabled and source_profile_configuration_signature(saved) == signature:
+            return
+    raise ValueError("Source approval or columns changed. Review the saved source and reopen the operation.")
+
+
 class IndustrialLiveExportThread(WorkerCancellationMixin, QThread):
     """Fetch live Oznak rows and write an industrial workbook outside the Qt main thread."""
 
@@ -288,6 +303,7 @@ class IndustrialLiveExportThread(WorkerCancellationMixin, QThread):
     def __init__(
         self,
         *,
+        config_path: Path | None = None,
         profile: IndustrialSourceProfile,
         username: str,
         password: str,
@@ -300,6 +316,7 @@ class IndustrialLiveExportThread(WorkerCancellationMixin, QThread):
         include_raw_data: bool = True,
     ):
         super().__init__()
+        self.config_path = config_path
         self.profile = profile
         self.username = username
         self.password = password
@@ -324,6 +341,7 @@ class IndustrialLiveExportThread(WorkerCancellationMixin, QThread):
                     self.cancellation_token = create_oznak_cancellation_token()
                 except Exception:
                     self.cancellation_token = None
+            _require_file_approval(self.profile, self.config_path)
             self.result_ready.emit(
                 export_live_industrial_workbook(
                     profile=self.profile,
@@ -632,6 +650,7 @@ class IndustrialOznakSyncThread(WorkerCancellationMixin, QThread):
         self,
         *,
         db_file: str,
+        config_path: Path | None = None,
         profile: IndustrialSourceProfile,
         username: str,
         password: str,
@@ -646,6 +665,7 @@ class IndustrialOznakSyncThread(WorkerCancellationMixin, QThread):
     ):
         super().__init__()
         self.db_file = db_file
+        self.config_path = config_path
         self.profile = profile
         self.username = username
         self.password = password
@@ -770,7 +790,11 @@ class IndustrialOznakSyncThread(WorkerCancellationMixin, QThread):
                     diagnostics={"adapter": status.diagnostics},
                 )
 
-            if is_sql_mode:
+            _require_file_approval(self.profile, self.config_path)
+            self._require_saved_profile(repository)
+            if self._is_cancelled():
+                result = OznakAdapterFetchResult(status=status, error="Sync cancelled by user.")
+            elif is_sql_mode:
                 result = fetch_oznak_records_for_source_sql(
                     self.profile,
                     username=self.username,
@@ -779,6 +803,7 @@ class IndustrialOznakSyncThread(WorkerCancellationMixin, QThread):
                     limit=requested_limit,
                     timeout_seconds=self.timeout_seconds,
                     mode="preview" if self.test_only else "fetch",
+                    allow_unbounded=fetch_state.fetch_all_confirmed and not self.test_only,
                     cancellation_token=self.cancellation_token,
                     progress_callback=self._emit_progress_from_diagnostic,
                     record_batch_callback=_upsert_streamed_batch if not self.test_only else None,
@@ -952,6 +977,11 @@ class IndustrialOznakSyncThread(WorkerCancellationMixin, QThread):
                     pass
             self.error_occurred.emit(sanitized_error)
 
+    def _require_saved_profile(self, repository):
+        saved = next((p for p in repository.list_source_profiles() if p.id == self.profile.id), None)
+        if saved is None or source_profile_configuration_signature(saved) != source_profile_configuration_signature(self.profile):
+            raise ValueError("Source approval or columns changed. Review the saved source and reopen Fetch.")
+
     def _materialize_report_links(self, connection):
         if connection is not None and self.report_db_file == self.db_file:
             return materialize_industrial_report_links(self.report_db_file, connection=connection)
@@ -971,6 +1001,7 @@ class IndustrialOznakAccessCheckThread(WorkerCancellationMixin, QThread):
     def __init__(
         self,
         *,
+        config_path: Path | None = None,
         profile: IndustrialSourceProfile,
         username: str,
         password: str,
@@ -979,6 +1010,7 @@ class IndustrialOznakAccessCheckThread(WorkerCancellationMixin, QThread):
         reference_values: tuple[str, ...] = (),
     ):
         super().__init__()
+        self.config_path = config_path
         self.profile = profile
         self.username = username
         self.password = password
@@ -996,6 +1028,11 @@ class IndustrialOznakAccessCheckThread(WorkerCancellationMixin, QThread):
                     self.cancellation_token = create_oznak_cancellation_token()
                 except Exception:
                     self.cancellation_token = None
+            if self._is_cancelled():
+                self.result_ready.emit({"status": "cancelled", "test_only": True, "row_count": 0,
+                                        "error": "Access check cancelled by user."})
+                return
+            _require_file_approval(self.profile, self.config_path)
             result = fetch_oznak_records_for_source_profile(
                 self.profile,
                 username=self.username,

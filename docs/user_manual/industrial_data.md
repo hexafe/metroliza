@@ -128,6 +128,26 @@ view names in the guided source setup.
 If the app says a table, view, or column name is invalid, ask IT for the exact
 Metroliza/Oznak-safe name or for a simple view prepared for this workflow.
 
+### Approve or disable a source
+
+Before choosing **Save source** (Ctrl+S), ask the database
+owner to approve the host, read-only account, object, column list, key and time
+column. Prefer a restricted view. An empty column list permits all columns.
+**Approve read-only access on save** is selected for new sources. Choosing
+**Save source** records your approval. To keep a disabled draft, clear the box
+before saving. Neither action contacts the server. Use a new alias and a
+separate cache when changing production systems. Reusing an alias can mix old
+rows and saved credentials with the new system.
+
+Older YAML files and externally changed entries open disabled until you review
+and save them. Keep the review comments in the file. Changing an entry or
+stripping comments invalidates its review. These comments detect changes and
+do not establish who approved a file. Keep the file under the operator's access
+controls. Review existing enabled database profiles before first use with this
+version. To withdraw approval, clear the box, save, and stop any current read.
+Disabling a source leaves its cached rows available. Remove stored credentials
+separately before disabling if the workstation should forget them.
+
 ## Check Access Safely
 
 Click **Fetch to cache...** and select a production source. Enter your production database
@@ -173,9 +193,13 @@ paths:
 Both paths copy the returned rows into the active local cache. Neither path writes to the
 production database.
 
-For large guided or SQL fetches, Metroliza can save rows into the local cache while the
-production read is still running. The progress text shows when rows are being saved, when
-report links are refreshed, and when the cache summary is updated.
+The default query timeout is 30 seconds. Set it between 1 and 3600 seconds.
+**Stop** cancels queued reads and requests cancellation of the current read.
+A blocked driver may take until its timeout to return. Wait for the worker to
+finish before closing. Streaming batches stay in staging until promotion.
+A failed or cancelled read leaves previous rows in place. A partial response
+can commit with warnings. Review saved counts for each source before analysis.
+A later link-refresh failure leaves the committed cache intact.
 
 ### Guided Filters
 
@@ -246,8 +270,10 @@ or "one station and date range".
 Keep SQL recipes simple and read-only. If a query returns too many rows, add a date,
 station, work-order, or serial/reference condition before fetching. If you choose to fetch
 all rows from a SQL query, Metroliza shows the same large-fetch warning as guided mode.
-When multiple sources are checked, the same reviewed SQL query runs once per checked
-source and the final status reports which sources succeeded, warned, or failed.
+SQL runs for the selected source only. Use guided mode for a multi-source batch.
+A result limit may still require an expensive server scan. Have the database
+owner review the exact SELECT, its predicates and the account permissions before
+previewing. Never put credentials into a query, recipe or display name.
 
 ### Send The Fetch To CSV Summary
 
@@ -286,6 +312,31 @@ while the save is in progress.
 If a removable drive or network share refuses the save, the temporary cache stays
 available. Retry in a writable local folder under your account. Once the local
 archive is closed, you can copy it to the other drive or share using an unused name.
+
+### Check freshness and roll back
+
+1. Choose the source under **Analyze cache**. **Data through** is the latest
+   valid process timestamp among cached rows in scope. UTC offsets are normalized
+   and naive ISO times are interpreted as UTC. Unknown means there was no usable
+   timestamp. **Last cache update** is when a local row was written. A successful
+   empty read or a failed attempt can leave both times unchanged.
+2. Check the last fetch outcome and the per-source saved counts. A saved count
+   includes updated rows. It can exceed the increase in cache size. Refresh is
+   an upsert by source and record key. Rows outside the new scope remain.
+   A dashboard shows data through for the selected rows before chart sampling.
+   Dashboard generation time describes only when the file was built.
+3. Before a risky refresh, the operator responsible for the cache should save
+   **Temp** with **Save cache as...** or make a verified SQLite backup of durable
+   storage. Keep the approved configuration with the recovery record and keep
+   credentials separate. Protect backups like the source data. Never copy a
+   live database without its pending writes.
+4. To roll back, stop the fetch, wait for completion and close all readers.
+   Preserve the suspect file. Restore a verified backup under an unused name,
+   reopen the copy and check source, row counts, date range and a small cached
+   export before resuming. For a shared report database, coordinate restoration
+   of the entire file with its owner. Reopen CSV Summary after a refresh, then
+   preview filters again. A newly created industrial-only cache needs no CMM
+   data. Existing link tables are retained when opening older files.
 
 ## The Source Column
 
@@ -349,6 +400,23 @@ In Production analytics filters, enter numeric source profile IDs and check the
 time range. Use one field, operator and value per line in advanced expressions.
 Correct the displayed validation error before applying. This narrows the rows
 used for analysis and leaves the cached records intact.
+
+### Server scope and shared typed filters
+
+Guided acquisition uses the approved source columns and database comparisons.
+SQL NULL differs from an empty string, LIKE uses database wildcards, and case
+and accents follow the server collation. A connector that cannot carry required
+limits or filters is rejected. Include filter fields in the reviewed projection.
+For canonical comparisons, first fetch a bounded superset. A server predicate
+that omits a row cannot be corrected by filtering locally.
+
+In **Filter cached rows...** choose the typed expression editor. Preview a
+rule such as `station = "S1" and torque_nm >= 12.5`. The shared CSV Summary
+rules use typed numbers and dates, case-insensitive text by default, and
+explicit blank checks. Keep leading zeros in text IDs. Clear legacy filters
+and manual groups first. Choose one non-metric source column for grouping.
+The same expression selects the final rows for dashboard and workbook.
+Use the separate guided workbook filters only for SQL-style comparisons.
 
 ## Open Cached Rows In CSV Summary
 
