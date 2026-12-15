@@ -38,7 +38,7 @@ CAPTURE_STATES = {
 TAB_IDS = ('directory_path', 'directory', 'archive', 'database_path', 'database', 'metadata_mode',
            'review', 'search', 'status', 'parser', 'attention', 'select_ready', 'clear', 'table',
            'details_button', 'details', 'ocr', 'metadata', 'import', 'outcome_button', 'outcome',
-           'modify', 'mapping', 'export')
+           'modify', 'mapping', 'batch', 'export')
 TAB_CHAINS = {
     'initial': ('directory_path', 'directory', 'archive', 'database_path', 'metadata_mode',
                 'search', 'status', 'parser', 'attention', 'table', 'details_button'),
@@ -50,7 +50,7 @@ TAB_CHAINS = {
                'details_button', 'ocr', 'metadata', 'import', 'modify', 'mapping', 'export'),
     'result': ('directory_path', 'directory', 'archive', 'database_path', 'database', 'metadata_mode',
                'review', 'search', 'status', 'parser', 'attention', 'table', 'details_button',
-               'outcome_button', 'outcome', 'modify', 'mapping', 'export'),
+               'outcome_button', 'outcome', 'modify', 'mapping', 'batch', 'export'),
 }
 
 
@@ -283,7 +283,8 @@ class _Journey:
                     host.database_button, host.metadata_mode_combo, host.scan_button, planner.search, planner.status_filter,
                     planner.parser_filter, planner.attention_filter, planner.select_ready, planner.clear, planner.table,
                     planner.details_button, planner.details, planner.ocr_button, planner.metadata_button, host.parse_button,
-                    planner.outcome_button, planner.outcome, window.modifydb_button, window.map_characteristics_button, window.export_button)
+                    planner.outcome_button, planner.outcome, window.modifydb_button, window.map_characteristics_button,
+                    window.export_import_batch_button, window.export_button)
         busy = stage == 'busy'
         _require(host.scan_button.isEnabled() == (stage not in ('initial', 'busy'))
                  and host.parse_button.isEnabled() == (stage == 'review')
@@ -294,10 +295,13 @@ class _Journey:
         navigation = window.navigation_list if window.navigation_list.isVisible() else window.navigation_combo
         self.activate(navigation)
         expected = TAB_CHAINS[stage]
-        hidden = {'details'} | ({'outcome', 'outcome_button'} if stage != 'result' else set())
+        _require((window._last_report_import is not None) == (stage == 'result'))
+        hidden = {'details'} | ({'outcome', 'outcome_button', 'batch'} if stage != 'result' else set())
+        batch_enabled = not busy and not window._report_export_active()
         for name, control in zip(TAB_IDS, controls, strict=True):
+            enabled = batch_enabled if name == 'batch' else name in expected or name in hidden
             _require(control.isVisibleTo(window) == (name not in hidden)
-                     and control.isEnabled() == (name in expected or name in hidden))
+                     and control.isEnabled() == enabled)
         lookup = dict(zip(TAB_IDS, controls, strict=True))
         active = [(name, lookup[name]) for name in expected]
         for _, control in active:

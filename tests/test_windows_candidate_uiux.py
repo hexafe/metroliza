@@ -608,11 +608,17 @@ def test_wrapper_schema_requires_all_original_leaf_facts_and_frozen_tab_vectors(
     value = wrapper_observation()
     uiux.validate(value, oracle, source='1' * 40, packaged=True, dpr=1.0, qpa='windows')
     # Independent semantic expectations, rather than accepting arbitrary observed flags.
-    ready = value['evidence']['controls']['evidence']['report_tab']['ready']
+    tabs = value['evidence']['controls']['evidence']['report_tab']
+    ready = tabs['ready']
     assert ready['forward'] == ['directory_path', 'directory', 'archive', 'database_path', 'database', 'metadata_mode',
         'review', 'search', 'status', 'parser', 'attention', 'table', 'details_button', 'modify', 'mapping', 'export']
     assert ready['controls'][6] == dict(id='review', visible=True, enabled=True)
     assert ready['controls'][18] == dict(id='import', visible=True, enabled=False)
+    assert tabs['result']['forward'][-4:] == ['modify', 'mapping', 'batch', 'export']
+    assert tabs['result']['reverse'][:3] == ['batch', 'mapping', 'modify']
+    for stage in ('initial', 'ready', 'busy', 'review', 'result'):
+        assert len(tabs[stage]['controls']) == 25
+        assert tabs[stage]['controls'][-2] == dict(id='batch', visible=stage == 'result', enabled=stage != 'busy')
 
 
 @pytest.mark.parametrize('defect', ['source', 'qpa', 'dpr', 'extra', 'summary', 'missing_capture', 'tab_flag', 'tab_order',
@@ -965,7 +971,7 @@ def test_each_reports_flag_is_independently_required_before_any_tab_claim():
     oracle = uiux.load_json(FIXTURES / 'reports/oracles.json')
     original = controls_observation()
     for stage in ('initial', 'ready', 'busy', 'review', 'result'):
-        for index in range(24):
+        for index in range(len(uiux.TAB_IDS)):
             for flag in ('visible', 'enabled'):
                 value = copy.deepcopy(original)
                 record = value['evidence']['report_tab'][stage]['controls'][index]
