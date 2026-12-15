@@ -134,7 +134,8 @@ def check_release_ref(version: str, *, candidate: bool) -> None:
         branches.append(ref.removeprefix("refs/heads/"))
     # Keep the protected #960 integration ref and ordinary Issue branches usable.
     for branch in branches:
-        if re.search(r"(?:^|[./_0-9-])rc[./_-]?[0-9]+(?:$|[./_-])", branch, re.IGNORECASE):
+        if re.fullmatch(r"(?:release[/-](?:.*[./_0-9-])?)?rc[./_-]?[0-9]+(?:[./_-].*)?",
+                        branch, re.IGNORECASE):
             raise ValueError("Numbered RC branches are retired. Use an immutable candidate tag.")
     expected = f"refs/tags/v{identity.label}"
     if ref.startswith("refs/tags/") or (candidate and identity.channel == "rc"):

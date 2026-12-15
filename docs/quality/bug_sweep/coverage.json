@@ -2746,6 +2746,7 @@
         "tests/test_918_native_contracts.py",
         "tests/test_918_performance_evidence.py",
         "tests/test_920_release_process.py",
+        "tests/test_920_release_review.py",
         "tests/test_939_bounded_analysis.py",
         "tests/test_939_review.py",
         "tests/test_export_dialog_shortcuts.py",

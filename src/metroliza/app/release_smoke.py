@@ -172,8 +172,9 @@ def run_release_smoke() -> int:
     if os.getenv("METROLIZA_STARTUP_SMOKE") != "1" or not root.is_absolute():
         raise ValueError("invalid release smoke request")
     fixture = root.parent / "reference_reports.json"
-    with fixture.open("rb") as stream:
-        raw = stream.read(1024).replace(b"\r\n", b"\n")
+    if not fixture.is_file() or fixture.stat().st_size > 4096:
+        raise ValueError("unexpected release smoke inputs")
+    raw = fixture.read_bytes().replace(b"\r\n", b"\n")
     if hashlib.sha256(raw).hexdigest() != "73e41189cde31749e1fac11055d53dcab984a380fa78149ddf671b1441900cfb":
         raise ValueError("unexpected release smoke inputs")
     root.mkdir()

@@ -147,7 +147,7 @@ def test_driver_rejects_wrong_executable_and_silent_success(tmp_path, monkeypatc
         assert (cwd / FIXTURE.name).read_bytes() == FIXTURE.read_bytes()
         assert "PYTHONPATH" not in env and env["HOME"] == str(cwd)
 
-    monkeypatch.setattr(driver.subprocess, "run", no_outputs)
+    monkeypatch.setattr(driver, "_run_smoke_child", no_outputs)
     with pytest.raises(ValueError, match="identity"):
         driver.qualify_release_artifact(artifact, "0" * 64, receipt)
     assert not runs

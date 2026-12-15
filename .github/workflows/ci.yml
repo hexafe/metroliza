@@ -609,6 +609,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Release ZIP assembly failed' }
           & .\.venv-build\Scripts\python.exe scripts/release_zip.py verify $zip `
             --expected-content-sha256 $env:CANDIDATE_CONTENT_SHA256 --expected-source-sha $env:GITHUB_SHA `
+            --reports-smoke (Join-Path $env:CANDIDATE_RECEIPTS 'release/reports-smoke.json') `
             --expected-exe-sha256 $env:CANDIDATE_LAUNCHER_SHA256 --source-root $env:GITHUB_WORKSPACE --receipt (Join-Path $env:CANDIDATE_RECEIPTS 'release/release-zip.json')
           if ($LASTEXITCODE -ne 0) { throw 'Release ZIP completeness gate failed' }
 
@@ -664,6 +665,14 @@ jobs:
           path: ${{ runner.temp }}/metroliza-candidate-acceptance/diagnostics/qualified-windows-development-package.zip
           if-no-files-found: error
 
+      - name: Transfer the checked Reports receipt for download verification
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-reports-smoke
+          path: ${{ runner.temp }}/metroliza-candidate-acceptance/release/reports-smoke.json
+          if-no-files-found: error
+
       - name: Retain the verified user ZIP (one launcher EXE, provenance, notices, instructions)
         if: success()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -695,6 +704,12 @@ jobs:
           name: windows-release-zip
           path: ${{ runner.temp }}/downloaded-release
 
+      - name: Download the Windows Reports receipt
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: windows-reports-smoke
+          path: ${{ runner.temp }}/downloaded-reports
+
       - name: Verify the downloaded ZIP against the qualified onedir and source
         env:
           CONTENT_SHA256: ${{ needs.windows-candidate-acceptance.outputs.content_sha256 }}
@@ -706,6 +721,7 @@ jobs:
           python scripts/release_zip.py verify "${zips[0]}" --expected-content-sha256 "$CONTENT_SHA256" \
             --expected-exe-sha256 "$LAUNCHER_SHA256" \
             --expected-source-sha "$GITHUB_SHA" --source-root "$GITHUB_WORKSPACE" \
+            --reports-smoke "$RUNNER_TEMP/downloaded-reports/reports-smoke.json" \
             --receipt "$RUNNER_TEMP/release-zip-download/release-zip-download.json"
 
       - name: Retain the downloaded-ZIP verification receipt

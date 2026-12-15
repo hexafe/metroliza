@@ -505,9 +505,22 @@ The deliberately unreferenced report produces a single Group Analysis warning an
 `complete_with_omissions`. The workbook, summary charts and dashboard must all complete.
 The existing onedir UI, native fallback and Edge checks still apply.
 
-Match `release/reports-smoke.json` in `windows-candidate-acceptance-receipts` to the EXE
-SHA-256 in both ZIP checks. For an independent rerun from the exact checkout with build
-dependencies installed, supply the extracted EXE and its recorded digest and a fresh receipt path.
+Both ZIP checks require `release_zip.py verify --reports-smoke`. The Windows job reads
+`release/reports-smoke.json` after launcher qualification and transfers that same file as
+`windows-reports-smoke`. The download job checks it again against the downloaded ZIP.
+Both reject missing or inconsistent receipts and record the checked `reports_smoke` fields
+in their own JSON results. They require a passing Windows #912 journey, the exact version
+from verified provenance and the SHA-256 of the archived EXE. The earlier combined
+onedir receipt covers its own checks only.
+
+The driver drains both child streams into a bounded tail. Only known error classes and
+fixed smoke messages reach the temporary smoke root's `smoke.log` (8 KiB maximum).
+Failures print up to 1,900 sanitized characters before cleanup. On timeout the driver stops
+the owned Windows Job or POSIX process group. A locked temporary directory raises a
+cleanup warning while preserving the original qualification result.
+
+For an independent rerun from the exact checkout with build dependencies installed,
+supply the extracted EXE and its recorded digest and a fresh receipt path.
 
 ```powershell
 python scripts/run_release_smoke.py --artifact $exe --expected-sha256 $sha256 --receipt $receipt

@@ -159,8 +159,8 @@ The long-lived roles are `main`, `dev`, `rc`; only genuinely active unmerged PR 
 This changes names and governance/configuration, without promoting development product code.
 
 - `dev` (formerly `develop`) is the normal Issue-driven development and integration base/PR target.
-- `rc` is the current frozen candidate source/evidence branch, advanced from the former
-  `release/2026.09-rc1` through a history-preserving reviewed migration PR. Distribution still needs
+- `rc` supports freeze integration and historical redirects after the reviewed migration from
+  `release/2026.09-rc1`. Immutable `vX.Y.Z-rc.N` tags identify candidates. Distribution still needs
   final artifact qualification and release-owner approval.
 - `main` (renamed from `master`) remains the GitHub default and production/history anchor.
 - Historical `rc2` hosted-blob links redirect to `rc`; do not recreate the retired name.
@@ -188,7 +188,7 @@ product requirement / evidence
 
 - Start meaningful implementation from an Issue with testable acceptance criteria.
 - Branch normal work from and target `dev`; use `rc` only for approved
-  release fixes and evidence.
+  integration during a freeze.
 - Use one primary Issue/outcome per pull request; split broad work before coding.
 - Keep behavior changes separate from structural refactors.
 - New implementation imports use `metroliza.*`; `modules.*` remains compatibility-only.

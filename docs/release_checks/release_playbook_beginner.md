@@ -26,7 +26,8 @@ Example target release: `v0.8.0`, prepared as `0.8.0-dev.N` and `0.8.0-rc.N` und
    - Engineering Lead confirms the release scope (what is in, what is out).
 
 2. **Prepare `rc` from approved `dev` scope**
-   - Branch name: `rc`; prepare the approved scope through a reviewed release PR.
+   - Use `rc` for freeze integration through reviewed PRs and preserve its historical redirects.
+     Immutable `vX.Y.Z-rc.N` tags identify candidates.
    - Only reviewed stabilization work belongs here. Follow the [candidate lifecycle](branching_strategy.md#candidate-lifecycle)
      to verify protections, obtain authorization and qualify the immutable `v0.8.0-rc.1` tag.
 
@@ -47,7 +48,7 @@ Example target release: `v0.8.0`, prepared as `0.8.0-dev.N` and `0.8.0-rc.N` und
      [Google conversion](./release_candidate_checklist.md#5-google-conversion-gate),
      [product/data-integrity](./release_candidate_checklist.md#6-product-and-data-integrity-smoke),
      and [security](./release_candidate_checklist.md#7-security-and-privacy-gate) gates.
-   - Bugs found during RC testing are fixed on short-lived branches that target the RC branch.
+   - Submit fixes from short-lived branches for reviewed integration on `rc`.
    - Every accepted RC fix is reconciled into `dev` through review.
    - Product/Release Manager tracks blocker status and go/no-go criteria.
 
@@ -65,8 +66,8 @@ Example target release: `v0.8.0`, prepared as `0.8.0-dev.N` and `0.8.0-rc.N` und
    - Engineering confirms no open release blockers.
    - Product/Release Manager gives final release approval.
 
-7. **Merge the approved release branch into `main`**
-   - Merge the final RC branch only after the promotion decision and evidence review.
+7. **Merge the approved source commit into `main`**
+   - Verify the candidate tag resolves to the reviewed SHA before the approved merge.
    - Verify release notes/changelog updates are present.
 
 8. **Tag the reviewed production commit and reconcile it**
@@ -84,7 +85,7 @@ Example target release: `v0.8.0`, prepared as `0.8.0-dev.N` and `0.8.0-rc.N` und
 > Select the approved target version and exact immutable tags; keep the `main`/`dev`/`rc` roles.
 > Package/candidate counters are not dates; record the actual build date separately.
 
-### A. Prepare the candidate line
+### A. Prepare freeze integration
 
 ```bash
 # Prepare the approved dev scope on existing rc through a reviewed release PR.
@@ -92,7 +93,7 @@ git checkout rc
 git pull --ff-only origin rc
 ```
 
-### B. Fix RC issues on RC branch
+### B. Prepare a short-lived stabilization fix
 
 ```bash
 git checkout rc
@@ -109,11 +110,11 @@ fix into `dev` through a separate reviewed PR.
 
 ### C. Record a successor candidate (when needed)
 
-Keep the same `rc` branch. After reviewed fixes, assign the next candidate identity and new
+After integrating reviewed fixes on `rc`, assign the next candidate identity and new
 immutable `v0.8.0-rc.N` tag through the approved release decision, then repeat qualification.
 Do not create another candidate branch or reuse the previous candidate evidence.
 
-### D. Merge the approved release branch into `main`
+### D. Merge the approved source commit into `main`
 
 ```bash
 git checkout main
