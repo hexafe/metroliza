@@ -30,6 +30,9 @@ RECIPE_RUNTIME_JS = """
         const series = settings.series;
         series.palette = display.palette.slice();
         series.always_distinguish = true;
+        series.marker_opacity = 1;
+        settings.stat_lines.global_color = display.stat;
+        settings.stat_lines.opacity = 1;
         series.comparison_focus.opacity = {default: display.opacity};
         series.population_baseline.color = display.population;
         series.population_baseline.opacity = {default: display.populationOpacity};
@@ -37,6 +40,24 @@ RECIPE_RUNTIME_JS = """
           line.color = key === 'nominal' ? display.nominal : display.limit;
         });
         return settings;
+      };
+
+      // Resolve before dropping the recipe id. Only the editable copy becomes
+      // fixed; the built-in recipe must still follow subsequent theme changes.
+      const materializeRecipe = (state) => {
+        if (state.preset === 'auto' || !recipeDisplay(state)) return state;
+        const {series, stat_lines, reference_lines} = lowLevelVisualSettings(state);
+        return {
+          ...state,
+          palette: series.palette, palette_mode: 'fixed', palette_preset: 'custom',
+          distinguish: series.always_distinguish ? 'always' : state.distinguish,
+          population_baseline: series.population_baseline,
+          comparison_focus: series.comparison_focus,
+          marker_opacity: series.marker_opacity,
+          stat_lines: {...state.stat_lines, global_color: stat_lines.global_color,
+                       opacity: stat_lines.opacity},
+          reference_lines,
+        };
       };
 
       const bindSnapshotMark = (mark, traces) => {

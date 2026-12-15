@@ -1510,34 +1510,36 @@ def render_dashboard_visual_runtime_js(
         return output;
       }};
 
+      const customVisualState = (currentState) => {{
+        const state = materializeRecipe(sanitizeVisualState(currentState));
+        state.preset = 'custom';
+        state.recipe = 'custom';
+        return state;
+      }};
+
       const applyVisualRecipe = (recipe, currentState = dashboardVisualState) => {{
         const defaults = sanitizeVisualState({config_var}.initialSettings || {config_var}.defaults);
         const state = sanitizeVisualState(Object.assign({{}}, currentState || defaults));
+        if (recipe === 'custom') {{
+          const next = customVisualState(state);
+          if (next.palette_preset !== 'custom') {{
+            next.palette = resolvedVisualPalette(state, 6);
+            next.palette_preset = 'custom';
+            next.palette_mode = 'fixed';
+          }}
+          return sanitizeVisualState(next);
+        }}
         const configuredRecipes = {config_var}.recipes || {{}};
         const configured = configuredRecipes[recipe] ? sanitizeVisualState(configuredRecipes[recipe]) : null;
         const preservedTheme = {{
           theme_id: state.theme_id || '',
           theme_name: state.theme_name || '',
         }};
-        const next = recipe === 'custom'
-          ? state
-          : sanitizeVisualState(Object.assign({{}}, defaults, configured || {{}}, preservedTheme));
+        const next = sanitizeVisualState(Object.assign({{}}, defaults, configured || {{}}, preservedTheme));
         next.recipe = visualChoice(recipe, Object.keys(configuredRecipes).concat(['custom']), 'auto');
-        next.preset = visualChoice(next.preset, ['auto', 'distinct', 'print', 'custom'], 'custom');
-        if (recipe === 'custom' && next.palette_preset !== 'custom') {{
-          next.palette = resolvedVisualPalette(state, 6);
-          next.palette_preset = 'custom';
-          next.palette_mode = 'fixed';
-        }}
-        next.series_overrides = recipe === 'custom' ? clonePlotlySpec(state.series_overrides || {{}}) : {{}};
-        next.stat_line_overrides = recipe === 'custom' ? clonePlotlySpec(state.stat_line_overrides || {{}}) : {{}};
-        next.reference_lines = recipe === 'custom'
-          ? clonePlotlySpec(state.reference_lines || defaults.reference_lines)
-          : clonePlotlySpec(next.reference_lines || defaults.reference_lines);
-        if (recipe === 'custom') {{
-          next.preset = 'custom';
-        }}
-        return sanitizeVisualState(next);
+        next.series_overrides = {{}};
+        next.stat_line_overrides = {{}};
+        return next;
       }};
 
       const lowLevelVisualSettings = (state) => {{
@@ -1550,6 +1552,7 @@ def render_dashboard_visual_runtime_js(
           series: {{
             palette: resolvedVisualPalette(state, 6),
             marker_size: state.marker_size,
+            marker_opacity: state.marker_opacity,
             marker_symbols: useDistinguishers ? {config_var}.markerSymbols.slice() : [],
             patterns: useDistinguishers ? {config_var}.patterns.slice() : [],
             auto_distinguish: state.distinguish === 'when_similar',
@@ -2139,9 +2142,8 @@ def render_dashboard_visual_runtime_js(
           if (stat) {{
             const groupLabel = stat.group || (labels.length === 1 ? labels[0] : '');
             const override = statOverrides[statOverrideKey(groupLabel, stat.stat)] || statOverrides[normalizeLabelKey(stat.stat)] || {{}};
-            const display = recipeDisplay(state);
-            let color = display ? display.stat : traceColor(trace);
-            if (display) trace.opacity = 1;
+            let color = normalizeColor(settings.stat_lines.global_color, traceColor(trace));
+            if (settings.stat_lines.opacity === 1) trace.opacity = 1;
             if (settings.stat_lines && settings.stat_lines.accent_by_stat) {{
               trace.meta = Object.assign({{dashboard_stat_base_color: color}}, trace.meta || {{}});
               color = trace.meta.dashboard_stat_base_color;
@@ -2260,7 +2262,7 @@ def render_dashboard_visual_runtime_js(
           }}
           if (!isTrendLine) {{
             trace.marker = Object.assign({{}}, trace.marker || {{}});
-            if (recipeDisplay(state) && typeof trace.marker.opacity === 'number') {{
+            if (series.marker_opacity === 1 && typeof trace.marker.opacity === 'number') {{
               trace.marker.opacity = 1;
             }}
             const resolvedMarkerSize = Number.isFinite(Number(style.marker_size)) ? Number(style.marker_size) : Number(series.marker_size);
@@ -2447,11 +2449,16 @@ def render_dashboard_visual_runtime_js(
         }});
       }};
 
+      // Remember the actual DOM value, including any rounding to a range step.
+      // An untouched control must not overwrite more precise recipe settings.
+      const displayedVisualValues = new WeakMap();
       const applyVisualStateToControls = (state) => {{
         const activeRecipe = state.recipe === 'distinct' ? 'colorblind_distinct' : state.recipe;
         const setValue = (id, value) => {{
           const control = document.getElementById(id);
-          if (control) control.value = value;
+          if (!control) return;
+          control.value = value;
+          displayedVisualValues.set(control, control.value);
         }};
         setValue('dashboard-visual-preset', activeRecipe);
         setValue('dashboard-visual-theme', state.theme_id || '');
@@ -2460,7 +2467,8 @@ def render_dashboard_visual_runtime_js(
         setValue('dashboard-visual-palette-mode', state.palette_mode);
         setValue('dashboard-visual-anchor', state.anchor_color);
         setValue('dashboard-visual-gradient-spread', state.gradient_spread);
-        setValue('dashboard-visual-distinguish', state.distinguish);
+        const editable = materializeRecipe(state);
+        setValue('dashboard-visual-distinguish', editable.distinguish);
         setValue('dashboard-visual-marker-size', state.marker_size);
         setValue('dashboard-visual-stat-width', state.stat_lines.width);
         const statAccent = document.getElementById('dashboard-visual-stat-accent');
@@ -2471,16 +2479,12 @@ def render_dashboard_visual_runtime_js(
       }};
 
       const collectVisualStateFromControls = (presetOverride = null) => {{
-        const state = sanitizeVisualState(dashboardVisualState);
-        if (presetOverride) {{
-          return applyVisualRecipe(presetOverride, state);
-        }} else {{
-          state.preset = 'custom';
-          state.recipe = 'custom';
-        }}
+        if (presetOverride) return applyVisualRecipe(presetOverride);
+        const previous = dashboardVisualState || embeddedInitialVisualState();
+        const state = customVisualState(previous);
         const valueOf = (id, fallback) => {{
           const control = document.getElementById(id);
-          return control ? control.value : fallback;
+          return control && control.value !== displayedVisualValues.get(control) ? control.value : fallback;
         }};
         state.theme_id = valueOf('dashboard-visual-theme', state.theme_id || '');
         state.theme_name = valueOf('dashboard-visual-theme-name', state.theme_name || '');
@@ -2488,12 +2492,20 @@ def render_dashboard_visual_runtime_js(
         state.palette_mode = valueOf('dashboard-visual-palette-mode', state.palette_mode);
         state.anchor_color = valueOf('dashboard-visual-anchor', state.anchor_color);
         state.gradient_spread = valueOf('dashboard-visual-gradient-spread', state.gradient_spread);
+        if (state.anchor_color !== previous.anchor_color || state.gradient_spread !== previous.gradient_spread) {{
+          state.palette_mode = previous.palette_mode;
+        }}
         state.distinguish = valueOf('dashboard-visual-distinguish', state.distinguish);
-        state.marker_size = Number(valueOf('dashboard-visual-marker-size', state.marker_size));
+        const markerSize = Number(valueOf('dashboard-visual-marker-size', state.marker_size));
+        if (markerSize !== state.marker_size) {{
+          state.marker_size = markerSize;
+          state.comparison_focus.marker_size = markerSize;
+        }}
         state.stat_lines.width = Number(valueOf('dashboard-visual-stat-width', state.stat_lines.width));
         const statAccent = document.getElementById('dashboard-visual-stat-accent');
         if (statAccent) state.stat_lines.accent_by_stat = Boolean(statAccent.checked);
-        if (state.palette_preset === 'custom' && state.palette_mode === 'fixed') {{
+        if (previous.recipe === 'custom' && state.palette_preset === 'custom'
+            && state.palette_mode === 'fixed') {{
           document.querySelectorAll('[data-visual-palette-index]').forEach((input) => {{
             const index = Number(input.getAttribute('data-visual-palette-index'));
             if (Number.isInteger(index)) state.palette[index] = input.value;
@@ -3164,7 +3176,7 @@ def render_dashboard_visual_runtime_js(
         const pattern = document.getElementById('dashboard-visual-element-pattern');
         syncSelectedElementControls(target);
         if (!target) return;
-        const state = sanitizeVisualState(dashboardVisualState);
+        const state = customVisualState(dashboardVisualState);
         const currentStyle = target.style && typeof target.style === 'object' ? target.style : {{}};
         let style = {{}};
         if (target.role === 'reference' && target.key && state.reference_lines[target.key]) {{
@@ -3194,11 +3206,9 @@ def render_dashboard_visual_runtime_js(
         syncSelectedElementControls(target);
       }};
 
-      const applySelectedElementStyle = () => {{
+      const applySelectedElementStyle = (event) => {{
         if (!dashboardVisualSelectedTarget) return;
-        const state = sanitizeVisualState(dashboardVisualState);
-        state.preset = 'custom';
-        state.recipe = 'custom';
+        const state = customVisualState(dashboardVisualState);
         const target = dashboardVisualSelectedTarget;
         const caps = target.capabilities || {{}};
         const color = document.getElementById('dashboard-visual-element-color');
@@ -3213,24 +3223,29 @@ def render_dashboard_visual_runtime_js(
         const outlineColor = document.getElementById('dashboard-visual-element-outline-color');
         const pattern = document.getElementById('dashboard-visual-element-pattern');
         const style = {{}};
-        if (caps.color && color) style.color = color.value;
-        if (caps.opacity && opacity) style.opacity = Number(opacity.value);
-        if (caps.width && width) style.width = Number(width.value);
-        if (caps.dash && dash) style.dash = dash.value;
-        if (caps.marker_size && markerSize) style.marker_size = Number(markerSize.value);
-        if (caps.marker_symbol && markerSymbol) style.marker_symbol = normalizeMarkerSymbol(markerSymbol.value, 'circle');
-        if ((caps.outline_width || caps.outline_color || caps.outline_color_mode) && outlineEnabled) {{
+        const changed = (control) => control && (!event || event.target === control);
+        if (caps.color && changed(color)) style.color = color.value;
+        if (caps.opacity && changed(opacity)) style.opacity = Number(opacity.value);
+        if (caps.width && changed(width)) style.width = Number(width.value);
+        if (caps.dash && changed(dash)) style.dash = dash.value;
+        if (caps.marker_size && changed(markerSize)) style.marker_size = Number(markerSize.value);
+        if (caps.marker_symbol && changed(markerSymbol)) style.marker_symbol = normalizeMarkerSymbol(markerSymbol.value, 'circle');
+        if (caps.outline_width && outlineEnabled && (changed(outlineEnabled) || changed(outlineWidth))) {{
           style.outline_width = outlineEnabled.checked && outlineWidth ? Number(outlineWidth.value) : 0;
-          style.outline_color_mode = outlineColorMode ? outlineColorMode.value : 'auto';
-          if (style.outline_color_mode === 'custom' && outlineColor) {{
+        }}
+        if (caps.outline_color_mode && changed(outlineColorMode)) {{
+          style.outline_color_mode = outlineColorMode.value;
+          if (outlineColorMode.value === 'custom' && outlineColor) {{
             style.outline_color = outlineColor.value;
           }}
         }}
-        if (caps.pattern_shape && pattern) style.pattern_shape = pattern.value;
+        if (caps.outline_color && changed(outlineColor)) style.outline_color = outlineColor.value;
+        if (caps.pattern_shape && changed(pattern)) style.pattern_shape = pattern.value;
         if (target.role === 'reference' && target.key && state.reference_lines[target.key]) {{
           state.reference_lines[target.key] = Object.assign({{}}, state.reference_lines[target.key], style);
         }} else if (target.role === 'stat') {{
-          state.stat_line_overrides[statOverrideKey(target.group, target.stat)] = style;
+          const key = statOverrideKey(target.group, target.stat);
+          state.stat_line_overrides[key] = Object.assign({{}}, state.stat_line_overrides[key], style);
         }} else {{
           const overrideKey = selectedTargetOverrideKey(target);
           if (target.role === 'series' && isPopulationLabel(target.label || target.group, state.population_baseline)) {{
@@ -3252,6 +3267,7 @@ def render_dashboard_visual_runtime_js(
               target.label || target.group,
               state.population_baseline || {{}}
             );
+            const previous = state.series_overrides[overrideKey] || {{}};
             if (paletteIndex !== null && style.color) {{
               state.palette = resolvedVisualPalette(state, 6).slice();
               while (state.palette.length < 6) state.palette.push('#245a5a');
@@ -3259,8 +3275,10 @@ def render_dashboard_visual_runtime_js(
               state.palette_preset = 'custom';
               state.palette_mode = 'fixed';
               delete style.color;
+              delete previous.color;
             }}
-            if (Object.keys(style).length) state.series_overrides[overrideKey] = style;
+            const merged = Object.assign({{}}, previous, style);
+            if (Object.keys(merged).length) state.series_overrides[overrideKey] = merged;
             else delete state.series_overrides[overrideKey];
           }}
           }}
