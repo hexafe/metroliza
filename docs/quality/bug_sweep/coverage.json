@@ -2739,6 +2739,7 @@
       "include": [
         "tests/**",
         "tests/industrial_approval.py",
+        "tests/test_939_bounded_analysis.py",
         "tests/test_export_dialog_shortcuts.py",
         "tests/test_industrial_acceptance_940.py",
         "tests/test_industrial_review_940.py",

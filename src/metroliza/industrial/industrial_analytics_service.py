@@ -942,6 +942,7 @@ def analyze_production_groupstats(
     distribution_diagnostics: bool = True,
     progress_callback: ProductionGroupstatsProgressCallback | None = None,
     cancel_check: ProductionGroupstatsCancelCheck | None = None,
+    max_group_pairs: int | None = None,
 ) -> ProductionGroupstatsResult:
     """Analyze selected production metrics with the hexafe-groupstats adapter."""
 
@@ -956,6 +957,7 @@ def analyze_production_groupstats(
         metric_selection=metric_selection,
     )
     total_metrics = len(metric_selection)
+    pairs = 0
     for metric_index, metric in enumerate(metric_selection, start=1):
         _raise_if_groupstats_cancelled(cancel_check)
         _emit_groupstats_progress(
@@ -964,12 +966,16 @@ def analyze_production_groupstats(
         )
         input_result = _build_groupstats_input_from_prepared(prepared_grouping, metric)
         diagnostics.extend(input_result.diagnostics)
-        if len(input_result.grouped_values) < 2:
-            metrics.append(_skipped_groupstats_metric_payload(input_result, "insufficient_groups"))
-            _emit_groupstats_progress(
-                progress_callback,
-                f"Skipped metric {metric_index}/{total_metrics}: {metric.display_label}",
+        groups = len(input_result.grouped_values)
+        pairs += groups * (groups - 1) // 2
+        if max_group_pairs is not None and pairs > max_group_pairs:
+            raise ValueError(
+                f"CSV/Excel analysis allows {max_group_pairs:,} group comparisons across metrics. "
+                "Filter the rows, use fewer groups or metrics, or disable group statistics."
             )
+        if groups < 2:
+            metrics.append(_skipped_groupstats_metric_payload(input_result, "insufficient_groups"))
+            _emit_groupstats_progress(progress_callback, f"Skipped metric {metric_index}/{total_metrics}: {metric.display_label}")
             continue
         _raise_if_groupstats_cancelled(cancel_check)
         try:
@@ -1000,16 +1006,10 @@ def analyze_production_groupstats(
                 )
             )
             metrics.append(_skipped_groupstats_metric_payload(input_result, "analysis_failed"))
-            _emit_groupstats_progress(
-                progress_callback,
-                f"Skipped metric {metric_index}/{total_metrics}: {metric.display_label}",
-            )
+            _emit_groupstats_progress(progress_callback, f"Skipped metric {metric_index}/{total_metrics}: {metric.display_label}")
             continue
         metrics.append(_groupstats_metric_payload(input_result, raw_payload))
-        _emit_groupstats_progress(
-            progress_callback,
-            f"Completed metric {metric_index}/{total_metrics}: {metric.display_label}",
-        )
+        _emit_groupstats_progress(progress_callback, f"Completed metric {metric_index}/{total_metrics}: {metric.display_label}")
 
     _raise_if_groupstats_cancelled(cancel_check)
     if not metric_selection:
