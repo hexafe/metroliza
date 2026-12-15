@@ -137,6 +137,8 @@ class RealtimePollConfig:
             self.allowed_lateness_seconds,
         )
         timeout = _positive_float("timeout seconds", self.timeout_seconds)
+        if timeout > 86400:
+            raise RealtimeStreamConfigError("Realtime query timeout must not exceed 86400 seconds.")
         if timeout > polling_interval:
             raise RealtimeStreamConfigError(
                 "Realtime query timeout seconds must be less than or equal to polling interval seconds."

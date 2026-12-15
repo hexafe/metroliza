@@ -674,13 +674,28 @@ def _dashboard_population_layer_label(options: dict[str, int | str]) -> str:
 
 def _cache_data_through(frame):
     """Describe the selected source rows before dashboard sampling."""
-    timestamps = frame.get("process_timestamp", frame.get("process_datetime", ()))
+    timestamps = frame.get("process_timestamp", frame.get("process_datetime"))
     latest = ""
-    for value in timestamps:
-        try:
-            latest = max(latest, canonical_utc_timestamp(str(value)))
-        except (ValueError, OverflowError):
-            continue
+    if timestamps is not None:
+        values = timestamps.dropna().astype(str)
+        # The cache also stores driver datetime.isoformat() strings. Naive
+        # timestamps are UTC here. Normalize the separator and suffix before
+        # comparing, so a whole second sorts before its fractional part.
+        utc = values.str.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|\+00:00)?"
+        )
+        if utc.any():
+            candidates = values[utc].str.replace(" ", "T", regex=False).str.rstrip("Z")
+            try:
+                latest = canonical_utc_timestamp(candidates.max())
+                values = values[~utc]
+            except (ValueError, OverflowError):
+                pass
+        for value in values.unique():
+            try:
+                latest = max(latest, canonical_utc_timestamp(value))
+            except (ValueError, OverflowError):
+                continue
     return f"Data through (UTC): {latest or 'unknown'} · Selected cached rows"
 
 

@@ -230,7 +230,7 @@ def test_realtime_gui_worker_path_keeps_signal_values_out_of_report(
         error_occurred = pyqtSignal(str)
         cancelled = pyqtSignal(str)
 
-        def __init__(self, *, db_file, configs):
+        def __init__(self, *, db_file, configs, config_path):
             super().__init__()
 
         def run(self):

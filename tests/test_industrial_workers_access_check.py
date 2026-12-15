@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.industrial_approval import approved_file
+
 import json
 from types import SimpleNamespace
 
@@ -19,7 +21,7 @@ def _capture_signal(signal, values: list[object]) -> None:
         signal.emit = values.append
 
 
-def test_access_check_thread_uses_bounded_fetch_without_local_repository(monkeypatch):
+def test_access_check_thread_uses_bounded_fetch_without_local_repository(monkeypatch, tmp_path):
     profile = build_source_profile(
         profile_key="assembly_mes",
         profile_name="Assembly MES",
@@ -61,6 +63,7 @@ def test_access_check_thread_uses_bounded_fetch_without_local_repository(monkeyp
     )
 
     thread = IndustrialOznakAccessCheckThread(
+        config_path=approved_file(tmp_path, profile),
         profile=profile,
         username="operator",
         password="secret-password",
@@ -83,7 +86,7 @@ def test_access_check_thread_uses_bounded_fetch_without_local_repository(monkeyp
     assert fetch_kwargs["reference_values"] == ()
 
 
-def test_access_check_thread_forwards_explicit_reference_filter(monkeypatch):
+def test_access_check_thread_forwards_explicit_reference_filter(monkeypatch, tmp_path):
     profile = build_source_profile(
         profile_key="assembly_mes",
         profile_name="Assembly MES",
@@ -116,6 +119,7 @@ def test_access_check_thread_forwards_explicit_reference_filter(monkeypatch):
     monkeypatch.setattr(industrial_workers, "fetch_oznak_records_for_source_profile", fake_fetch)
 
     thread = IndustrialOznakAccessCheckThread(
+        config_path=approved_file(tmp_path, profile),
         profile=profile,
         username="operator",
         password="secret-password",
@@ -133,7 +137,7 @@ def test_access_check_thread_forwards_explicit_reference_filter(monkeypatch):
     assert fetch_kwargs["reference_values"] == ("SN-1",)
 
 
-def test_access_check_thread_redacts_failed_error(monkeypatch):
+def test_access_check_thread_redacts_failed_error(monkeypatch, tmp_path):
     profile = build_source_profile(
         profile_key="assembly_mes",
         profile_name="Assembly MES",
@@ -164,6 +168,7 @@ def test_access_check_thread_redacts_failed_error(monkeypatch):
     )
 
     thread = IndustrialOznakAccessCheckThread(
+        config_path=approved_file(tmp_path, profile),
         profile=profile,
         username="operator",
         password="secret-password",
@@ -190,6 +195,7 @@ def test_sync_thread_deduplicates_reference_query_filter_before_fetch_and_metada
         source_db_alias="assembly_mes",
         database_type="mssql",
         source_object_name="events",
+        host="mes.example.invalid", port=1433, database_name="plantdb",
         allowed_columns=("event_id", "reference", "station"),
         default_pagination_column="event_id",
     )
@@ -224,6 +230,7 @@ def test_sync_thread_deduplicates_reference_query_filter_before_fetch_and_metada
 
     monkeypatch.setattr(industrial_workers, "fetch_oznak_records_for_source_profile", fake_fetch)
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -305,6 +312,7 @@ def test_sync_thread_fetches_sql_rows_and_records_only_sql_metadata(monkeypatch,
 
     monkeypatch.setattr(industrial_workers, "fetch_oznak_records_for_source_sql", fake_fetch_sql)
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -370,6 +378,7 @@ def test_sync_thread_promotes_streamed_batches_only_after_fetch_completes(monkey
         source_db_alias="assembly_mes",
         database_type="mssql",
         source_object_name="events",
+        host="mes.example.invalid", port=1433, database_name="plantdb",
         allowed_columns=("event_id", "reference"),
     )
     status = OznakAdapterStatus(available=True, version="0.2.0", fetch_available=True)
@@ -401,6 +410,7 @@ def test_sync_thread_promotes_streamed_batches_only_after_fetch_completes(monkey
     monkeypatch.setattr(industrial_workers, "create_oznak_cancellation_token", lambda: None)
     monkeypatch.setattr(industrial_workers, "fetch_oznak_records_for_source_profile", fake_fetch)
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -441,6 +451,7 @@ def test_streamed_sync_reports_post_persist_link_failure_as_persisted_warning(
         source_db_alias="assembly_mes",
         database_type="mssql",
         source_object_name="events",
+        host="mes.example.invalid", port=1433, database_name="plantdb",
         allowed_columns=("event_id", "reference"),
     )
     status = OznakAdapterStatus(available=True, version="0.2.0", fetch_available=True)
@@ -466,6 +477,7 @@ def test_streamed_sync_reports_post_persist_link_failure_as_persisted_warning(
         lambda _db: (_ for _ in ()).throw(RuntimeError("link password=raw-secret")),
     )
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",

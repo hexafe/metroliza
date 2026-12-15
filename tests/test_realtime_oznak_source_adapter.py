@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+from tests.industrial_approval import approved_file
+
 from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
 from metroliza.industrial.industrial_credentials import IndustrialStoredCredentials
 from metroliza.industrial.realtime.db_poller import SourceReadRequest, build_bounded_poll_query
@@ -11,9 +13,10 @@ def _profile(db_path: str):
     return IndustrialDataRepository(db_path).upsert_source_profile(
         profile_key="line_a",
         profile_name="Line A",
-        source_db_alias="line_a_mes",
+        source_db_alias="line_a",
+        host="mes.example.invalid", port=1433, database_name="plantdb",
         database_type="mssql",
-        source_object_name="dbo.events",
+        source_object_name="events",
         allowed_columns=("event_id", "process_timestamp", "record_id", "cycle_time_s"),
         timestamp_column="process_timestamp",
         default_pagination_column="event_id",
@@ -54,6 +57,7 @@ def test_oznak_realtime_source_adapter_passes_parameterized_query(monkeypatch, t
         fake_fetch,
     )
     adapter = OznakRealtimeSourceAdapter(
+        config_path=approved_file(tmp_path, profile),
         credential_loader=lambda _profile_key: IndustrialStoredCredentials(
             username="user",
             password="secret",
@@ -78,6 +82,7 @@ def test_oznak_realtime_source_adapter_reports_missing_credentials(tmp_path):
     config = _config(profile.id)
     query = build_bounded_poll_query(profile=profile, config=config)
     adapter = OznakRealtimeSourceAdapter(
+        config_path=approved_file(tmp_path, profile),
         credential_loader=lambda _profile_key: IndustrialStoredCredentials()
     )
 

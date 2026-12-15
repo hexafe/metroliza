@@ -37,23 +37,45 @@ def default_industrial_source_config_path() -> Path:
     return DEFAULT_INDUSTRIAL_SOURCE_CONFIG_PATH
 
 
-def load_source_profiles_from_config(config_path: str | Path) -> list[IndustrialSourceProfile]:
-    """Load non-secret production-line source profiles from an Oznak-style YAML config."""
-
+def load_source_profiles_from_config(
+    config_path: str | Path, *, entry_errors: list[str] | None = None,
+) -> list[IndustrialSourceProfile]:
+    """Isolate unsafe aliases. A file with no usable entries remains a hard error."""
     path = Path(config_path).expanduser()
     if not path.exists():
         return []
     approvals: set[str] = set()
     payload = _read_config_payload(path, approvals)
-    databases = _databases_mapping(payload, path)
-    profiles: list[IndustrialSourceProfile] = []
-    for alias, entry in databases.items():
+    profiles = []
+    issues = []
+    for alias, entry in _databases_mapping(payload, path).items():
         if not isinstance(entry, Mapping):
             raise IndustrialSourceConfigError(f"Profile '{alias}' in '{path}' must be a mapping.")
-        _raise_if_sensitive(entry, profile_alias=str(alias), path=path)
+        try:
+            _raise_if_sensitive(entry, profile_alias=str(alias), path=path)
+        except IndustrialSourceConfigError as exc:
+            issues.append(str(exc))
+            continue
         reviewed = _approval_digest(str(alias), entry) in approvals
         profiles.append(_profile_from_entry(str(alias), entry, path=path, reviewed=reviewed))
+    if issues and not profiles:
+        raise IndustrialSourceConfigError(" ".join(issues))
+    if entry_errors is not None:
+        entry_errors.extend(issues)
     return profiles
+
+
+def require_source_approval(profile: IndustrialSourceProfile, config_path: str | Path | None) -> None:
+    """Check the selected file on every dispatch, including each monitor poll."""
+    path = config_path if config_path is not None else default_industrial_source_config_path()
+    signature = source_profile_configuration_signature(profile)
+    for saved in load_source_profiles_from_config(path):
+        if saved.is_enabled and source_profile_configuration_signature(saved) == signature:
+            return
+    raise IndustrialSourceConfigError(
+        "Source approval missing or changed. Review and approve the source in Production sources, "
+        "save it and reopen the operation."
+    )
 
 
 def save_source_profiles_to_config(
@@ -104,12 +126,22 @@ def upsert_source_profile_in_config(
 def import_source_profiles_to_repository(
     config_path: str | Path,
     repository: IndustrialDataRepository,
+    *,
+    entry_errors: list[str] | None = None,
 ) -> list[IndustrialSourceProfile]:
-    """Load profiles from a config file and upsert them into a Metroliza DB."""
+    """Import changed profiles without advancing the cache revision on a status read."""
 
-    imported: list[IndustrialSourceProfile] = []
-    for profile in load_source_profiles_from_config(config_path):
-        imported.append(upsert_source_profile_to_repository(repository, profile))
+    profiles = load_source_profiles_from_config(config_path, entry_errors=entry_errors)
+    if not profiles:
+        return []
+    existing = {p.profile_key: p for p in repository.list_source_profiles(include_disabled=True)}
+    imported = []
+    for profile in profiles:
+        current = existing.get(profile.profile_key)
+        if current and source_profile_configuration_signature(current) == source_profile_configuration_signature(profile):
+            imported.append(current)
+        else:
+            imported.append(upsert_source_profile_to_repository(repository, profile))
     return imported
 
 
@@ -394,14 +426,26 @@ def _find_sensitive_paths(value: Any, *, prefix: str = "") -> set[str]:
             if _is_sensitive_key(key_text):
                 found.add(path)
             found.update(_find_sensitive_paths(nested, prefix=path))
-    elif isinstance(value, str) and re.search(
-        r"://[^/\s@]+@|(?:^|;)\s*(?:user(?:name| id)?|uid|password|pwd|token)\s*=", value, re.I
-    ):
+    elif isinstance(value, str) and _embedded_credentials(prefix, value):
         found.add(prefix)
     elif isinstance(value, (tuple, list)):
         for index, nested in enumerate(value):
             found.update(_find_sensitive_paths(nested, prefix=f"{prefix}[{index}]"))
     return found
+
+
+def _embedded_credentials(path: str, value: str) -> bool:
+    if re.search(r"://[^/\s@]+@", value):
+        return True
+    if re.search(r"(?:^|;)\s*(?:password|passwd|pwd)\s*=", value, re.I):
+        return True
+    # In descriptive text these assignments can be field labels, not a DSN.
+    field = path.rsplit(".", 1)[-1].lower()
+    if field in {"display_name", "description", "label", "notes"} and not re.search(
+        r"(?:^|;)\s*(?:driver|server|host|database|dsn)\s*=", value, re.I
+    ):
+        return False
+    return bool(re.search(r"(?:^|;)\s*(?:user(?:name| id)?|uid|token)\s*=", value, re.I))
 
 
 def _is_sensitive_key(key: str) -> bool:

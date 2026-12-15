@@ -699,19 +699,17 @@ def _fetch_raw_sql_records_with_metroliza_fallback(
         query_parameters = tuple(parameters or ())
 
         with engine.connect() as connection:
-            cursor = _execute_raw_sql(connection, text, normalized_sql, query_parameters)
+            cursor = _timed_query(timeout_seconds, _execute_raw_sql, connection, text, normalized_sql, query_parameters)
             mapping_cursor = cursor.mappings()
             data: list[dict[str, Any]] = []
             fetch_size = min(row_limit, DEFAULT_OZNAK_FETCH_CHUNK_SIZE) if row_limit else DEFAULT_OZNAK_FETCH_CHUNK_SIZE
             while True:
                 _raise_if_cancelled(cancellation_token)
-                if timeout_seconds is not None and perf_counter() - started_at > float(timeout_seconds):
-                    raise TimeoutError(f"Query exceeded timeout of {timeout_seconds} seconds")
                 remaining = None if row_limit is None else row_limit - row_count
                 if remaining is not None and remaining <= 0:
                     break
                 batch_size = fetch_size if remaining is None else min(fetch_size, remaining)
-                rows = [dict(row) for row in mapping_cursor.fetchmany(batch_size)]
+                rows = [dict(row) for row in _timed_query(timeout_seconds, mapping_cursor.fetchmany, batch_size)]
                 if not rows:
                     break
                 for row in rows:
@@ -739,8 +737,6 @@ def _fetch_raw_sql_records_with_metroliza_fallback(
                 if len(rows) < batch_size:
                     break
             _raise_if_cancelled(cancellation_token)
-            if timeout_seconds is not None and perf_counter() - started_at > float(timeout_seconds):
-                raise TimeoutError(f"Query exceeded timeout of {timeout_seconds} seconds")
     except Exception as exc:
         message = f"Source '{alias}' raw SQL fallback failed: {_safe_exception_summary(exc)}"
         diagnostic = _diagnostic_payload(
@@ -1046,12 +1042,24 @@ def create_oznak_cancellation_token(*, import_module: Any = None) -> Any:
     return token_type()
 
 
+def _timed_query(seconds, query, *args, **kwargs):
+    """Measure one synchronous driver call, excluding mapping and local writes."""
+    started = perf_counter()
+    result = query(*args, **kwargs)
+    if seconds is not None and perf_counter() - started > seconds:
+        raise TimeoutError(f"Query exceeded timeout of {seconds} seconds")
+    return result
+
+
 def _session_safe(value, secrets):
-    """Also remove unlabelled session values echoed by a connector."""
+    """Scrub session echoes without corrupting ordinary words or diagnostic states."""
     if isinstance(value, str):
-        for secret in secrets:
-            if secret:
-                value = value.replace(secret, "<redacted>")
+        password, username = secrets
+        if password:
+            value = value.replace(password, "<redacted>")
+        if username:
+            prefix = r"""(?i:\b(?:user(?:name| id)?|uid|login|denied(?: for user)?)\b[\s:=]+['"]?|://)"""
+            value = re.sub(f"({prefix}){re.escape(username)}(?!\\w)", r"\1<redacted>", value)
     elif isinstance(value, Mapping):
         return {key: _session_safe(item, secrets) for key, item in value.items()}
     elif isinstance(value, (list, tuple)):
@@ -1073,8 +1081,8 @@ def _validate_source_read(profile, options):
         raise ValueError("Unsupported industrial source. Choose MySQL or MSSQL.")
     timeout = options.get("timeout_seconds")
     timeout = 30 if timeout is None else float(timeout)
-    if not math.isfinite(timeout) or not 0 < timeout <= 3600:
-        raise ValueError("Production query timeout must be positive and at most 3600 seconds.")
+    if not math.isfinite(timeout) or not 0 < timeout <= 86400:
+        raise ValueError("Production query timeout must be positive and at most 86400 seconds.")
     options["timeout_seconds"] = timeout
     limit = options.get("limit")
     if limit is not None and (type(limit) is not int or limit < 0):
@@ -1082,17 +1090,15 @@ def _validate_source_read(profile, options):
 
 
 def _guard_source_read(fetch):
-    """Apply one deadline and one row budget across every connector batch."""
+    """Keep cancellation and the row budget across chunks. Each driver query has its own timeout."""
     @wraps(fetch)
     def guarded(profile, *, username, password, **options):
         secrets = (password, username)
         try:
             _validate_source_read(profile, options)
-            deadline = perf_counter() + options["timeout_seconds"]
+
             def checkpoint():
                 _raise_if_cancelled(options.get("cancellation_token"))
-                if perf_counter() >= deadline:
-                    raise TimeoutError("Production query timed out.")
 
             checkpoint()
             progress = options.get("progress_callback")
@@ -1241,13 +1247,13 @@ def fetch_oznak_records_for_source_profile(
         requested = {item.column for item in normalized_query_filters}
         if normalized_reference_values:
             requested.add(reference_filter_column or "reference")
-        if requested.difference(configured_columns):
+        if requested.difference(configured_columns, (timestamp_column, pagination_column, "reference")):
             raise ValueError("Filter column outside approved production columns. Review the source first.")
     validation_columns = _normalize_runtime_columns(
         configured_columns,
         timestamp_column,
         pagination_column,
-        reference_filter_column,
+        reference_filter_column or ("reference" if normalized_reference_values else None),
         *[filter_state.column for filter_state in normalized_query_filters],
     )
 
@@ -1410,8 +1416,8 @@ def fetch_oznak_records_for_source_profile(
                     max_pending_events=max_pending_events,
                 )
             else:
-                payload = _call_with_supported_kwargs(
-                    fetch_records,
+                payload = _timed_query(
+                    timeout_seconds, _call_with_supported_kwargs, fetch_records,
                     request,
                     credential_provider=credential_provider,
                     cancellation_token=cancellation_token,

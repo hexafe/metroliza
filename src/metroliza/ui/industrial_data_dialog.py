@@ -874,9 +874,10 @@ class IndustrialDataDialog(QDialog):
         self._present_next_action("Source setup needed. Next: Configure sources [Ctrl+D].", variant="warning")
 
     def _load_cache_status(self, repository):
-        config_error = ""
+        entry_errors = []
         try:
-            import_source_profiles_to_repository(self.config_path, repository)
+            import_source_profiles_to_repository(self.config_path, repository, entry_errors=entry_errors)
+            config_error = " ".join(entry_errors)
         except IndustrialSourceConfigError as exc:
             config_error = str(exc)
         counts = repository.summarize_counts()

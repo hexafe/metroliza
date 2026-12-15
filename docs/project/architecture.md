@@ -278,9 +278,14 @@ bounded internal modules without changing DOM/storage contracts or requiring a f
   It preserves the Oznak mapping shape. Missing or stale approval and explicit
   false flags disable live use. This assumes trusted local configuration and
   database writers. The digest provides change detection only. Access, live
-  export and queued fetch workers recheck file-backed approvals at dispatch. The sync
-  worker compares the selected configuration with the enabled repository
-  record before calling the adapter.
+  export, queued fetch and realtime polling require the matching enabled
+  YAML entry at dispatch. Repository-only profiles need explicit approval.
+  Sync also checks the enabled database record. Status refresh skips unchanged
+  profiles to preserve prepared filter revisions across read-only refreshes.
+* Oznak receives per-connect and per-query timeouts. Row budgets and cancellation
+  span the fetch. Mapping and local staging do not consume the next query timeout.
+  The manual UI accepts up to 3,600 seconds, realtime up to 86,400 seconds
+  within the configured polling interval.
 * Oznak guided predicates are SQL acquisition constraints. MySQL and MSSQL
   cannot promise #931 Unicode, blank and invalid-value semantics. Reject typed
   documents at this boundary. Apply them to the scoped SQLite view through

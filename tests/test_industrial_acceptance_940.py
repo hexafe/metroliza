@@ -82,7 +82,7 @@ def connector(fetch, **overrides):
 
 def read(source, fetch, *, sql=False, imports=None, **options):
     function = adapter.fetch_oznak_records_for_source_sql if sql else adapter.fetch_oznak_records_for_source_profile
-    return function(source, username="fake_reader", password="fake_phrase", import_module=imports or connector(fetch),
+    return function(source, username="fake_reader", password="fake_password", import_module=imports or connector(fetch),
                     **({"sql_text": "SELECT id FROM events"} if sql else {}), **options)
 
 
@@ -146,20 +146,47 @@ def test_sql_connector_cannot_overrun_preview_or_staging_budget(stream):
 @pytest.mark.parametrize("sql", [False, True])
 def test_bare_session_secrets_never_reach_diagnostics(sql):
     def fetch(request, **kwargs):
-        raise RuntimeError("Denied fake_reader with fake_phrase")
+        raise RuntimeError("Denied fake_reader with fake_password")
     result = read(profile(), fetch, sql=sql, limit=2)
-    assert result.error and "fake_reader" not in result.error and "fake_phrase" not in result.error
+    assert result.error and "fake_reader" not in result.error and "fake_password" not in result.error
 
 
-def test_batch_shows_each_commit_including_failures_and_warnings(tmp_path, qapplication_session):
-    dialog = IndustrialSyncDialog(db_file=str(tmp_path / "cache.db"), config_path=tmp_path / "config.yaml")
+def _start_signal_batch(tmp_path, monkeypatch, *sources):
+    from metroliza.industrial.industrial_workers import IndustrialOznakSyncThread
+
+    path = tmp_path / "sources.yaml"
+    repo = IndustrialDataRepository(str(tmp_path / "cache.db"))
+    profiles = [replace(profile(), profile_name=name, profile_key=key, source_db_alias=key)
+                for name, key in sources]
+    config.save_source_profiles_to_config(path, profiles)
+    config.import_source_profiles_to_repository(path, repo)
+    started = []
+    # Keep real Qt signal wiring, but schedule no external work.
+    monkeypatch.setattr(IndustrialOznakSyncThread, "start", lambda thread: started.append(thread))
+    dialog = IndustrialSyncDialog(db_file=repo.database, config_path=path, report_db_file=None)
+    dialog.username_edit.setText("fake_reader")
+    dialog.password_edit.setText("fake_password")
+    dialog.batch_use_current_credentials_checkbox.setChecked(True)
+    dialog.select_all_sources()
+    dialog.sync_now()
+    assert len(started) == 1
+    return dialog, started
+
+
+def _emit_saved(worker, count, status="succeeded"):
+    worker.result_ready.emit(dict(status=status, test_only=False, row_count=9, upsert_summary={"processed": count}))
+    worker.finished.emit()
+
+
+def test_batch_shows_each_commit_including_failures_and_warnings(tmp_path, qapplication_session, monkeypatch):
+    dialog, started = _start_signal_batch(
+        tmp_path, monkeypatch, ("First", "First"), ("Second", "Second"), ("Third", "Third"),
+    )
     try:
-        dialog._batch_results = [
-            dict(profile_name="First", status="succeeded", row_count=9, upsert_summary={"processed": 3}),
-            dict(profile_name="Second", status="completed_with_warnings", upsert_summary={"processed": 4}),
-            dict(profile_name="Third", status="failed", row_count=99, error="password=synthetic"),
-        ]
-        dialog._show_batch_result_status()
+        _emit_saved(started[0], 3)
+        _emit_saved(started[1], 4, "completed_with_warnings")
+        started[2].error_occurred.emit("password=synthetic")
+        started[2].finished.emit()
         assert "7 row(s) saved" in dialog.status_label.text()
         text = dialog.batch_details.toPlainText()
         assert "First · succeeded · 3" in text
@@ -273,8 +300,10 @@ def test_worker_rechecks_saved_approval_before_live_call(tmp_path, monkeypatch, 
 
     repo = IndustrialDataRepository(str(tmp_path / "cache.db"))
     source = config.upsert_source_profile_to_repository(repo, profile())
+    path = tmp_path / "sources.yaml"
+    config.upsert_source_profile_in_config(path, source)
     worker = workers.IndustrialOznakSyncThread(
-        db_file=repo.database, profile=source, username="fake_reader", password="fake_phrase",
+        config_path=path, db_file=repo.database, profile=source, username="fake_reader", password="fake_password",
         limit=2, timeout_seconds=30, reference_filter_column=None, reference_values=(), test_only=False,
     )
     if reason == "cancelled":
@@ -343,7 +372,7 @@ def test_dashboard_dates_describe_selected_rows_not_generation(tmp_path):
     source = config.upsert_source_profile_to_repository(repo, profile())
     repo.upsert_industrial_records_from_rows(source_profile_id=source.id, source_db_alias="line", rows=[
         {"record_key": i, "station": "A" if i <= 4 else "B", "line": f"L{i % 2}", "torque": i,
-         "process_timestamp": f"2026-03-0{i}T08:00:00Z", "password": "synthetic_secret"}
+         "process_timestamp": f"2026-03-0{i}T08:00:00Z", "password": "dummy_secret"}
         for i in range(1, 7)
     ])
     loaded = load_industrial_cache_tabular_result(repo.database)
@@ -356,7 +385,7 @@ def test_dashboard_dates_describe_selected_rows_not_generation(tmp_path):
         )
         assert result.row_count == 4
         html = output.read_text(encoding="utf-8")
-        assert "synthetic_secret" not in html
+        assert "dummy_secret" not in html
         assert "Data through (UTC): 2026-03-04" in html
         assert "Data through (UTC): 2026-03-06" not in html
     finally:
@@ -403,7 +432,7 @@ def test_worker_rechecks_file_approval_at_dispatch(tmp_path, monkeypatch, operat
         path.unlink()
     else:
         source = replace(source, allowed_columns=(*source.allowed_columns, "private"))
-    credentials = dict(config_path=path, profile=source, username="fake_reader", password="fake_phrase", timeout_seconds=30)
+    credentials = dict(config_path=path, profile=source, username="fake_reader", password="fake_password", timeout_seconds=30)
     if operation == "access":
         worker = workers.IndustrialOznakAccessCheckThread(**credentials)
     elif operation == "sync":
@@ -435,15 +464,11 @@ def test_worker_rechecks_file_approval_at_dispatch(tmp_path, monkeypatch, operat
     assert errors and "approval" in errors[0].lower()
 
 
-def test_unreported_batch_result_is_neither_failure_nor_zero_saved(tmp_path, qapplication_session):
-    dialog = IndustrialSyncDialog(db_file=str(tmp_path / "cache.db"), config_path=tmp_path / "local.yaml")
+def test_unreported_batch_result_is_neither_failure_nor_zero_saved(tmp_path, qapplication_session, monkeypatch):
+    dialog, started = _start_signal_batch(tmp_path, monkeypatch, ("First", "First"), ("Line", "line"))
     try:
-        dialog._active_batch_total = 2
-        dialog._bugreport_sync_batch_mode = True
-        dialog._bugreport_worker_terminal_seen = False
-        dialog._batch_results = [dict(profile_name="First", status="succeeded", upsert_summary={"processed": 3})]
-        dialog._active_operation = SimpleNamespace(profile=profile(), test_only=False)
-        dialog.on_oznak_thread_stopped()
+        _emit_saved(started[0], 3)
+        started[1].finished.emit()
         assert "First · succeeded · 3" in dialog.batch_details.toPlainText()
         assert "Line (line) · unknown · saved rows unknown" in dialog.batch_details.toPlainText()
         assert "unknown" in dialog.status_label.text()
@@ -452,26 +477,19 @@ def test_unreported_batch_result_is_neither_failure_nor_zero_saved(tmp_path, qap
         dialog.close()
 
 
-@pytest.mark.parametrize("endpoint", ["mysql://user:fake_phrase@db", "db;UID=user;PWD=fake_phrase"])
+@pytest.mark.parametrize("endpoint", ["mysql://user:fake_password@db", "db;UID=user;PWD=fake_password"])
 def test_profile_mapping_never_exports_embedded_credentials(endpoint):
     with pytest.raises(config.IndustrialSourceConfigError) as error:
         config.source_profile_to_config_entry(replace(profile(), host=endpoint))
-    assert "fake_phrase" not in str(error.value)
+    assert "fake_password" not in str(error.value)
 
 
-def test_stopped_batch_keeps_source_identity_for_queued_result(tmp_path, qapplication_session):
-    dialog = IndustrialSyncDialog(db_file=str(tmp_path / "cache.db"), config_path=tmp_path / "local.yaml")
+def test_stopped_batch_keeps_source_identity_for_queued_result(tmp_path, qapplication_session, monkeypatch):
+    dialog, started = _start_signal_batch(tmp_path, monkeypatch, ("Line", "line"), ("Line", "two"))
     try:
-        dialog._active_batch_total = 2
-        dialog._bugreport_sync_batch_mode = True
-        dialog._bugreport_worker_terminal_seen = False
-        dialog._batch_results = []
-        dialog._active_operation = SimpleNamespace(profile=profile(), test_only=False)
-        dialog._batch_operations = [SimpleNamespace(profile=replace(profile(), profile_key="two"))]
-        dialog.oznak_sync_thread = SimpleNamespace(isRunning=lambda: False)
         dialog.cancel_sync()
-        dialog.on_oznak_result({"status": "succeeded", "test_only": False, "row_count": 3, "upsert_summary": {"processed": 3}})
-        dialog.on_oznak_thread_stopped()
+        _emit_saved(started[0], 3)
+        assert len(started) == 1
         assert "Line (line) · succeeded · 3" in dialog.batch_details.toPlainText()
         assert "Line (two) · not run" in dialog.batch_details.toPlainText()
     finally:

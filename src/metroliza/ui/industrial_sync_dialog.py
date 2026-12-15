@@ -734,28 +734,29 @@ class IndustrialSyncDialog(QDialog):
 
     def _approved_profiles(self, profiles, *, require_match=True):
         configured = {item.profile_key: item for item in load_source_profiles_from_config(self.config_path)}
-        self._file_profile_keys.update(configured)
-        return [
-            item for item in profiles if item.is_enabled and (
-                item.profile_key not in self._file_profile_keys or (
-                    item.profile_key in configured and configured[item.profile_key].is_enabled
-                    and (not require_match or source_profile_configuration_signature(item)
-                         == source_profile_configuration_signature(configured[item.profile_key]))
-                )
-            )
-        ]
+        approved = []
+        for profile in profiles:
+            saved = configured.get(profile.profile_key)
+            if not profile.is_enabled or (saved and not saved.is_enabled):
+                continue
+            if saved is None or source_profile_configuration_signature(profile) != source_profile_configuration_signature(saved):
+                self._review_required = True
+                if require_match:
+                    continue
+            approved.append(profile)
+        return approved
 
     def reload_profiles(self) -> None:
         if self._loading_profiles:
             return
         self._loading_profiles = True
         self.profile_combo.clear()
-        self._file_profile_keys = set()
+        self._review_required = False
         profiles: list[IndustrialSourceProfile]
         if self.access_only:
             try:
                 profiles = load_source_profiles_from_config(self.config_path)
-                self._file_profile_keys.update(item.profile_key for item in profiles)
+                self._review_required = any(not item.is_enabled for item in profiles)
             except (IndustrialSourceConfigError, OSError) as exc:
                 profiles = []
                 self.status_label.setText(f"Could not load sources from config: {exc}")
@@ -781,6 +782,9 @@ class IndustrialSyncDialog(QDialog):
             self.profile_combo.addItem(profile.profile_name, profile)
         self._populate_source_check_list(profiles)
         self._loading_profiles = False
+        self._show_profile_readiness(profiles)
+
+    def _show_profile_readiness(self, profiles):
         if profiles:
             if self.access_only:
                 self._set_ready_state(
@@ -802,6 +806,10 @@ class IndustrialSyncDialog(QDialog):
             else:
                 self._set_ready_state(False, "Create a production source before fetching rows.")
             self._update_credentials_location_label(None)
+
+        if self._review_required:
+            self.status_label.setText("Review and approve unverified sources in Configure sources before live access.")
+            set_status_variant(self.status_label, "warning")
 
     def _populate_source_check_list(self, profiles: list[IndustrialSourceProfile]) -> None:
         self.source_check_list.blockSignals(True)
@@ -957,7 +965,8 @@ class IndustrialSyncDialog(QDialog):
         required_columns: list[str] = []
         if self.filter_state.references:
             required_columns.append(self.filter_state.reference_column)
-        required_columns.extend(filter_state.column for filter_state in self.filter_state.query_filters)
+        implicit = {profile.timestamp_column, profile.default_pagination_column, "reference"}
+        required_columns.extend(item.column for item in self.filter_state.query_filters if item.column not in implicit)
         missing_columns = [
             column
             for column in required_columns
@@ -1448,7 +1457,7 @@ class IndustrialSyncDialog(QDialog):
         test_only: bool,
     ) -> tuple[_OznakOperation, ...]:
         if len(self._approved_profiles(profiles)) != len(profiles):
-            raise ValueError("Source approval changed. Review production sources and reopen Fetch.")
+            raise ValueError("Source approval missing or changed. Review and approve the source in Configure sources.")
         use_form_credentials = (
             len(profiles) == 1
             or self.batch_use_current_credentials_checkbox.isChecked()
@@ -1464,7 +1473,9 @@ class IndustrialSyncDialog(QDialog):
         for profile in profiles:
             runtime_profile = (
                 self._profile_for_current_filter(profile)
-                if fetch_mode == "guided" and (not test_only or self.filter_state.is_applied)
+                if fetch_mode == "guided" and self.filter_state.reference_column not in {
+                    "reference", profile.timestamp_column, profile.default_pagination_column,
+                } and (not test_only or self.filter_state.is_applied)
                 else profile
             )
             if form_credentials is not None:
@@ -1527,7 +1538,7 @@ class IndustrialSyncDialog(QDialog):
             )
         else:
             self.oznak_sync_thread = IndustrialOznakSyncThread(
-                config_path=self.config_path if operation.profile.profile_key in self._file_profile_keys else None,
+                config_path=self.config_path,
                 db_file=str(self.db_file),
                 profile=operation.profile,
                 username=operation.username,

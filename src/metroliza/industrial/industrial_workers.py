@@ -45,7 +45,7 @@ from metroliza.industrial.industrial_export_service import (
 )
 from metroliza.industrial.industrial_join_service import materialize_industrial_report_links
 from metroliza.industrial.industrial_source_config import (
-    load_source_profiles_from_config,
+    require_source_approval,
     source_profile_configuration_signature,
 )
 from metroliza.industrial.industrial_workflow_state import (
@@ -155,12 +155,14 @@ class RealtimeMonitorPollThread(WorkerCancellationMixin, QThread):
         db_file: str,
         configs: tuple[RealtimeMonitorConfig | RealtimePollConfig, ...],
         adapter: SourceDbAdapter | None = None,
+        config_path: Path | None = None,
         connection_scope=nullcontext,
     ):
         super().__init__()
         self.db_file = db_file
         self.configs = tuple(configs or ())
         self.adapter = adapter
+        self.config_path = config_path
         self._connection_scope = connection_scope
         self.cancellation_token = None
         self._init_cancellation_state()
@@ -181,7 +183,7 @@ class RealtimeMonitorPollThread(WorkerCancellationMixin, QThread):
                 self.cancellation_token = create_oznak_cancellation_token()
             except Exception:
                 self.cancellation_token = None
-        return OznakRealtimeSourceAdapter(cancellation_token=self.cancellation_token)
+        return OznakRealtimeSourceAdapter(cancellation_token=self.cancellation_token, config_path=self.config_path)
 
     def run(self):
         try:
@@ -282,16 +284,6 @@ class IndustrialExportThread(WorkerCancellationMixin, QThread):
             self.error_occurred.emit(redact_sensitive_text(exc))
 
 
-def _require_file_approval(profile: IndustrialSourceProfile, config_path: Path | None) -> None:
-    if config_path is None:
-        return
-    signature = source_profile_configuration_signature(profile)
-    for saved in load_source_profiles_from_config(config_path):
-        if saved.is_enabled and source_profile_configuration_signature(saved) == signature:
-            return
-    raise ValueError("Source approval or columns changed. Review the saved source and reopen the operation.")
-
-
 class IndustrialLiveExportThread(WorkerCancellationMixin, QThread):
     """Fetch live Oznak rows and write an industrial workbook outside the Qt main thread."""
 
@@ -341,7 +333,7 @@ class IndustrialLiveExportThread(WorkerCancellationMixin, QThread):
                     self.cancellation_token = create_oznak_cancellation_token()
                 except Exception:
                     self.cancellation_token = None
-            _require_file_approval(self.profile, self.config_path)
+            require_source_approval(self.profile, self.config_path)
             self.result_ready.emit(
                 export_live_industrial_workbook(
                     profile=self.profile,
@@ -790,7 +782,7 @@ class IndustrialOznakSyncThread(WorkerCancellationMixin, QThread):
                     diagnostics={"adapter": status.diagnostics},
                 )
 
-            _require_file_approval(self.profile, self.config_path)
+            require_source_approval(self.profile, self.config_path)
             self._require_saved_profile(repository)
             if self._is_cancelled():
                 result = OznakAdapterFetchResult(status=status, error="Sync cancelled by user.")
@@ -1032,7 +1024,7 @@ class IndustrialOznakAccessCheckThread(WorkerCancellationMixin, QThread):
                 self.result_ready.emit({"status": "cancelled", "test_only": True, "row_count": 0,
                                         "error": "Access check cancelled by user."})
                 return
-            _require_file_approval(self.profile, self.config_path)
+            require_source_approval(self.profile, self.config_path)
             result = fetch_oznak_records_for_source_profile(
                 self.profile,
                 username=self.username,

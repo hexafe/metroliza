@@ -133,9 +133,9 @@ Metroliza/Oznak-safe name or for a simple view prepared for this workflow.
 Before choosing **Save source** (Ctrl+S), ask the database
 owner to approve the host, read-only account, object, column list, key and time
 column. Prefer a restricted view. An empty column list permits all columns.
-**Approve read-only access on save** is selected for new sources. Choosing
-**Save source** records your approval. To keep a disabled draft, clear the box
-before saving. Neither action contacts the server. Use a new alias and a
+**Approve read-only access on save** starts unchecked. Leave it unchecked
+to save a disabled draft. After review, check the box and choose **Save source**.
+Neither action contacts the server. Use a new alias and a
 separate cache when changing production systems. Reusing an alias can mix old
 rows and saved credentials with the new system.
 
@@ -143,10 +143,24 @@ Older YAML files and externally changed entries open disabled until you review
 and save them. Keep the review comments in the file. Changing an entry or
 stripping comments invalidates its review. These comments detect changes and
 do not establish who approved a file. Keep the file under the operator's access
-controls. Review existing enabled database profiles before first use with this
-version. To withdraw approval, clear the box, save, and stop any current read.
+controls. A cached profile marked enabled still needs a matching approved
+entry in the selected file. Open **Production sources**, select the legacy
+source, verify its settings and approve it there. Reload the file before
+checking access or restarting the monitor. To withdraw approval, clear
+the box, save, and stop any current read.
 Disabling a source leaves its cached rows available. Remove stored credentials
 separately before disabling if the workstation should forget them.
+
+### Migrate a configuration with embedded credentials
+
+Metroliza skips each affected alias and identifies the field without displaying
+its value. Other approved entries remain usable. Move usernames, passwords and
+tokens to the local credential store or environment. Remove login fields and
+connection strings from the flagged YAML entries. Enter the host name alone in
+**Production host**. Reload, review and approve each corrected alias again.
+The editor refuses to rewrite a file that would copy remaining credentials.
+Keep the original protected until migration is verified. For a fresh config,
+choose an unused file and save only the reviewed, non-secret settings.
 
 ## Check Access Safely
 
@@ -193,7 +207,10 @@ paths:
 Both paths copy the returned rows into the active local cache. Neither path writes to the
 production database.
 
-The default query timeout is 30 seconds. Set it between 1 and 3600 seconds.
+The default timeout is 30 seconds per connection and per query or chunk.
+Manual reads allow 1 to 3600 seconds. A batch or confirmed fetch-all can take
+longer in total. Local mapping and SQLite staging do not consume the timeout
+of the next query. The row limit still applies across the entire fetch.
 **Stop** cancels queued reads and requests cancellation of the current read.
 A blocked driver may take until its timeout to return. Wait for the worker to
 finish before closing. Streaming batches stay in staging until promotion.
@@ -406,7 +423,9 @@ used for analysis and leaves the cached records intact.
 Guided acquisition uses the approved source columns and database comparisons.
 SQL NULL differs from an empty string, LIKE uses database wildcards, and case
 and accents follow the server collation. A connector that cannot carry required
-limits or filters is rejected. Include filter fields in the reviewed projection.
+limits or filters is rejected. The configured timestamp, record key / paging
+column and default `reference` field may constrain a read even when they are
+absent from the returned columns. Include other filters in the approved list.
 For canonical comparisons, first fetch a bounded superset. A server predicate
 that omits a row cannot be corrected by filtering locally.
 

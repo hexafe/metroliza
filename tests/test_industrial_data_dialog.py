@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.industrial_approval import approved_file
+
 from pathlib import Path
 from types import SimpleNamespace
 import time
@@ -434,6 +436,7 @@ def test_sync_thread_upserts_rows_and_finishes_sync_run(monkeypatch, tmp_path):
     )
 
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -494,6 +497,7 @@ def test_sync_thread_test_only_does_not_persist_rows(monkeypatch, tmp_path):
     monkeypatch.setattr(industrial_workers, "fetch_oznak_records_for_source_profile", fake_fetch)
 
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -549,6 +553,7 @@ def test_sync_thread_records_sanitized_failed_sync_run(monkeypatch, tmp_path):
     )
 
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -613,6 +618,7 @@ def test_sync_thread_reports_partial_success_as_completed_with_warnings(monkeypa
     )
 
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -668,6 +674,7 @@ def test_sync_thread_records_cancelled_run_without_upserting_rows(monkeypatch, t
     )
 
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
