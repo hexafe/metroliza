@@ -51,6 +51,8 @@ def action_footer(secondary, *actions):
         trailing.addWidget(button)
     footer = QFormLayout()
     footer.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+    # Keep the secondary action at the leading edge on every style.
+    footer.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
     footer.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
     footer.setHorizontalSpacing(0)
     footer.setVerticalSpacing(8)
