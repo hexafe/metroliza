@@ -66,6 +66,7 @@ from metroliza.shared.dashboard_interactivity import (
 from metroliza.tabular.tabular_typed_filter import TabularTypedFilterScope
 from metroliza.tabular.tabular_analytics_service import (
     TABULAR_GROUP_COLUMN,
+    TABULAR_INPUT_SUFFIXES,
     TabularAnalyticsLoadResult,
     TabularAnalyticsWorkbookResult,
     TabularColumnFilter,
@@ -917,15 +918,15 @@ def _validate_tabular_load_snapshot(
     source_path = Path(input_file)
     loaded_path = Path(loaded.source_file) if loaded.source_file else source_path
     try:
-        current_stat = source_path.stat()
+        source_path.stat()
     except OSError as exc:
         raise ValueError(f"Reload CSV/Excel data before export: source file is unavailable ({exc}).") from exc
     if loaded_path.resolve() != source_path.resolve():
         raise ValueError("Reload CSV/Excel data before export: selected source file changed.")
-    if loaded.source_size is not None and int(current_stat.st_size) != int(loaded.source_size):
-        raise ValueError("Reload CSV/Excel data before export: source file size changed.")
-    if loaded.source_mtime_ns is not None and int(current_stat.st_mtime_ns) != int(loaded.source_mtime_ns):
-        raise ValueError("Reload CSV/Excel data before export: source file timestamp changed.")
+    if (loaded.source_size is not None or loaded.source_mtime_ns is not None
+            or any(Path(path).suffix.lower() in TABULAR_INPUT_SUFFIXES
+                   for path in (loaded.source_file, *loaded.source_files))):
+        raise ValueError("Reload CSV/Excel data before export: the snapshot has no source identity.")
     if sheet_name is not None and loaded.sheet_name is not None and str(sheet_name) != loaded.sheet_name:
         raise ValueError("Reload CSV/Excel data before export: selected Excel sheet changed.")
     if timestamp_column is not None and loaded.timestamp_column != expected_timestamp_column:
@@ -957,17 +958,10 @@ def _resolve_snapshot_column_name(
 
 def _validate_tabular_source_snapshots(snapshots) -> None:
     for snapshot in snapshots:
-        source_path = Path(snapshot.path)
         try:
-            current_stat = source_path.stat()
-        except OSError as exc:
-            raise ValueError(
-                f"Reload CSV/Excel data before export: source file is unavailable ({exc})."
-            ) from exc
-        if int(current_stat.st_size) != int(snapshot.size):
-            raise ValueError("Reload CSV/Excel data before export: source file size changed.")
-        if int(current_stat.st_mtime_ns) != int(snapshot.mtime_ns):
-            raise ValueError("Reload CSV/Excel data before export: source file timestamp changed.")
+            snapshot.require_current()
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"Reload CSV/Excel data before export: {exc}") from exc
 
 
 def _analyze_groupstats_if_enabled(

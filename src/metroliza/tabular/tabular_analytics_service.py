@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
+import json
 import math
 from pathlib import Path
 import re
@@ -99,6 +100,7 @@ TABULAR_SQLITE_ROW_THRESHOLD = 150_000
 TABULAR_SQLITE_CHUNK_ROWS = 50_000
 TABULAR_SQLITE_PREVIEW_ROWS = 5_000
 _TABULAR_SQLITE_TABLE = "tabular_rows"
+_TYPED_SOURCE_VALUES = "__typed_source_values"
 _TABULAR_NUMERIC_OPERATORS = frozenset({"=", "!=", ">", ">=", "<", "<="})
 _TABULAR_NUMERIC_ALIASES = {"=": "eq", "!=": "ne", ">": "gt", ">=": "gte", "<": "lt", "<=": "lte"}
 _TABULAR_DATE_OPERATORS = _TABULAR_NUMERIC_OPERATORS
@@ -206,6 +208,14 @@ class TabularSourceSnapshot:
     sheet_name: str | None = None
     display_name: str = ""
 
+    def require_current(self) -> None:
+        if self.file_identity is None:
+            raise ValueError("The snapshot has no source identity.")
+        _require_tabular_source_revision(
+            Path(self.path), (*self.file_identity, self.size, self.mtime_ns),
+            message="The source file changed since it was loaded. Reload it.",
+        )
+
 
 @dataclass(frozen=True)
 class TabularSqliteFilterExpression:
@@ -239,6 +249,7 @@ class TabularSqliteStore:
     cleanup_sql: tuple[str, ...] = ()
     value_facet_table: str | None = None
     value_facet_scope_key: str | None = None
+    typed_source_values_column: str | None = None
     _grouping_index_columns: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
 
     def cleanup(self) -> None:
@@ -319,9 +330,10 @@ class TabularSqliteStore:
             if any((filter_columns, selected_filter_keys, base_column_filters, column_filters,
                     grouping_filter is not None, grouping_filter_expression)):
                 raise ValueError("A typed filter scope cannot include legacy filters.")
+            typed_source_columns = (self.typed_source_values_column,) if self.typed_source_values_column else ()
             validated = _validate_compiled_sqlite_filter(
                 TabularSqliteFilterExpression(clause=_typed_filter.sql, params=_typed_filter.parameters),
-                columns=(*self.columns, self.table_name), aliases={},
+                columns=(*self.columns, self.table_name, *typed_source_columns), aliases={},
                 date_filter_columns=self.date_filter_columns, numeric_filter_columns=self.numeric_filter_columns,
             )
             where_sql, params = f" WHERE {validated.clause}", validated.params
@@ -1767,8 +1779,12 @@ def _tabular_source_revision(path: Path) -> tuple[int, int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size, info.st_mtime_ns
 
 
-def _require_tabular_source_revision(path: Path, expected: tuple[int, int, int, int, int]) -> None:
-    message = "A selected source changed while loading. Reload the source and try again."
+def _require_tabular_source_revision(
+    path: Path,
+    expected: tuple[int, int, int, int, int],
+    *,
+    message: str = "A selected source changed while loading. Reload the source and try again.",
+) -> None:
     try:
         current = _tabular_source_revision(path)
     except FileNotFoundError as exc:
@@ -1942,6 +1958,7 @@ def _load_tabular_files_into_sqlite(
         *table_columns,
         *date_filter_columns.values(),
         *numeric_filter_columns.values(),
+        _TYPED_SOURCE_VALUES,
     )
     row_number = 0
     bad_timestamp_count = 0
@@ -1987,7 +2004,7 @@ def _load_tabular_files_into_sqlite(
                     rows_loaded=row_number,
                 )
                 batch: list[tuple[Any, ...]] = []
-                for normalized_row, parsed_numeric_values in _iter_normalized_numeric_rows(
+                for normalized_row, parsed_numeric_values, source_row in _iter_normalized_numeric_rows(
                     _iter_tabular_source_rows(
                         path, csv_config=csv_config, sheet_name=spec["sheet_name"],
                     ),
@@ -2028,6 +2045,13 @@ def _load_tabular_files_into_sqlite(
                         numeric_storage_column = numeric_filter_columns.get(column)
                         if numeric_storage_column is not None:
                             row_data[numeric_storage_column] = parsed_number
+                    typed_values = {
+                        column: value
+                        for column, cell in zip(spec["normalized_columns"], source_row, strict=False)
+                        if (value := _typed_source_cell(cell, row_data[column])) != row_data[column]
+                    }
+                    if typed_values:
+                        row_data[_TYPED_SOURCE_VALUES] = json.dumps(typed_values, allow_nan=False, separators=(",", ":"))
                     for column, storage_column in date_filter_columns.items():
                         value = normalized_row.get(column)
                         row_data[storage_column] = _sqlite_datetime_text_value(
@@ -2187,6 +2211,7 @@ def _load_tabular_files_into_sqlite(
             row_count=row_number,
             date_filter_columns=dict(date_filter_columns),
             numeric_filter_columns=dict(numeric_filter_columns),
+            typed_source_values_column=_TYPED_SOURCE_VALUES,
             metric_columns=tuple(candidate.field_name for candidate in metric_candidates),
         )
         _emit_tabular_load_progress(
@@ -2338,11 +2363,15 @@ def _iter_excel_rows(
         workbook = load_workbook(path, read_only=True, data_only=True)
         try:
             worksheet = workbook[str(sheet_name)]
-            rows = worksheet.iter_rows(values_only=True)
+            rows = worksheet.iter_rows()
             if not include_header:
                 next(rows, None)
             for row in rows:
-                yield tuple(_display_cell_text(value) for value in row)
+                yield tuple(
+                    _display_cell_text(cell.value) if include_header else
+                    ("" if cell.value is None and cell.data_type == "inlineStr" else cell.value)
+                    for cell in row
+                )
         finally:
             workbook.close()
         return
@@ -2362,6 +2391,7 @@ def _iter_excel_rows(
                         path=path,
                         row_index=row_index,
                         column_index=column_index,
+                        preserve_type=not include_header,
                     )
                     for column_index in range(worksheet.ncols)
                 )
@@ -2379,7 +2409,8 @@ def _display_xlrd_cell(
     path: Path,
     row_index: int,
     column_index: int,
-) -> str:
+    preserve_type: bool = False,
+) -> Any:
     """Render one BIFF cell, preserving Excel date semantics and workbook epoch."""
 
     cell = worksheet.cell(row_index, column_index)
@@ -2393,6 +2424,10 @@ def _display_xlrd_cell(
                 f"Invalid Excel date in {path.name!r}, sheet {sheet_name!r}, "
                 f"row {row_index + 1}, column {column_index + 1}: {exc}"
             ) from exc
+    if preserve_type:
+        if cell.ctype in (xlrd_module.XL_CELL_EMPTY, xlrd_module.XL_CELL_BLANK):
+            return None
+        return value
     return _display_cell_text(value)
 
 
@@ -2491,6 +2526,35 @@ def _display_cell_text(value: Any) -> str:
 def _normalized_cell_text(value: Any) -> str:
     """Reuse plain text already normalized by the row reader; retain other coercions."""
     return value if type(value) is str else _display_cell_text(value)
+
+
+def _typed_source_cell(value: Any, display: str | None) -> str | int | float | None:
+    """Retain source values only when the stored columns lose filter meaning."""
+    if value is None or type(value) is str:
+        return value
+    if isinstance(value, date):
+        return str(value)
+    # Number filters already read exact display integers and the numeric shadow.
+    # For text and date filters, preserve native numbers when normalizing their
+    # text changes it or when that text would be mistaken for an ISO date.
+    if type(value) is int and -(2**63) <= value < 2**63 and _numeric_display_is_iso_date(display):
+        return value
+    if type(value) is float and math.isfinite(value):
+        if str(value) != display or _numeric_display_is_iso_date(display):
+            return value
+    return display
+
+
+def _numeric_display_is_iso_date(display: str | None) -> bool:
+    # A numeric spelling can also be compact YYYYMMDD or a datetime using a
+    # decimal point as the ISO date/time separator (for example 20260215.12).
+    if display is None or len(display) < 8 or not display[:8].isdigit():
+        return False
+    try:
+        datetime.fromisoformat(display)
+    except ValueError:
+        return False
+    return True
 
 
 def _infer_timestamp_column_from_rows(
@@ -2650,11 +2714,11 @@ def _iter_normalized_numeric_rows(
             ]
         record_timing("chunk_normalize", normalize_started_at)
         if not normalized_columns:
-            for row in normalized:
-                yield row, {}
+            for row, source_row in zip(normalized, chunk, strict=True):
+                yield row, {}, source_row
             continue
-        for row, numbers in zip(normalized, zip(*numeric_columns), strict=True):
-            yield row, dict(zip(normalized_columns, numbers, strict=True))
+        for row, numbers, source_row in zip(normalized, zip(*numeric_columns), chunk, strict=True):
+            yield row, dict(zip(normalized_columns, numbers, strict=True)), source_row
 
 
 def _looks_like_identifier_number(value: str) -> bool:
@@ -3326,18 +3390,23 @@ def materialize_tabular_dataframe(
             raise ValueError(TYPED_FILTER_COMBINATION)
         typed_scope.require_loaded(loaded)
         store = loaded.sqlite_store
-        query = typed_scope.query(required_columns)
-        with typed_scope.read_connection(loaded, cancel_check=cancel_check) as connection:
-            dataframe = read_sql_dataframe(store.path, query.sql, query.params, connection=connection)
-        dataframe = _restore_sqlite_dataframe(dataframe, metric_columns=store.metric_columns)
+        if store is None:
+            dataframe = _project_tabular_dataframe(typed_scope.filter_memory_frame(), required_columns)
+            input_count = len(loaded.dataframe.index)
+        else:
+            query = typed_scope.query(required_columns)
+            with typed_scope.read_connection(loaded, cancel_check=cancel_check) as connection:
+                dataframe = read_sql_dataframe(store.path, query.sql, query.params, connection=connection)
+            dataframe = _restore_sqlite_dataframe(dataframe, metric_columns=store.metric_columns)
+            input_count = store.row_count
         return TabularFilterResult(
             dataframe=dataframe,
             diagnostics=(ProductionAnalyticsDiagnostic(
                 severity="info", code="tabular_typed_filter_applied",
                 message="Applied the typed CSV/Excel row filter.",
-                context={"input_row_count": store.row_count, "output_row_count": len(dataframe.index)},
+                context={"input_row_count": input_count, "output_row_count": len(dataframe.index)},
             ),),
-            applied=True, input_row_count=store.row_count, output_row_count=len(dataframe.index),
+            applied=True, input_row_count=input_count, output_row_count=len(dataframe.index),
         )
 
     if loaded.sqlite_store is None:

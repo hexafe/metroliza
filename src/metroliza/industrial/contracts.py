@@ -180,8 +180,10 @@ def _normalize_tabular_typed_filter(request, source_kind, aggregation):
     loaded = request.tabular_load_result
     scope.require_loaded(loaded)
     fields = aggregation.group_fields
+    store = loaded.sqlite_store
+    metric_fields = store.metric_columns if store is not None else tuple(c.field_name for c in loaded.metric_candidates)
     if fields and (len(fields) != 1 or fields[0] not in tabular_file_group_rule_columns(loaded)
-                   or fields[0] in loaded.sqlite_store.metric_columns):
+                   or fields[0] in metric_fields):
         raise ValueError("Select one source column from the grouping dropdown for a typed expression.")
     return scope
 

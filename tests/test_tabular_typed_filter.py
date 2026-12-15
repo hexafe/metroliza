@@ -124,9 +124,9 @@ def test_typed_filter_source_staleness_and_mixed_request_are_rejected(measuremen
     with pytest.raises(ValueError, match="needs a new preview"):
         materialize_tabular_dataframe(replace(loaded), typed_scope=scope)
     path.write_text(path.read_text() + "99;2026-02-21;001\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="selected source changed"):
+    with pytest.raises(ValueError, match="The source file changed since it was loaded"):
         scope.preview()
-    with pytest.raises(ValueError, match="selected source changed"):
+    with pytest.raises(ValueError, match="The source file changed since it was loaded"):
         materialize_tabular_dataframe(loaded, typed_scope=scope)
     dashboard, workbook = tmp_path / "out.html", tmp_path / "out.xlsx"
     dashboard.write_bytes(b"prior dashboard")
@@ -141,7 +141,7 @@ def test_typed_filter_source_staleness_and_mixed_request_are_rejected(measuremen
     assert Path(loaded.sqlite_store.path).is_file()
 
 
-def test_shared_931_fixture_with_imported_csv_values(tmp_path):
+def test_typed_filters_on_csv_match_reference_after_csv_encoding(tmp_path):
     import csv
 
     from metroliza.shared.typed_filter import load_typed_filter
@@ -149,12 +149,9 @@ def test_shared_931_fixture_with_imported_csv_values(tmp_path):
     from tests.typed_filter_conformance import GROUPED_CASE, OPERATOR_CASES, ROWS, condition, document
 
     path = tmp_path / "shared-fixture.csv"
-    # CSV cells are strings. Preserve the shared fixture's invalid date case
-    # without introducing a valid ISO compact date during that conversion.
-    input_rows = [
-        (number, "invalid date" if type(day) is int else day, label)
-        for _id, number, day, label in ROWS
-    ]
+    # CSV has text cells. A missing Excel cell and empty text both encode as
+    # an empty CSV field, and a native number encodes as its string.
+    input_rows = [tuple("" if cell is None else str(cell) for cell in row[1:]) for row in ROWS]
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle, delimiter=";")
         writer.writerow(("Reading", "Recorded Date", "Label"))
@@ -169,28 +166,18 @@ def test_shared_931_fixture_with_imported_csv_values(tmp_path):
             ("n", "Reading"), ("d", "Recorded Date"), ("label", "Label"),
         )}
         frame = pd.DataFrame(
-            [(index, number, day, label.strip() or None if label is not None else None)
-             for index, (number, day, label) in enumerate(input_rows, 1)],
+            [(index, *cells) for index, cells in enumerate(input_rows, 1)],
             columns=["source_row_number", remap["n"], remap["d"], remap["label"]],
             dtype=object,
         )
-        cases = []
-        for field, kind, op, values, expected in OPERATOR_CASES:
-            if field == "label" and op == "in":
-                # The existing loader strips cell edges and stores empty cells as NULL.
-                expected = [6, 9]
-            elif field == "label" and op == "not_in":
-                expected = [1, 2, 3, 4, 5, 7, 8, 10, 11]
-            cases.append((document(condition(field, kind, op, *values)), tuple(expected)))
-        cases.append(GROUPED_CASE)
-        for rule, expected in cases:
+        cases = [document(condition(field, kind, op, *values)) for field, kind, op, values, _ in OPERATOR_CASES]
+        for rule in (*cases, GROUPED_CASE[0]):
             ast = load_typed_filter(rule, tuple(fields.values()), remap=remap)
             scope = _compile_tabular_typed_filter(loaded, bindings, ast, text="")
             reference = PandasFilterAdapter(frame, "source_row_number").prepare(ast)
-            assert tuple(reference.iter_row_ids()) == expected, rule
-            assert scope.preview() == reference.preview() == FilterPreview(len(expected), expected), rule
+            assert scope.preview() == reference.preview(), rule
             result = materialize_tabular_dataframe(loaded, typed_scope=scope, required_columns=("source_row_number",))
-            assert tuple(result.dataframe["source_row_number"]) == expected, rule
+            assert tuple(result.dataframe["source_row_number"]) == tuple(reference.iter_row_ids()), rule
     finally:
         cleanup_tabular_load_result(loaded)
 

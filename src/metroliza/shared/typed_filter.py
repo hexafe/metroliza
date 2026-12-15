@@ -353,15 +353,18 @@ def load_typed_filter(
 def compile_typed_filter_sqlite(
     expression: DataFrameFilterSpec | None, columns: Mapping[str, str], *, table_alias: str,
     numeric_shadows: Mapping[str, str] | None = None,
+    source_values_column: str | None = None,
 ) -> CompiledSqliteFilter:
-    """Compile against trusted SQLite columns and optional already-normalized numeric shadows."""
+    """Compile against trusted columns and optional numeric or raw-cell storage."""
 
     if not _valid_identifier(table_alias):
         raise ValueError("Expected a valid SQLite source alias.")
+    if source_values_column is not None and not _valid_identifier(source_values_column):
+        raise ValueError("Expected a valid SQLite column for raw source values.")
     if expression is not None:
         _check_tree_budget(expression, _FilterBudget())
     params = []
-    sql = (_compile_node(expression, columns, _quote(table_alias), params, numeric_shadows or {})
+    sql = (_compile_node(expression, columns, _quote(table_alias), params, numeric_shadows or {}, source_values_column)
            if expression is not None else "1")
     return CompiledSqliteFilter(sql, tuple(params))
 
@@ -375,9 +378,17 @@ def install_typed_filter_sqlite(connection: sqlite3.Connection) -> None:
         condition["values"] = tuple(condition["values"])
         return _make_matcher(FilterCondition(column=condition.pop("field"), **condition))
 
+    @lru_cache(maxsize=1)
+    def source_values(encoded):
+        return json.loads(encoded) if encoded is not None else {}
+
+    def matches_source(value, payload, encoded, column):
+        return int(matcher(payload)(source_values(encoded).get(column, value)))
+
     connection.create_function(
         _SQLITE_FUNCTION, 2, lambda value, payload: int(matcher(payload)(value)), deterministic=True,
     )
+    connection.create_function(_SQLITE_FUNCTION, 4, matches_source, deterministic=True)
 
 
 def _catalog(fields):
@@ -564,11 +575,12 @@ def _quote(identifier):
     return '"' + identifier.replace('"', '""') + '"'
 
 
-def _compile_node(node, columns, source, params, numeric_shadows):
+def _compile_node(node, columns, source, params, numeric_shadows, source_values_column):
     if isinstance(node, FilterExpressionGroup):
         separator = {"and": " AND ", "or": " OR "}[node.operator]
         return "(" + separator.join(
-            _compile_node(child, columns, source, params, numeric_shadows) for child in node.children
+            _compile_node(child, columns, source, params, numeric_shadows, source_values_column)
+            for child in node.children
         ) + ")"
     leaf = _encode(node)
     column = columns.get(node.column)
@@ -583,4 +595,7 @@ def _compile_node(node, columns, source, params, numeric_shadows):
         if not _valid_identifier(shadow):
             raise FilterValidationError("missing_column", "No valid SQLite numeric shadow.", field=node.column)
         value = sqlite_prefer_integer_source(value, f"{source}.{_quote(shadow)}")
+    elif source_values_column is not None:
+        params.append(column)
+        return f"{_SQLITE_FUNCTION}({value}, ?, {source}.{_quote(source_values_column)}, ?)"
     return f"{_SQLITE_FUNCTION}({value}, ?)"
