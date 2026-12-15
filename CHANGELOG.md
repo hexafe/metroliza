@@ -1,5 +1,15 @@
 # Changelog (for end users)
 
+**Unreleased Group Analysis changes**
+
+When effect-size confidence intervals are enabled (`include_effect_size_ci`), intervals
+after the first eligible pair can differ from earlier builds. Each eligible pair now uses
+the next bootstrap seed. The first eligible pair and the overall (omnibus) interval are unchanged.
+
+Distribution tests now use only the pairs accepted for comparison. Holm adjusts p-values
+over that subset, so adjusted values can change. If pairwise comparisons are blocked,
+the report explains why it omits both the overall and pairwise distribution tests.
+
 ## 0.8.0-dev.12 — current version
 
 ### New features
