@@ -76,9 +76,41 @@ def _run_case(database, directory, case):
     return paths
 
 
+def _require_plotstats_artifacts() -> None:
+    """Exercise both bundled targets directly before the fallback-capable exports."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    from metroliza.charts.hexafe_plotstats_adapter import (
+        build_plotstats_dashboard_spec, render_chart_artifact_png,
+    )
+
+    payload = {
+        "type": "histogram", "title": "Qualification", "bin_count": 3,
+        "values": [9.8, 9.9, 10.0, 10.1, 10.2],
+        "limits": {"lsl": 9.5, "nominal": 10.0, "usl": 10.5},
+    }
+    spec = build_plotstats_dashboard_spec(payload, title=payload["title"], static=False)
+    if not spec or spec.get("metadata", {}).get("backend") != "plotly":
+        raise ValueError("main_html_plotstats_dashboard")
+    bars = [trace["y"] for trace in spec["data"] if trace["type"] == "bar"]
+    if bars != [[0.4, 0.2, 0.4]]:
+        raise ValueError("main_html_plotstats_bins")
+
+    result = render_chart_artifact_png(payload)
+    if result is None or result.backend != "hexafe-plotstats:matplotlib":
+        raise ValueError("main_html_plotstats_workbook")
+    with Image.open(BytesIO(result.png_bytes), formats=["PNG"]) as image:
+        if image.size != (1350, 780):
+            raise ValueError("main_html_plotstats_dimensions")
+        image.load()
+
+
 def run_main_html_checks(child: Path, database: Path, *, source_sha, packaged: bool) -> dict:
     """Export both presets normally, with a long header, and to 250-byte names."""
     _synthetic_database(database)
+    _require_plotstats_artifacts()
     before = _sha(database)
     scratch = child / "main-html"
     scratch.mkdir()

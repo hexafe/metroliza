@@ -224,19 +224,59 @@ and reference traces. `METROLIZA_PLOTSTATS_EXPORT_CHARTS=0` bypasses primary art
 where that flag is used. The dashboard compatibility path can still use the package's older
 Plotly adapter and has a local fallback for supported payloads if both package paths fail.
 
-| Chart family | Current decision and evidence |
-| --- | --- |
-| Histogram | Keep grouped dashboard artifacts. The [trace geometry gate](../tests/test_histogram_visual_parity.py) checks bins, heights, limits, group means and all six overall statistic traces against the local fallback, including their legend visibility. Dashboard Plotly traces have interactive legend controls, so the gate compares data coordinates and visibility. The separate workbook-image fixture checks the package's 1350 × 780 PNG and figure cleanup. |
-| Distribution/violin and IQR | Keep the current workbook artifact attempt and fallback. Summary tests compare PNGs, workbook placement and dashboard output with the earlier call order on success and forced failure. Keep the existing specialized dashboard builders until trace, annotation and axis parity is shown for their rendered outputs. |
-| Trend/scatter and time series | Keep the supported package routes and Metroliza's axis and reference-line normalization. The summary trend follows the same success and fallback controls. Defer moving the Industrial time-series variants and raw/aggregate presentation until their own output comparisons are available. |
-| Group Analysis and Industrial workbooks | Keep the existing package calls and local placement and editable-workbook chart code. Defer wider migration until tests cover the affected workbook data and companion dashboard together. |
+##### Chart decisions for [#907](https://github.com/hexafe/metroliza/issues/907)
 
-The [source fixtures](../tests/test_hexafe_plotstats_adapter.py) compare histogram data and reference
-traces, and the [summary export tests](../tests/test_thread_flow_helpers.py) check PNG placement and
-serialized HTML plus assets. A package update or renderer migration still needs the applicable
-dependency, security, native and packaged Windows checks. Those source fixtures establish the
-named properties. Frozen discovery and offline behavior in a distributed EXE require an
-artifact-bound Windows run.
+The [synthetic measurements](../tests/test_plotstats_qualification.py) use
+`hexafe-plotstats@1e2c72107d342f44a37e5fb78d7d76992ea60315` on Linux with Python 3.11.
+**Go** keeps a route that already delivers a usable artifact. **Defer** keeps the indicated
+work in Metroliza. No default, dependency or rollback switch changes. Re-run
+`python -m pytest -q tests/test_plotstats_qualification.py` when changing the pin.
+Compare the same inputs through the adapter and the local dashboard builder with the
+primary attempt disabled. Trace counts describe the serialized output. Equal counts
+alone cannot establish visual parity.
+
+| Chart family | Measured result | Decision |
+| --- | --- | --- |
+| Histogram | The [trace geometry gate](../tests/test_histogram_visual_parity.py) checks bins, heights, limits, group means and all six overall statistic traces against the local fallback, including their legend visibility. The [image fixture](../tests/test_hexafe_plotstats_adapter.py) checks a 1350 × 780 PNG and figure cleanup. | **Go** for existing image and dashboard routes. |
+| Grouped histogram (Group Analysis and Industrial) | Two bar series and editable data agree on shares across three bins with totals 3, 1, 2. The grouped request returns no PNG. | **Go** for existing interactive output. **Defer** static replacement and editable chart migration until image and [workbook share](../tests/test_industrial_analytics_workbook_charts.py) parity hold together. |
+| Distribution/violin | Two groups of three give 20 package traces versus 14 local traces on the same 0.5–2.5 axis. The first label changes from `A (n=3)` to `A`. | **Go** for current images and existing Group Analysis and Industrial calls. **Defer** replacing the summary builder until group sizes, legend controls and annotations agree. |
+| IQR/box | The same groups give 16 versus 14 traces. One package box trace labeled `IQR` replaces two individually named boxes. | **Go** for current images and existing Industrial calls. **Defer** the summary switch until per-group labels and visibility agree. |
+| Distribution scatter | All three coordinate pairs match, with two traces versus one and zero of three sample IDs in the package point trace. | **Go** for current images. **Defer** replacing the specialized dashboard builder until IDs and hover precision survive. |
+| Trend and measurement scatter | Trend retains three of three points and three traces, but zero of three sample IDs. The editable x/y series alone cannot verify worksheet references. | **Go** for current trend calls with axis and reference normalization. **Defer** further transfer until sample identity and editable series references pass. |
+| Industrial time series and raw/aggregate | One raw trace and both raw/mean traces respectively retain names and coordinates in Plotly and editable data. Neither trace-based request yields a PNG. | **Go** for existing trace transport. **Defer** snapshot, sampling, hybrid overlays and workbook migration pending matching axes, highlights and image coverage. |
+| Ranked effects | Two locally ranked rows yield no editable series for `ranked_effects` (unsupported kind). | **Defer** until the package reproduces ranking, tie order and the top-eight limit. |
+| Effect vs adjusted p | Two local pairs yield no editable series for `effect_vs_p` (unsupported kind). | **Defer** until the package preserves pair identity and the [writer's](../src/metroliza/exporting/export_group_comparison_writer.py) adjusted-p transform and floor. |
+
+The four summary variants (violin, IQR, scatter and trend) each returned a 1140 × 720 PNG.
+The [summary export tests](../tests/test_thread_flow_helpers.py) check literal PNGs, placement,
+serialized HTML and assets on success and forced failure. Successful primary calls avoid
+constructing a second figure in all six tested summary configurations. The historical
+[T02 measurements](engineering/performance-boost-step3.md#rejestr-pakietów) recorded cumulative
+time reductions of 33.61% for Extended and 32.87% for HTML across the changes up to T02.
+They do not isolate a speedup for any single chart. Before widening any route, repeat
+the numerical, label, axis, annotation, image and offline dashboard comparisons for that
+kind with the fallback available. Keep Metroliza responsible for layout and publication.
+
+##### Qualifying the pinned package
+
+1. Check [direct pins, Linux lock and CI sibling revisions](../tests/test_requirements_hygiene.py).
+   Run `python scripts/security_audit.py --ci --sibling-root artifacts/security_siblings`
+   with the pinned checkouts in CI. An offline run with `--skip-pip-audit` leaves advisory
+   coverage open. Without the sibling root it also omits sibling verification and scans.
+2. Run the [packaging checks](../tests/test_packaging_spec_hiddenimports.py) and
+   [Nuitka and PyInstaller contracts](../tests/test_packaged_pdf_parser_validation.py).
+   Run the locked `native-artifacts` wheel job with the compiled histogram required.
+3. On the exact candidate SHA use the owner-run [Windows candidate workflow](../.github/workflows/ci.yml)
+   with `run_windows_candidate_acceptance=1`. Require the same onedir bytes at 100%, 125%
+   and 150% in default mode and 100% in unavailable-native mode. Retain the source, launcher
+   and package hashes, native observations and verified `main-html.zip` from each run.
+   The [qualification step](../src/metroliza/app/windows_candidate_main_html.py) directly
+   requests a Plotstats dashboard (three bin shares 0.4, 0.2, 0.4) and decodes its
+   1350 × 780 workbook PNG before the six fallback-capable exports. A missing or invalid
+   target fails the main HTML step even if local fallback works. This checks package
+   availability in both modes. Normal exports retain fallback. The [archive verifier](../scripts/verify_windows_candidate_main_html.py)
+   independently checks the exported measurements and offline assets. The archive alone
+   cannot prove which renderer produced each export.
 
 ### Distribution fit (`src/metroliza/native_bridges/distribution_fit_candidate_native.py`)
 
