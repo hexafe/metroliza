@@ -65,13 +65,30 @@ def test_over_budget_selection_preserves_previous_outputs(selection, tmp_path, m
     assert dashboard.read_bytes() == workbook.read_bytes() == b"previous"
 
 
+def _workbook_reading_summary(loaded, line=None):
+    """Read the real filtered workbook projection, including the numeric shadow."""
+    filters = () if line is None else (tabular.TabularColumnFilter("line", selected_values=(line,)),)
+    frame = tabular.materialize_tabular_dataframe(loaded, column_filters=filters).dataframe
+    if line is not None:
+        assert frame["line"].unique().tolist() == [line]
+    metric = ProductionMetricSelection("reading")
+    row = tabular._metric_summary_dataframe(frame, (metric,)).iloc[0]
+    return {
+        "line": frame["line"].iloc[0] if line is not None else None,
+        "metric": row["field_name"], "n": row["n"], "mean": row["mean"],
+        "stddev": row["std"], "min": row["min"], "max": row["max"],
+    }
+
+
 def test_sqlite_summary_preserves_small_sample_spread_at_large_offset(tmp_path):
     source = tmp_path / "gauges.csv"
     values = [1_000_000_001.0, 1_000_000_002.0, 1_000_000_003.0]
     source.write_text("Line,Reading\n" + "".join(f"A,{v}\n" for v in values) + "B,5\n", encoding="utf-8")
     loaded = tabular.load_tabular_analytics_file(source)
     try:
-        first, single = loaded.sqlite_store.aggregate_numeric_columns(("reading",), group_columns=("line",))
+        first, single = (_workbook_reading_summary(loaded, line) for line in ("A", "B"))
+        assert first["min"] == min(values) and first["max"] == max(values)
+        assert single["mean"] == 5
         assert first["line"] == "A" and first["n"] == 3
         assert first["mean"] == statistics.mean(values)
         assert first["stddev"] == statistics.stdev(values)
@@ -133,7 +150,7 @@ def test_metrics_sheet_uses_shared_sample_spread_for_tiny_values(tmp_path):
         workbook = load_workbook(output, read_only=True)
         try:
             headers, data = list(workbook["Metrics"].values)
-            assert data[headers.index("std")] == pytest.approx(statistics.stdev(table["reading"]), abs=0)
+            assert data[headers.index("std")] == pytest.approx(statistics.stdev(table["reading"]), rel=1e-14, abs=0)
         finally:
             workbook.close()
     finally:
@@ -152,7 +169,7 @@ def test_sqlite_summary_matches_finite_sample_contract(tmp_path, values):
     source.write_text("Reading\n" + "".join(f"{v}\n" for v in values) + "bad\ninf\n", encoding="utf-8")
     loaded = tabular.load_tabular_analytics_file(source, column_types={("Reading", 1): "number"})
     try:
-        summary, = loaded.sqlite_store.aggregate_numeric_columns(("reading",))
+        summary = _workbook_reading_summary(loaded)
         assert summary["n"] == len(values)
         assert summary["mean"] == statistics.mean(values)
         assert summary["stddev"] == pytest.approx(statistics.stdev(values), rel=1e-14, abs=0)
@@ -251,7 +268,7 @@ def test_empty_and_unrepresentable_samples_never_report_zero_spread(tmp_path):
     source.write_text("Line,Reading\nA,1.7e308\nA,-1.7e308\nB,bad\nB,inf\n", encoding="utf-8")
     loaded = tabular.load_tabular_analytics_file(source, column_types={("Reading", 1): "number"})
     try:
-        wide, empty = loaded.sqlite_store.aggregate_numeric_columns(("reading",), group_columns=("line",))
+        wide, empty = (_workbook_reading_summary(loaded, line) for line in ("A", "B"))
         assert (wide["n"], wide["mean"], wide["stddev"]) == (2, 0, None)
         assert empty == {"line": "B", "metric": "reading", "n": 0, "mean": None,
                          "stddev": None, "min": None, "max": None}

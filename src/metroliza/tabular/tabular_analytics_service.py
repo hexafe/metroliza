@@ -26,7 +26,6 @@ from metroliza.reports.db import (
     iter_query_scope_batches,
     quote_identifier as _quote_identifier,
     read_query_scope_result,
-    count_query_scope_rows,
     sqlite_connection_scope,
 )
 from metroliza.shared.excel_sheet_utils import unique_sheet_name
@@ -285,17 +284,18 @@ class TabularSqliteStore:
         cancel_check: TabularCancelCheck | None = None,
     ) -> pd.DataFrame:
         scope = self.query_scope(
-            filter_columns=filter_columns, selected_filter_keys=selected_filter_keys,
+            filter_columns=filter_columns,
+            selected_filter_keys=selected_filter_keys,
             base_column_filters=base_column_filters,
             column_filters=column_filters,
             column_filter_match_mode=column_filter_match_mode,
-            columns=columns, limit=limit,
+            columns=columns,
+            limit=limit,
             grouping_filter=grouping_filter,
             grouping_filter_expression=grouping_filter_expression,
             grouping_filter_aliases=grouping_filter_aliases,
         )
-        dataframe = pd.DataFrame(_read_analysis_rows(self, scope, progress_callback, cancel_check), columns=scope.columns)
-        return _restore_sqlite_dataframe(dataframe, metric_columns=self.metric_columns)
+        return _read_analysis_frame(self, scope, progress_callback, cancel_check)
 
     def query_scope(
         self,
@@ -448,17 +448,17 @@ class TabularSqliteStore:
             )
             prefix = f"m{metric_index}"
             metric_layout.append((metric, field_index))
-            number = f"CASE WHEN {numeric_guard} THEN {numeric_expr} END"
             aggregate_selects.extend(
                 (
-                    f"COUNT({number}) AS {_quote_identifier(f'{prefix}_n')}",
-                    f"sample_moments({number}) AS {_quote_identifier(f'{prefix}_moments')}",
-                    f"MIN({number}) AS {_quote_identifier(f'{prefix}_min')}",
-                    f"MAX({number}) AS {_quote_identifier(f'{prefix}_max')}",
+                    f"COUNT(CASE WHEN {numeric_guard} THEN 1 END) AS {_quote_identifier(f'{prefix}_n')}",
+                    f"AVG(CASE WHEN {numeric_guard} THEN {numeric_expr} END) AS {_quote_identifier(f'{prefix}_mean')}",
+                    f"MIN(CASE WHEN {numeric_guard} THEN {numeric_expr} END) AS {_quote_identifier(f'{prefix}_min')}",
+                    f"MAX(CASE WHEN {numeric_guard} THEN {numeric_expr} END) AS {_quote_identifier(f'{prefix}_max')}",
+                    f"SUM(CASE WHEN {numeric_guard} THEN {numeric_expr} ELSE 0 END) AS {_quote_identifier(f'{prefix}_sum')}",
+                    f"SUM(CASE WHEN {numeric_guard} THEN {numeric_expr} * {numeric_expr} ELSE 0 END) AS {_quote_identifier(f'{prefix}_sum_squares')}",
                 )
             )
-            # One pair of moments per group, independent of the number of input rows.
-            field_index += 4
+            field_index += 6
 
         query = (
             f"SELECT {group_select_sql}{', '.join(aggregate_selects)} "
@@ -468,7 +468,6 @@ class TabularSqliteStore:
         if groups:
             self._ensure_grouping_column_indexes(groups)
         with sqlite_connection_scope(self.path) as connection:
-            connection.create_aggregate("sample_moments", 1, _SampleMoments)
             budget = _AnalysisBudget(len(groups) + 6)
             for record in connection.execute(query, where_params):
                 group_values = {
@@ -477,20 +476,21 @@ class TabularSqliteStore:
                 }
                 for metric, offset in metric_layout:
                     n = int(record[offset] or 0)
-                    mean, stddev = (
-                        json.loads(record[offset + 1])
-                        if n
-                        else (None, None)
+                    sum_value = float(record[offset + 4] or 0.0)
+                    sum_squares = float(record[offset + 5] or 0.0)
+                    variance = (
+                        max(0.0, (sum_squares - (sum_value * sum_value / n)) / (n - 1))
+                        if n > 1 else None
                     )
                     row = dict(group_values)
                     row.update(
                         {
                             "metric": metric,
                             "n": n,
-                            "mean": mean,
+                            "mean": record[offset + 1],
                             "min": record[offset + 2],
                             "max": record[offset + 3],
-                            "stddev": stddev,
+                            "stddev": (variance ** 0.5) if variance is not None else None,
                         }
                     )
                     budget.include(1, row.values())
@@ -3389,26 +3389,12 @@ def materialize_tabular_dataframe(
 
         if any((filter_columns, selected_filter_keys, column_filters, row_filter_expression)):
             raise ValueError(TYPED_FILTER_COMBINATION)
-        typed_scope.require_loaded(loaded)
-        store = loaded.sqlite_store
-        if store is None:
-            dataframe = _project_tabular_dataframe(typed_scope.filter_memory_frame(), required_columns)
-            input_count = len(loaded.dataframe.index)
-        else:
-            query = typed_scope.query(required_columns)
-            with typed_scope.read_connection(loaded, cancel_check=cancel_check) as connection:
-                rows = _read_analysis_rows(store, query, progress_callback, cancel_check, connection=connection)
-                dataframe = pd.DataFrame(rows, columns=query.columns)
-            dataframe = _restore_sqlite_dataframe(dataframe, metric_columns=store.metric_columns)
-            input_count = store.row_count
-        return TabularFilterResult(
-            dataframe=dataframe,
-            diagnostics=(ProductionAnalyticsDiagnostic(
-                severity="info", code="tabular_typed_filter_applied",
-                message="Applied the typed CSV/Excel row filter.",
-                context={"input_row_count": input_count, "output_row_count": len(dataframe.index)},
-            ),),
-            applied=True, input_row_count=input_count, output_row_count=len(dataframe.index),
+        return _materialize_typed_frame(
+            loaded,
+            typed_scope,
+            required_columns=required_columns,
+            progress_callback=progress_callback,
+            cancel_check=cancel_check,
         )
 
     if loaded.sqlite_store is None:
@@ -3422,7 +3408,10 @@ def materialize_tabular_dataframe(
             required_columns=required_columns,
         )
 
-    normalized_filters = _normalized_tabular_column_filters_for_columns(loaded.sqlite_store.columns, column_filters)
+    normalized_filters = _normalized_tabular_column_filters_for_columns(
+        loaded.sqlite_store.columns,
+        column_filters,
+    )
     raw_expression = str(row_filter_expression or "").strip()
     legacy_columns = tuple(
         column for column in (filter_columns or ()) if column in loaded.sqlite_store.columns
@@ -3434,11 +3423,14 @@ def materialize_tabular_dataframe(
     )
     is_applied = bool(normalized_filters or raw_expression or (legacy_columns and legacy_keys))
     dataframe = loaded.sqlite_store.read_dataframe(
-        filter_columns=legacy_columns, selected_filter_keys=legacy_keys,
+        filter_columns=legacy_columns,
+        selected_filter_keys=legacy_keys,
         column_filters=normalized_filters,
         grouping_filter_expression=raw_expression,
         grouping_filter_aliases=row_filter_aliases or loaded.column_mapping,
-        columns=required_columns, progress_callback=progress_callback, cancel_check=cancel_check,
+        columns=required_columns,
+        progress_callback=progress_callback,
+        cancel_check=cancel_check,
     )
     input_count = int(loaded.sqlite_store.row_count)
     output_count = int(len(dataframe.index))
@@ -3540,13 +3532,21 @@ def materialize_tabular_rows(
     )
     is_applied = bool(normalized_filters or raw_expression or (legacy_columns and legacy_keys))
     scope = store.query_scope(
-        filter_columns=legacy_columns, selected_filter_keys=legacy_keys,
+        filter_columns=legacy_columns,
+        selected_filter_keys=legacy_keys,
         column_filters=normalized_filters,
-        grouping_filter_expression=raw_expression, grouping_filter_aliases=row_filter_aliases or loaded.column_mapping,
+        grouping_filter_expression=raw_expression,
+        grouping_filter_aliases=row_filter_aliases or loaded.column_mapping,
         columns=required_columns,
     )
     rows = _read_analysis_rows(store, scope, progress_callback, cancel_check)
-    table = _restore_sqlite_row_table(RowTable(rows=tuple(rows), columns=scope.columns), metric_columns=store.metric_columns)
+    table = _restore_sqlite_row_table(
+        RowTable(
+            rows=tuple(rows),
+            columns=scope.columns,
+        ),
+        metric_columns=store.metric_columns,
+    )
     input_count = int(store.row_count)
     output_count = len(table)
     diagnostics: tuple[ProductionAnalyticsDiagnostic, ...] = ()
@@ -3836,6 +3836,7 @@ def _read_analysis_rows(
     """Keep the original projection and one cursor, including typed filter bindings."""
     from contextlib import closing, nullcontext
     from itertools import chain
+    from metroliza.reports.db import count_query_scope_rows
 
     budget = _AnalysisBudget(len(scope.columns))
     batch_size = min(TABULAR_SQLITE_CHUNK_ROWS, 4096, max(1, 65_536 // budget.width))
@@ -3858,51 +3859,36 @@ def _read_analysis_rows(
     return rows
 
 
-class _SampleMoments:
-    """Exact sums in a common binary unit, with no retained measurements."""
+def _materialize_typed_frame(
+    loaded, typed_scope, *, required_columns, progress_callback, cancel_check,
+) -> TabularFilterResult:
+    typed_scope.require_loaded(loaded)
+    store = loaded.sqlite_store
+    if store is None:
+        dataframe = _project_tabular_dataframe(typed_scope.filter_memory_frame(), required_columns)
+        input_count = len(loaded.dataframe.index)
+    else:
+        query = typed_scope.query(required_columns)
+        with typed_scope.read_connection(loaded, cancel_check=cancel_check) as connection:
+            dataframe = _read_analysis_frame(
+                store, query, progress_callback, cancel_check, connection=connection,
+            )
+        input_count = store.row_count
+    return TabularFilterResult(
+        dataframe=dataframe,
+        diagnostics=(ProductionAnalyticsDiagnostic(
+            severity="info", code="tabular_typed_filter_applied",
+            message="Applied the typed CSV/Excel row filter.",
+            context={"input_row_count": input_count, "output_row_count": len(dataframe.index)},
+        ),),
+        applied=True, input_row_count=input_count, output_row_count=len(dataframe.index),
+    )
 
-    def __init__(self) -> None:
-        self.n = 0
-        self.denominator = 1
-        self.total = 0
-        self.squares = 0
 
-    def step(self, value: float | None) -> None:
-        if value is None:
-            return
-        numerator, denominator = value.as_integer_ratio()
-        # Binary floats have power-of-two denominators. Rescale *before*
-        # summing so subtracting the squared mean loses no low-order bits.
-        if denominator > self.denominator:
-            factor = denominator // self.denominator
-            self.total *= factor
-            self.squares *= factor ** 2
-            self.denominator = denominator
-        units = numerator * (self.denominator // denominator)
-        self.n += 1
-        self.total += units
-        self.squares += units * units
-
-    def finalize(self) -> str:
-        # SQLite aggregate callbacks return one scalar per metric.
-        return json.dumps(self.result(), allow_nan=False)
-
-    def result(self) -> tuple[float | None, float | None]:
-        from decimal import Context, Decimal, localcontext
-
-        if not self.n:
-            return None, None
-        mean = self.total / (self.n * self.denominator)
-        stddev = None
-        if self.n > 1:
-            numerator = self.n * self.squares - self.total ** 2
-            denominator = self.n * (self.n - 1) * self.denominator ** 2
-            # The variance can exceed float range even for a representable SD.
-            with localcontext(Context(prec=40)):
-                spread = float((Decimal(numerator) / denominator).sqrt())
-            if math.isfinite(spread):
-                stddev = spread
-        return mean, stddev
+def _read_analysis_frame(store, scope, progress_callback, cancel_check, *, connection=None):
+    rows = _read_analysis_rows(store, scope, progress_callback, cancel_check, connection=connection)
+    dataframe = pd.DataFrame(rows, columns=scope.columns)
+    return _restore_sqlite_dataframe(dataframe, metric_columns=store.metric_columns)
 
 
 def _sqlite_like_pattern(
@@ -5314,26 +5300,17 @@ def _metric_summary_dataframe(
     dataframe: pd.DataFrame,
     metric_candidates: tuple[ProductionMetricCandidate, ...],
 ) -> pd.DataFrame:
+    from metroliza.industrial.industrial_analytics_workbook import workbook_metric_statistics
+
     rows = []
     for candidate in metric_candidates:
         if candidate.field_name not in dataframe.columns:
             continue
-        values = pd.to_numeric(dataframe[candidate.field_name], errors="coerce").dropna()
-        values = values[values.abs() < math.inf]
-        moments = _SampleMoments()
-        for value in values:
-            moments.step(float(value))
-        mean, stddev = moments.result()
         rows.append(
             {
                 "metric": candidate.display_label,
                 "field_name": candidate.field_name,
-                "n": int(values.count()),
-                "mean": mean,
-                "median": float(values.median()) if not values.empty else None,
-                "std": stddev,
-                "min": float(values.min()) if not values.empty else None,
-                "max": float(values.max()) if not values.empty else None,
+                **workbook_metric_statistics(dataframe[candidate.field_name]),
             }
         )
     return pd.DataFrame(rows)

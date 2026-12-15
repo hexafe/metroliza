@@ -379,11 +379,13 @@ columns.
 | Limit per run | How to reduce the selection |
 | --- | --- |
 | 1,048,575 selected rows | Filter by date, part or source file. |
-| 8,000,000 cells and 256 MiB of UTF-8 text | Narrow the filter or use dashboard-only output with fewer metrics. |
+| 8,000,000 cells and a 256 MiB text budget (UTF-8) | Narrow the filter or use dashboard-only output with fewer metrics. |
 | 10,000 group pairs across metrics for group statistics | Choose fewer groups or metrics, use a coarser time bucket, or turn off group statistics. |
 
-Each pair of groups with valid readings counts once per metric. For example, four
-groups on two metrics use 12 comparisons. If a limit is exceeded, the run stops
+The text budget counts the selected text. Total memory use can be higher.
+Each pair of groups with finite readings counts once per metric. For example, four
+groups on two metrics use 12 comparisons. Metroliza checks the total before
+starting the first comparison. If a limit is exceeded, the run stops
 before writing either output. Previous files stay in place. Changing the chart
 sample size only affects drawing and cannot bring a selection under these limits.
 
