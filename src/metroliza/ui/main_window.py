@@ -900,15 +900,38 @@ class MainWindow(QMainWindow):
         run_when_finished((task,), task.deleteLater)
 
     def _record_analysis(self, receipt):
-        from metroliza.app.analysis_history import record_analysis
+        from metroliza.app.analysis_history import prepare_analysis_record
+        from metroliza.ui.local_file_task import LocalFileTask
 
         sender = self.sender()
         if sender is not None:
             sender.last_analysis_source = receipt.get("source")
         try:
-            record_analysis(receipt)
+            pending = prepare_analysis_record(receipt)
+            if pending is None:
+                return
+            if pending.output_bytes <= 1024**2:
+                pending.save()
+                return
+            task = LocalFileTask(pending.save)
+            task.failed.connect(self._history_record_failed)
+            task.succeeded.connect(self._history_record_saved)
+            task.start_owned(self, MainWindow._history_record_finished)
         except (OSError, ValueError, TypeError) as exc:
-            self.statusBar().showMessage(f"Result saved. Could not add it to analysis history: {exc}", 8000)
+            self._history_record_failed(str(exc))
+
+    def _history_record_failed(self, error):
+        self.statusBar().showMessage(f"Result saved. Could not add it to analysis history: {error}", 8000)
+
+    def _history_record_saved(self, _entry):
+        history = self.window_coordinator.get("analysis_history")
+        if history is not None and history.runs.count() == 0:
+            history.reload()
+
+    def _history_record_finished(self, task):
+        from metroliza.ui.detached_threads import run_when_finished
+
+        run_when_finished((task,), task.deleteLater)
 
     def _refresh_history_recording_action(self):
         enabled = history_recording_enabled()

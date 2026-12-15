@@ -679,7 +679,7 @@ def test_history_keeps_real_settings_and_bundle_resources_and_keeps_source_priva
     package = tmp_path / "published.zip"
     bundle_analysis(saved, package)
     with ZipFile(package) as archive:
-        expected = {"Overview.html", "Overview.xlsx",
+        expected = {"Overview.html", "Overview.xlsx", "README.txt", "run-manifest.json",
                     f"Overview-assets/{script.name}", f"Overview-assets/{notice.name}"}
         assert set(archive.namelist()) == expected | {"metroliza-results.json"}
         manifest = json.loads(archive.read("metroliza-results.json"))["sha256"]
@@ -1022,10 +1022,11 @@ def test_file_menu_verifies_bundle_and_displays_only_fixed_messages(
 
     if outcome == "modified":
         with ZipFile(results_zip) as bundle:
-            manifest = bundle.read("metroliza-results.json")
+            members = {name: bundle.read(name) for name in bundle.namelist()}
+        members["sample.xlsx"] = b"revised synthetic workbook"
         with ZipFile(results_zip, "w") as bundle:
-            bundle.writestr("sample.xlsx", b"revised synthetic workbook")
-            bundle.writestr("metroliza-results.json", manifest)
+            for name, content in members.items():
+                bundle.writestr(name, content)
     before = results_zip.read_bytes(), results_zip.stat().st_mtime_ns
     window = bundle_verification_window
     action = window.verify_bundle_action

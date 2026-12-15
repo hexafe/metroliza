@@ -203,6 +203,37 @@ found. Exit 2 (`issues`) means it is missing. Exit 1 (`error`) reports an
 unexpected error, and 130 (`cancelled`) reports interruption. The `runtime`
 field is `null` on error or interruption. Omit `--json` for text output.
 
+### Share a result for offline review
+
+1. In **File → Analysis history…**, select a run and choose **Create ZIP of results…**.
+   For older runs without recorded output hashes, the button is disabled. Its tooltip says
+   **Run the analysis again to create a verifiable bundle**. You can still open the saved files.
+2. Select the workbooks and HTML dashboards to share. Review the exact file names, byte
+   count before compression, run ID, workflow, application version and checksums. Required
+   dashboard images, scripts, styles and notices travel with the selected HTML. A warning
+   appears at 100 MiB. Choose shorter, distinct output names if a name is unsafe on Windows.
+3. Check labels, measurements and identifiers in the outputs themselves. The ZIP is
+   unencrypted and the files retain their contents. Metroliza excludes the private history,
+   workspace and original inputs, and rejects some recognizable credential patterns.
+   If a check fails, review the indicated file for the reported kind of credential.
+   You remain responsible for reviewing the files before sharing.
+4. Leave **Include a sanitized CSV…** off for outputs only. To add data, first prepare a
+   separate sanitized UTF-8 CSV and select it explicitly. Metroliza copies its bytes unchanged
+   as `data/sanitized.csv`. Only the local preview shows the original filename.
+   The selection applies to this ZIP only.
+5. Click **Choose ZIP location…**. Metroliza checks that the files still match the preview
+   before publishing the ZIP. If a file changed, review a fresh export.
+
+Metroliza checks dashboard references and common remote URL strings statically. It does
+not execute scripts, so it can miss addresses built at runtime. Current dashboards embed
+their chart data in HTML. Standalone JSON assets are excluded to avoid sharing unrelated
+data or settings, and a dashboard that references one cannot be bundled.
+
+With Metroliza installed, use **File → Verify results bundle…** on the original ZIP. Extract the entire
+archive into a short folder path, read `README.txt` and open the HTML file in a local browser.
+Keep the folders together. Review chart notes for sampling, static layers and interpretation
+limits before using a plot to support a decision.
+
 ### Verify a results ZIP from the command line
 
 Use the source CLI to check a ZIP created with **Create ZIP of results…** in **Analysis history**.
@@ -211,9 +242,13 @@ Use the source CLI to check a ZIP created with **Create ZIP of results…** in *
 PYTHONPATH=src python -B -m metroliza.app.cli verify-results-bundle "results.zip" --json
 ```
 
-The command reads the ZIP without extracting it and checks the file list and
-SHA-256 checksums against its version 1 manifest. The manifest is unsigned,
-so verify the sender separately when authenticity matters.
+The command reads the ZIP without extracting it and checks the file list and SHA-256
+checksums against `metroliza-results.json`. Version 2 requires both `README.txt` and
+`run-manifest.json` and checks the published outputs against the recorded run hashes.
+Older version 1 ZIPs can pass with only a checksum index. Their filenames may be
+incompatible with your system. The index is unsigned. Someone can remove both files
+and rebuild the index as version 1, which verifies without a run record. Confirm the
+sender and expected run separately before relying on the results.
 
 JSON contains `schema_version`, `command` and `status`. Exit 0 (`verified`) means
 all files match. Exit 2 means the ZIP or manifest is unreadable or damaged

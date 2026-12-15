@@ -60,8 +60,8 @@ def _approve(draft):
     return approve(draft, approver="Synthetic Approver", now=NOW)
 
 
-def test_default_matches_legacy_zip_bytes_and_index(tmp_path, receipt, monkeypatch):
-    # Freeze the legacy index entry's timestamp and build the pre-opt-in ZIP format.
+def test_legacy_zip_still_verifies_and_default_keeps_output_bytes_without_baselines(tmp_path, receipt, monkeypatch):
+    # Construct the original ZIP independently of the current writer.
     timestamp = (2026, 12, 1, 0, 0, 0)
     monkeypatch.setattr(zipfile, "time", SimpleNamespace(time=lambda: 0, localtime=lambda _: timestamp))
     legacy_index = {"version": 1, "sha256": {"sample.xlsx": sha256(WORKBOOK).hexdigest()}}
@@ -71,12 +71,19 @@ def test_default_matches_legacy_zip_bytes_and_index(tmp_path, receipt, monkeypat
             member.write(WORKBOOK)
         archive.writestr(INDEX_NAME, json.dumps(legacy_index, indent=2))
 
+    original = tmp_path / "legacy.zip"
+    original.write_bytes(legacy.getvalue())
+    assert history.verify_results_bundle(original) is history.BundleVerification.VERIFIED
     result = history.bundle_analysis(receipt, tmp_path / "default.zip")
 
-    assert result.read_bytes() == legacy.getvalue()
     with ZipFile(result) as archive:
-        assert archive.namelist() == ["sample.xlsx", INDEX_NAME]
-        assert json.loads(archive.read(INDEX_NAME)) == legacy_index
+        assert archive.namelist() == ["sample.xlsx", "README.txt", "run-manifest.json", INDEX_NAME]
+        assert archive.read("sample.xlsx") == WORKBOOK
+        assert json.loads(archive.read("run-manifest.json"))["sha256"] == legacy_index["sha256"]
+        assert json.loads(archive.read(INDEX_NAME)) == {
+            "version": 2,
+            "sha256": {name: sha256(archive.read(name)).hexdigest() for name in archive.namelist()[:-1]},
+        }
 
 
 def test_opt_in_writes_only_safe_projections_and_indexes_each_version(tmp_path, receipt, draft):
@@ -95,14 +102,16 @@ def test_opt_in_writes_only_safe_projections_and_indexes_each_version(tmp_path, 
             BASELINE_NAME: project_for_sharing(superseded),
             second_name: project_for_sharing(second),
         }
-        assert archive.namelist() == [*expected, INDEX_NAME]
+        assert archive.namelist() == [*expected, "README.txt", "run-manifest.json", INDEX_NAME]
         assert {name: archive.read(name) for name in expected} == expected
+        assert set(json.loads(archive.read("run-manifest.json"))["sha256"]) == {"sample.xlsx"}
         projection = json.loads(archive.read(BASELINE_NAME))
         assert projection["characteristics"][0]["name"] == "Średnica"
         assert projection["superseded_by"] == [BASELINE_ID, 2]
         assert {"embedded_summary", "dataset_fingerprint", "creator", "approver"}.isdisjoint(projection)
         assert json.loads(archive.read(INDEX_NAME)) == {
-            "version": 1, "sha256": {name: sha256(data).hexdigest() for name, data in expected.items()},
+            "version": 2,
+            "sha256": {name: sha256(archive.read(name)).hexdigest() for name in archive.namelist()[:-1]},
         }
     assert history.verify_results_bundle(result) is history.BundleVerification.VERIFIED
 
@@ -172,14 +181,16 @@ def test_verifier_checks_projection_checksum_and_format(
     baseline = _approve(draft)
     result = history.bundle_analysis(receipt, tmp_path / "shared.zip", baseline_manifests=(baseline,))
     with ZipFile(result) as archive:
-        index = json.loads(archive.read(INDEX_NAME))
+        members = {name: archive.read(name) for name in archive.namelist()}
+    index = json.loads(members[INDEX_NAME])
     payload = change(baseline)
     if update_index:
         index["sha256"][BASELINE_NAME] = sha256(payload).hexdigest()
+    members[BASELINE_NAME] = payload
+    members[INDEX_NAME] = json.dumps(index).encode("utf-8")
     with ZipFile(result, "w") as archive:
-        archive.writestr("sample.xlsx", WORKBOOK)
-        archive.writestr(BASELINE_NAME, payload)
-        archive.writestr(INDEX_NAME, json.dumps(index))
+        for name, content in members.items():
+            archive.writestr(name, content)
 
     monkeypatch.setattr(history, "_MAX_BUNDLE_METADATA_BYTES", 1024)
     assert history.verify_results_bundle(result) is expected

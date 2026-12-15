@@ -6,8 +6,6 @@ from datetime import datetime, time, timedelta, timezone
 from enum import StrEnum
 import hashlib
 from heapq import heappush, heappushpop
-from html.parser import HTMLParser
-from io import BufferedReader, BytesIO, TextIOWrapper
 import json
 import os
 import re
@@ -15,7 +13,6 @@ from pathlib import Path
 import stat
 import tempfile
 from time import monotonic
-from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zlib import error as ZlibError
@@ -26,14 +23,17 @@ from metroliza.analytics.baseline_manifest import (
     project_for_sharing,
 )
 from metroliza.app.analysis_history_policy import history_recording_enabled
+from metroliza.app.bundle_resources import (
+    DASHBOARD_ASSETS, OUTPUT_SUFFIXES, PLOTLY_NOTICE, PLOTLY_SCRIPT, BoundedZipReader, validate_member_names,
+)
+from metroliza.app.evidence_bundle import (
+    EXTRACT, INDEX, INDEX_VERSION, README, RUN, RUN_VERSION, BundlePlan, make_plan, valid_run_identity,
+)
+from metroliza.app.version import RELEASE_VERSION
 from metroliza.exporting.output_publication import publish_output
 from metroliza.shared.local_app_paths import local_metroliza_directory
 
 
-_OUTPUT_SUFFIXES = {".xlsx", ".html", ".htm"}
-_ASSET_SUFFIXES = {".css", ".js", ".json", ".png", ".svg", ".webp", ".jpg", ".jpeg", ".woff2"}
-_PLOTLY_NOTICE_FILENAME = "plotly.min.js.LICENSE.txt"
-_PLOTLY_BUNDLE_FILENAME = "plotly-2.27.0.min.js"
 _MAX_RECEIPT_BYTES = 2_000_000
 _RECENT_LIMIT = 100
 _MAX_LIST_ENTRIES = 20_000
@@ -41,9 +41,7 @@ _MAX_LIST_BYTES = 16 * 1024**2
 _MAX_LIST_SECONDS = 3
 _RECEIPT_TIME_FORMAT = "%Y%m%dT%H%M%S%fZ"
 _RECEIPT_NAME = re.compile(r"[0-9]{8}T[0-9]{12}Z-[0-9a-f]{32}\.json")
-_BUNDLE_MANIFEST_NAME = "metroliza-results.json"
 _BASELINE_MEMBER_NAME = re.compile(r"baselines/[0-9a-f]{32}-v[1-9][0-9]*\.json")
-_BUNDLE_VERSION = 1
 _BUNDLE_CHUNK_BYTES = 1024**2
 # Allow space beyond the bounded history receipt for escaped names, digests and ZIP metadata.
 _MAX_BUNDLE_METADATA_BYTES = 4 * _MAX_RECEIPT_BYTES
@@ -92,9 +90,9 @@ def _asset_files(directory, outputs):
         if path.is_symlink():
             raise ValueError("A dashboard resource points outside the result. Run the analysis again.")
         is_plotly_notice = (
-            path.name == _PLOTLY_NOTICE_FILENAME and path.with_name(_PLOTLY_BUNDLE_FILENAME).is_file()
+            path.name == PLOTLY_NOTICE and path.with_name(PLOTLY_SCRIPT).is_file()
         )
-        if path.is_file() and (path.suffix.lower() in _ASSET_SUFFIXES or is_plotly_notice):
+        if path.is_file() and (path.suffix.lower() in DASHBOARD_ASSETS or is_plotly_notice):
             yield path.relative_to(directory.parent).as_posix(), str(path), _file_stamp(path)
 
 
@@ -102,14 +100,47 @@ def _output_entries(paths):
     values = tuple(dict.fromkeys(Path(path).absolute() for path in paths if path))
     if any(path.is_symlink() for path in values):
         raise ValueError("The result contains a shortcut instead of a published file.")
-    files = [path for path in values if path.is_file() and path.suffix.lower() in _OUTPUT_SUFFIXES]
+    files = [path for path in values if path.is_file() and path.suffix.lower() in OUTPUT_SUFFIXES]
     entries = [(path.name, str(path), _file_stamp(path)) for path in files]
     for directory in (path for path in values if path.is_dir()):
         entries.extend(_asset_files(directory, files))
     return files, entries
 
 
+def _recorded_digests(entries):
+    hashes = {}
+    for name, raw_path, stamp in entries:
+        path = Path(raw_path)
+        if path.is_symlink() or not path.is_file() or _file_stamp(path) != stamp:
+            raise ValueError("An output changed before recording the analysis. Run the analysis again.")
+        with path.open("rb") as stream:
+            hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+        if path.is_symlink() or _file_stamp(path) != stamp:
+            raise ValueError("An output changed while recording the analysis. Run the analysis again.")
+    return hashes
+
+
+@dataclass(frozen=True)
+class PendingAnalysis:
+    target: Path
+    entry: dict
+
+    @property
+    def output_bytes(self):
+        return sum(stamp[2] for _, _, stamp in self.entry["entries"])
+
+    def save(self):
+        hashes = _recorded_digests(self.entry["entries"])
+        return _save_analysis(self.target, {**self.entry, "artifact_sha256": hashes})
+
+
 def record_analysis(receipt, *, directory=None):
+    pending = prepare_analysis_record(receipt, directory=directory)
+    return pending.save() if pending is not None else None
+
+
+def prepare_analysis_record(receipt, *, directory=None):
+    """Capture policy, timestamp and file identities before handing slow reads to a worker."""
     if history_recording_enabled() is not True:
         return None
     files, entries = _output_entries((*receipt["artifacts"], *receipt.get("assets", ())))
@@ -119,10 +150,13 @@ def record_analysis(receipt, *, directory=None):
     current_stamp = None if "report_folder_revision" in receipt else capture_source_stamp(source)
     submitted_stamp = receipt.get("source_stamp", current_stamp)
     timestamp = datetime.now(timezone.utc)
-    name = f"{timestamp.strftime(_RECEIPT_TIME_FORMAT)}-{uuid4().hex}.json"
+    run_id = uuid4().hex
+    name = f"{timestamp.strftime(_RECEIPT_TIME_FORMAT)}-{run_id}.json"
     entry = {
         "version": 1,
         "at": timestamp.isoformat(),
+        "run_id": run_id,
+        "application_version": RELEASE_VERSION,
         "kind": str(receipt["kind"]),
         "source": source,
         "source_stamp": submitted_stamp,
@@ -136,8 +170,12 @@ def record_analysis(receipt, *, directory=None):
     if "report_folder_revision" in receipt:
         entry["report_folder_revision"] = receipt["report_folder_revision"]
     root = Path(directory) if directory is not None else _history_directory()
+    return PendingAnalysis(root / name, entry)
+
+
+def _save_analysis(target, entry):
+    root = target.parent
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    target = root / name
     content = json.dumps(entry, ensure_ascii=False, allow_nan=False).encode("utf-8")
     if len(content) > _MAX_RECEIPT_BYTES:
         raise ValueError("The result has too many entries to record in analysis history.")
@@ -298,18 +336,6 @@ def result_still_matches(receipt, path):
         return False
 
 
-def _is_bundle_member_name(name):
-    return all(part and part not in {".", ".."} and "\\" not in part and ":" not in part for part in name.split("/"))
-
-
-def _archive_member(name, raw_path, stamp):
-    path = Path(raw_path)
-    if (not _is_bundle_member_name(name)
-            or path.is_symlink() or not path.is_file() or _file_stamp(path) != stamp):
-        raise ValueError("A result or its resources changed after export. Run the analysis again to package it.")
-    return path
-
-
 def _copy_to_archive(archive, name, data):
     digest = hashlib.sha256()
     with archive.open(name, "w", force_zip64=True) as member:
@@ -317,37 +343,6 @@ def _copy_to_archive(archive, name, data):
             digest.update(block)
             member.write(block)
     return digest.hexdigest()
-
-
-class _DashboardResources(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.urls = set()
-
-    def handle_starttag(self, tag, attrs):
-        attributes = dict(attrs)
-        if tag in {"script", "img"} and attributes.get("src"):
-            self.urls.add(attributes["src"])
-        if tag == "link" and attributes.get("rel") == "stylesheet" and attributes.get("href"):
-            self.urls.add(attributes["href"])
-
-
-def _verify_dashboard_resources(archive, names):
-    for name in names:
-        if Path(name).suffix.lower() not in {".html", ".htm"}:
-            continue
-        parser = _DashboardResources()
-        with archive.open(name) as binary:
-            with TextIOWrapper(binary, encoding="utf-8") as html:
-                for text in iter(lambda: html.read(65536), ""):
-                    parser.feed(text)
-        parser.close()
-        for reference in parser.urls:
-            url = urlsplit(reference)
-            if url.scheme == "data":
-                continue
-            if url.scheme or url.netloc or unquote(url.path).removeprefix("./") not in names:
-                raise ValueError("A dashboard resource is missing from the results. Run the analysis again to package it.")
 
 
 def _prepare_baseline_projections(baseline_manifests):
@@ -367,81 +362,63 @@ def _prepare_baseline_projections(baseline_manifests):
     return projections
 
 
-def _write_bundle(staged, entries, projections):
-    manifest = {}
+def plan_results_bundle(
+    receipt, *, outputs=None, sanitized_data=None, baseline_manifests: Iterable[BaselineManifest] = (),
+) -> BundlePlan:
+    """Preview exactly the published outputs and explicit additions to be shared."""
+    projections = _prepare_baseline_projections(baseline_manifests)
+    return make_plan(receipt, outputs, sanitized_data, projections, _MAX_BUNDLE_METADATA_BYTES)
+
+
+def _write_bundle(staged, plan):
     with ZipFile(staged, "w", compression=ZIP_DEFLATED, compresslevel=3) as archive:
-        names = {_BUNDLE_MANIFEST_NAME}
-        for name, raw_path, stamp in entries:
-            if name.casefold() in names:
-                raise ValueError("Two results have the same name. Save them with different names before packaging.")
-            path = _archive_member(name, raw_path, stamp)
-            with path.open("rb") as data:
-                manifest[name] = _copy_to_archive(archive, name, data)
-            _archive_member(name, raw_path, stamp)
-            names.add(name.casefold())
-        for name, payload in projections.items():
-            if name.casefold() in names:
-                raise ValueError("A baseline projection has the same name as a result resource.")
-            with BytesIO(payload) as data:
-                manifest[name] = _copy_to_archive(archive, name, data)
-        index = json.dumps({"version": _BUNDLE_VERSION, "sha256": manifest}, indent=2).encode("utf-8")
-        if projections and len(index) > _MAX_BUNDLE_METADATA_BYTES:
-            raise ValueError("Results manifest exceeds the size limit.")
-        archive.writestr(_BUNDLE_MANIFEST_NAME, index)
-    with (
-        (_BundleArchiveReader(staged.open("rb", buffering=0)) if projections else staged.open("rb")) as source,
-        ZipFile(source) as archive,
-    ):
-        if archive.testzip() is not None:
-            raise ValueError("The packaged outputs could not be verified.")
-        output_names = manifest.keys() - projections.keys() if projections else manifest
-        _verify_dashboard_resources(archive, output_names)
+        for file in plan.files:
+            file.check()
+            with file.path.open("rb") as data:
+                digest = _copy_to_archive(archive, file.name, data)
+            file.check()
+            if digest != file.sha256:
+                raise ValueError("A file changed after preview. Review the results again.")
+        for name, payload in plan.generated:
+            archive.writestr(name, payload)
+    if verify_results_bundle(staged) is not BundleVerification.VERIFIED:
+        raise ValueError("The packaged outputs could not be verified.")
 
 
 def bundle_analysis(
     receipt, destination, consents=(), *, baseline_manifests: Iterable[BaselineManifest] = (),
 ):
-    """Package published outputs and any explicitly selected baseline sharing projections."""
+    """Publish a reviewed plan, or plan a receipt with outputs-only defaults."""
+    if isinstance(receipt, BundlePlan):
+        if tuple(baseline_manifests):
+            raise ValueError("Select baselines before reviewing the bundle.")
+        plan = receipt
+    else:
+        plan = plan_results_bundle(receipt, baseline_manifests=baseline_manifests)
     target = Path(destination)
-    entries = receipt["entries"]
-    if not entries:
-        raise ValueError("No published outputs are available for this analysis.")
-    projections = _prepare_baseline_projections(baseline_manifests)
     with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
         staged = Path(stream.name)
     try:
-        _write_bundle(staged, entries, projections)
+        _write_bundle(staged, plan)
         publish_output(staged, target, consents=consents)
     finally:
         staged.unlink(missing_ok=True)
     return target
 
 
-class _BundleArchiveReader(BufferedReader):
-    """Bound the ZIP directory read while allowing streamed member reads."""
-
-    def read(self, size=-1):
-        if size > _MAX_BUNDLE_METADATA_BYTES:
-            raise ValueError("Results ZIP metadata exceeds the size limit.")
-        if size >= 0:
-            return super().read(size)
-        payload = super().read(_MAX_BUNDLE_METADATA_BYTES + 1)
-        if len(payload) > _MAX_BUNDLE_METADATA_BYTES:
-            raise ValueError("Results ZIP metadata exceeds the size limit.")
-        return payload
-
-
 def _bundle_members(archive):
     entries = {}
-    names = set()
+    seen = set()
     for member in archive.infolist():
         name = member.filename
-        folded = name.casefold()
-        if (name != member.orig_filename or folded in names or not _is_bundle_member_name(name)
-                or member.compress_type not in {ZIP_STORED, ZIP_DEFLATED}):
+        # Preserve the original index-only path rules before trusting any index.
+        if (name != member.orig_filename or name.casefold() in seen
+                or any(part in {"", ".", ".."} or "\\" in part or ":" in part for part in name.split("/"))
+                or member.compress_type not in {ZIP_STORED, ZIP_DEFLATED}
+                or stat.S_ISLNK(member.external_attr >> 16)):
             raise ValueError("Invalid results ZIP member.")
+        seen.add(name.casefold())
         entries[name] = member
-        names.add(folded)
     return entries
 
 
@@ -464,7 +441,7 @@ def _read_bundle_json(archive, member, *, parse_constant=None):
     if len(payload) > _MAX_BUNDLE_METADATA_BYTES:
         raise ValueError("Results ZIP JSON exceeds the size limit.")
     return json.loads(
-        payload,
+        payload.decode("utf-8"),
         object_pairs_hook=_unique_bundle_json_fields,
         parse_constant=parse_constant,
     )
@@ -519,17 +496,41 @@ def _verify_bundle_member(archive, member, expected, cancelled):
     return BundleVerification.VERIFIED
 
 
-def _verify_bundle_contents(archive, cancelled):
-    entries = _bundle_members(archive)
-    manifest = entries.pop(_BUNDLE_MANIFEST_NAME, None)
-    if manifest is None:
+def _valid_hashes(hashes, *, allow_empty=False):
+    return (isinstance(hashes, dict) and (allow_empty or bool(hashes))
+            and all(isinstance(digest, str) and _SHA256.fullmatch(digest) for digest in hashes.values()))
+
+
+def _matches_run_hashes(run, digests):
+    fields = {"version", "run_id", "application_version", "method", "source_changed_during_run",
+              "sha256", "additions"}
+    if (set(run) != fields or not valid_run_identity(run) or not _valid_hashes(run["sha256"])
+            or not _valid_hashes(run["additions"], allow_empty=True)):
         return BundleVerification.INVALID
-    document = _read_bundle_manifest(archive, manifest)
-    if document["version"] != _BUNDLE_VERSION:
+    additions = {name for name in digests if name == EXTRACT or _BASELINE_MEMBER_NAME.fullmatch(name)}
+    outputs = digests.keys() - {README, RUN} - additions
+    if outputs != run["sha256"].keys() or additions != run["additions"].keys():
+        return BundleVerification.MEMBER_MISMATCH
+    for hashes in (run["sha256"], run["additions"]):
+        if any(digests[name] != expected for name, expected in hashes.items()):
+            return BundleVerification.HASH_MISMATCH
+    return BundleVerification.VERIFIED
+
+
+def _verify_run_manifest(archive, entries, digests):
+    if RUN not in entries or README not in entries:
+        return BundleVerification.MEMBER_MISMATCH
+    run = _read_bundle_json(archive, entries[RUN], parse_constant=_reject_bundle_json_constant)
+    if not isinstance(run, dict) or type(run.get("version")) is not int:
+        return BundleVerification.INVALID
+    if run["version"] != RUN_VERSION:
         return BundleVerification.UNSUPPORTED
+    return _matches_run_hashes(run, digests)
+
+
+def _verify_indexed_members(archive, entries, document, cancelled):
     digests = document.get("sha256")
-    if (set(document) != {"version", "sha256"} or not isinstance(digests, dict) or not digests
-            or not all(isinstance(digest, str) and _SHA256.fullmatch(digest) for digest in digests.values())):
+    if set(document) != {"version", "sha256"} or not _valid_hashes(digests):
         return BundleVerification.INVALID
     if entries.keys() != digests.keys():
         return BundleVerification.MEMBER_MISMATCH
@@ -537,7 +538,24 @@ def _verify_bundle_contents(archive, cancelled):
         result = _verify_bundle_member(archive, member, digests[name], cancelled)
         if result is not BundleVerification.VERIFIED:
             return result
-    return BundleVerification.VERIFIED
+    if document["version"] == 1 and RUN not in entries and README not in entries:
+        return BundleVerification.VERIFIED
+    return _verify_run_manifest(archive, entries, digests)
+
+
+def _verify_bundle_contents(archive, cancelled):
+    entries = _bundle_members(archive)
+    manifest = entries.pop(INDEX, None)
+    if manifest is None:
+        return BundleVerification.INVALID
+    document = _read_bundle_manifest(archive, manifest)
+    if document["version"] > INDEX_VERSION:
+        return BundleVerification.UNSUPPORTED
+    if document["version"] >= 2:
+        validate_member_names(archive.namelist())
+        if any(not name.isascii() and not member.flag_bits & 0x800 for name, member in entries.items()):
+            return BundleVerification.INVALID
+    return _verify_indexed_members(archive, entries, document, cancelled)
 
 
 def verify_results_bundle(path, *, cancelled=None) -> BundleVerification:
@@ -546,7 +564,9 @@ def verify_results_bundle(path, *, cancelled=None) -> BundleVerification:
         return BundleVerification.CANCELLED
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        with _BundleArchiveReader(os.fdopen(os.open(path, flags), "rb", buffering=0)) as source:
+        with BoundedZipReader(
+            os.fdopen(os.open(path, flags), "rb", buffering=0), _MAX_BUNDLE_METADATA_BYTES,
+        ) as source:
             if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
                 return BundleVerification.INVALID
             with ZipFile(source) as archive:
