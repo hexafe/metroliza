@@ -185,6 +185,27 @@ the outcome for Desktop. It calls the same batch function. The synthetic CMM fix
 exercises parsing and SQLite persistence in serial and two-stage threaded execution,
 with Qt imports blocked.
 
+The [local job adapter](../user_manual/local_jobs.md) is the `job` subcommand of
+`metroliza.app.cli`. Polls execute once. Inspection reads snapshots without
+creating state. Initialization publishes the queue and controls together.
+Short sharing violations during checkpoint reads and replacement receive bounded
+retries. A short control lock allows pause and cancellation during a job.
+The runner then holds separate per-output and per-store locks in that order.
+It checkpoints the discovered queue before processing and marks an item in
+progress before calling the shared batch with built-in CMM, light metadata
+and preserve-existing policy. Recovery consults committed Reports fingerprints,
+including when a queued source is no longer available. Artifact publication is
+create-only. The runner saves the final manifest in the checkpoint before
+publishing it and clears the active run only afterwards. A replay can therefore
+reuse byte-identical complete output. Dismissal records a terminal item and
+its removal together, independently of discovery and queue capacity.
+The job and `analyze-reports-db` share `analyze_reports_database` and the
+single-report fingerprint preset. Only the job adapter supplies a typed selection
+under the store lock for WAL-aware reads. File-based requests still require a
+closed snapshot. Optional #949 receipts link to mandatory job manifests.
+See [synthetic recovery and control tests](../../tests/test_local_jobs.py) and
+[queue, locking and analysis parity tests](../../tests/test_local_job_review.py).
+
 ### 4.3 Report query, filtering, and grouping
 
 1. UI collects user choices and constructs typed filter/group contracts.

@@ -1,13 +1,18 @@
 """Read a selection or closed Reports snapshot and adapt Group Analysis for stdout."""
 
+from collections import defaultdict
+from dataclasses import dataclass
 import json
+import math
 import os
+import re
 from pathlib import Path
 import sqlite3
 import stat
 import sys
 from unicodedata import normalize
 
+from metroliza.app.local_job_files import PRESET
 from metroliza.exporting.export_grouping_utils import prepare_grouping_dataframe
 from metroliza.exporting.export_query_service import build_export_dataframe
 from metroliza.exporting.report_group_analysis import analyze_report_groups, prepare_report_group_analysis
@@ -35,6 +40,13 @@ _MEASUREMENT_COLUMNS = ("REPORT_ID", "REFERENCE", "HEADER", "AX", *_NUMERIC_FIEL
 _ASSIGNMENT_FIELDS = {"REPORT_ID", "GROUP"}
 _ANALYSIS_LEVELS = ("light", "standard")
 _REFERENCE_SCOPES = ("auto", "single_reference", "multi_reference")
+
+
+@dataclass(frozen=True)
+class ReportDigestSelection:
+    """One committed report from a job whose caller holds the store lock."""
+
+    source_sha256: str
 
 
 class InvalidReportAnalysisJob(ValueError):
@@ -65,10 +77,18 @@ def _load_job(path: Path, fields: set[str]) -> dict:
         job = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_object)
     except (ValueError, RecursionError) as exc:
         raise InvalidReportAnalysisJob("Expected a UTF-8 JSON job.") from exc
-    if type(job) is not dict or set(job) != fields:
-        raise InvalidReportAnalysisJob("Unsupported job fields.")
-    if type(job["version"]) is not int or job["version"] != 1:
+    return _validate_job_fields(job, fields)
+
+
+def _validate_job_fields(job, fields):
+    if type(job) is not dict or type(job.get("version")) is not int or job["version"] != 1:
         raise InvalidReportAnalysisJob("Unsupported job version.")
+    if fields == _DATABASE_JOB_FIELDS and set(job) == {"version", "preset", "source_sha256"}:
+        if job["preset"] != PRESET:
+            raise InvalidReportAnalysisJob("Unsupported Reports preset.")
+        return job
+    if set(job) != fields:
+        raise InvalidReportAnalysisJob("Unsupported job fields.")
     if job["analysis_level"] not in _ANALYSIS_LEVELS or job["reference_scope"] not in _REFERENCE_SCOPES:
         raise InvalidReportAnalysisJob("Choose an analysis level and reference scope.")
     return job
@@ -206,29 +226,110 @@ def _snapshot_measurements(database: str, connection: sqlite3.Connection, axis: 
     return rows
 
 
-def analyze_reports_database(
-    database: Path, path: Path, *, include_statistics: bool, include_measurements: bool,
-) -> dict:
-    """Read one closed snapshot, including its characteristic aliases, without creating sidecars."""
-    job = _load_job(path, _DATABASE_JOB_FIELDS)
-    if not _valid_label(job["axis"]):
+def _database_selection(path):
+    if isinstance(path, ReportDigestSelection):
+        job = {"source_sha256": path.source_sha256}
+    else:
+        job = _load_job(path, _DATABASE_JOB_FIELDS)
+    if "source_sha256" in job:
+        digest = job["source_sha256"]
+        if not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
+            raise InvalidReportAnalysisJob("Invalid report fingerprint.")
+    elif not _valid_label(job["axis"]):
         raise InvalidReportAnalysisJob("Choose a single axis.")
+    return job
+
+
+def _digest_measurements(database, connection, digest):
+    connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 128 * 1024)
+    require_report_typed_view(connection)
+    query = """
+        SELECT m.report_id AS REPORT_ID, m.reference AS REFERENCE, m.header AS HEADER,
+               m.ax AS AX, m.meas AS MEAS, m.nominal AS NOM,
+               m.tol_plus AS "+TOL", m.tol_minus AS "-TOL"
+        FROM main.vw_measurement_export AS m
+        JOIN main.parsed_reports AS pr ON pr.id = m.report_id
+        JOIN main.source_files AS sf ON sf.id = pr.source_file_id
+        WHERE sf.sha256 = ? AND sf.is_active = 1
+        ORDER BY m.row_order, m.measurement_id LIMIT 10001
+    """
+    selection = read_sql_query_result(database, query, (digest,), connection=connection)
+    if not 1 <= len(selection) <= 10000:
+        raise InvalidReportAnalysisJob("Review the selected report's measurement count.")
+    rows = selection.as_dicts()
+    if len({row["REPORT_ID"] for row in rows}) != 1:
+        raise InvalidReportAnalysisJob("Expected one report.")
+    return rows
+
+
+def _describe_report(rows, include_statistics, include_measurements):
+    from metroliza.analytics.group_analysis_service import compute_group_descriptive_stats
+
+    groups = defaultdict(list)
+    for row in rows:
+        key = (row[field] for field in ("HEADER", "AX", "NOM", "+TOL", "-TOL"))
+        if row["MEAS"] is None or not _valid_number(row["MEAS"]):
+            raise InvalidReportAnalysisJob("Review nonnumeric measurement.")
+        groups[tuple("" if part is None else str(part) for part in key)].append(row["MEAS"])
+    stats = compute_group_descriptive_stats(groups)
+    for values in stats:
+        if not all(v is None or math.isfinite(v) for k, v in values.items() if k != "group"):
+            raise InvalidReportAnalysisJob("Unavailable statistic.")
+        if include_measurements:
+            values["group"] = list(values["group"])
+        else:
+            del values["group"]
+    result = {
+        "status": "descriptive_only",
+        "summary": {
+            "effective_scope": "single_report", "descriptive_metric_count": len(stats),
+            "pairwise_eligible_metric_count": 0, "group_count": 1,
+            "reference_count": int(bool(rows[0]["REFERENCE"])), "warning_count": 0,
+        },
+    }
+    if include_statistics:
+        result["statistics"] = stats
+    return result
+
+
+def _database_result(database, connection, job, include_statistics, include_measurements):
+    if "source_sha256" in job:
+        rows = _digest_measurements(database, connection, job["source_sha256"])
+        result = _describe_report(rows, include_statistics, include_measurements)
+    else:
+        rows = _snapshot_measurements(database, connection, job["axis"])
+        result = _analyze_selection(
+            job, rows, include_statistics=include_statistics, database=database, connection=connection,
+        )
+    if include_measurements:
+        result["measurements"] = rows if result["summary"] is not None else None
+    return result
+
+
+def analyze_reports_database(
+    database: Path, path: Path | ReportDigestSelection, *, include_statistics: bool, include_measurements: bool,
+) -> dict:
+    """Analyze a closed snapshot or a locked job store with a WAL-aware read."""
+    job = _database_selection(path)
+    # A JSON file cannot opt into a live read. The job runner alone holds the store lock.
+    live = isinstance(path, ReportDigestSelection) and any(
+        os.path.lexists(f"{database}{suffix}") for suffix in ("-wal", "-shm", "-journal")
+    )
     try:
-        snapshot = _closed_snapshot(database)
+        snapshot = (SQLiteSnapshotBinding.from_binding(SQLiteFileBinding.capture(database))
+                    if live else _closed_snapshot(database))
         with sqlite_readonly_connection_scope(
-            str(snapshot.path), immutable=True, existing_identity=snapshot.identity,
+            str(snapshot.path), immutable=not live, existing_identity=snapshot.identity,
         ) as connection:
-            rows = _snapshot_measurements(str(snapshot.path), connection, job["axis"])
-            result = _analyze_selection(
-                job, rows, include_statistics=include_statistics,
-                database=str(snapshot.path), connection=connection,
-            )
-        if _closed_snapshot(database) != snapshot:
+            if live:
+                connection.execute("BEGIN DEFERRED")
+            result = _database_result(str(snapshot.path), connection, job, include_statistics, include_measurements)
+        if live:
+            snapshot.require(database)
+        elif _closed_snapshot(database) != snapshot:
             raise InvalidReportAnalysisJob("The Reports snapshot changed during analysis.")
     except (OSError, sqlite3.Error, ReportTypedViewError, CharacteristicAliasConflictError) as exc:
         raise InvalidReportAnalysisJob("Could not read the Reports snapshot.") from exc
-    if include_measurements:
-        result["measurements"] = rows if result["summary"] is not None else None
     return result
 
 
