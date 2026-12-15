@@ -1,14 +1,14 @@
 """Built-in CMM descriptive preset for unattended, local Reports jobs."""
 
-from collections import defaultdict
 import hashlib
 from html import escape
-import math
 import os
 from pathlib import Path
 
 from metroliza.app import analysis_history
-from metroliza.app.local_job_files import PRESET, checked_directory, observed_file, plain_file, write_job_file
+from metroliza.app.local_job_files import (
+    PRESET, checked_directory, observed_file, plain_file, recover_publication_link, write_job_file,
+)
 from metroliza.parsing.cmm_report_parser import CMMReportParser
 from metroliza.parsing.preflight import ParsePreflightService, ParsePreflightStatus
 from metroliza.parsing.report_batch import parse_new_reports
@@ -51,6 +51,7 @@ def check_job_artifact(job, entry):
         entry.update(status="failed", reason="missing_import")
         return
     try:
+        recover_publication_link(target)
         digest, _ = observed_file(target)
     except (OSError, ValueError):
         digest = None
@@ -104,40 +105,28 @@ def import_job_report(job, path, entry, cancelled):
         entry.update(status="failed", reason="import_failed")
 
 
-def _descriptive_html(database, report_id):
-    from metroliza.analytics.group_analysis_service import compute_group_descriptive_stats
+def _descriptive_html(database, digest):
+    from metroliza.app.report_analysis_cli import ReportDigestSelection, analyze_reports_database
 
-    groups = defaultdict(list)
-    with sqlite_readonly_connection_scope(str(database)) as connection:
-        rows = connection.execute(
-            "SELECT header, ax, nominal, tol_plus, tol_minus, meas FROM report_measurements "
-            "WHERE report_id = ? ORDER BY row_order LIMIT 10001", (report_id,),
-        ).fetchall()
-    if not rows or len(rows) > 10000:
-        raise ValueError("Review measurement count.")
-    for *key, value in rows:
-        if value is None or not math.isfinite(value):
-            raise ValueError("Review nonnumeric measurement.")
-        groups[tuple("" if part is None else str(part) for part in key)].append(value)
+    result = analyze_reports_database(
+        database, ReportDigestSelection(digest), include_statistics=True, include_measurements=True,
+    )
+    if result["status"] != "descriptive_only":
+        raise ValueError("Unavailable statistic.")
     lines = [
         '<!doctype html><meta charset="utf-8"><title>CMM descriptive summary</title>',
         '<h1>CMM descriptive summary</h1><p>Light metadata. Review before use.</p>',
         '<table><tr><th>Characteristic<th>Axis<th>Nominal<th>+Tol<th>-Tol<th>N<th>Mean<th>Sample SD<th>Min<th>Max</tr>',
     ]
-    for row in compute_group_descriptive_stats(groups):
+    for row in result["statistics"]:
         numbers = [row[key] for key in ("n", "mean", "std", "min", "max")]
-        if not all(value is None or math.isfinite(value) for value in numbers):
-            raise ValueError("Unavailable statistic.")
         values = [*row["group"], *numbers]
         lines.append("<tr>" + "".join(f"<td>{escape(str(v)) if v is not None else '—'}</td>" for v in values) + "</tr>")
     return ("\n".join(lines) + "</table>\n").encode()
 
 
 def publish_job_report(job, entry, run_id):
-    report_id = committed_report(job, entry["sha256"])
-    if report_id is None:
-        raise ValueError("Missing import.")
-    content = _descriptive_html(job.database, report_id)
+    content = _descriptive_html(job.database, entry["sha256"])
     target = job.output / f"{PRESET}-{entry['sha256']}.html"
     try:
         created = write_job_file(target, content)

@@ -5,8 +5,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import tempfile
+import time
 
 from metroliza.shared.atomic_file import rename_noreplace
 from metroliza.shared.exclusive_file_lock import is_reparse_or_link
@@ -48,13 +50,28 @@ def _unique_fields(pairs):
     return document
 
 
+def _retry_sharing_violation(operation, *args):
+    """Match the bounded Windows handle-hold allowance in output_publication."""
+    for attempt in range(10):
+        try:
+            return operation(*args)
+        except PermissionError:
+            if attempt == 9:
+                raise
+            time.sleep(0.1)
+
+
 def read_job_json(path, limit=_MAX_JSON):
+    return _retry_sharing_violation(_read_once, path, limit)
+
+
+def _read_once(path, limit):
     entry = plain_file(path)
     if entry.st_size > limit:
         raise ValueError("File too large.")
     with path.open("rb") as stream:
         if not os.path.samestat(entry, os.fstat(stream.fileno())):
-            raise ValueError("File changed.")
+            raise PermissionError("Checkpoint changed during open.")
         data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValueError("File too large.")
@@ -125,7 +142,27 @@ def _stamp(info):
     return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
+def recover_publication_link(target):
+    """Finish an interrupted link/unlink publication under the job lock."""
+    try:
+        entry = _retry_sharing_violation(target.lstat)
+    except FileNotFoundError:
+        return
+    if entry.st_nlink != 2 or not stat.S_ISREG(entry.st_mode):
+        return
+    for candidate in target.parent.iterdir():
+        if not re.fullmatch(r"\.job-[a-z0-9_]{8}", candidate.name):
+            continue
+        try:
+            if os.path.samestat(entry, candidate.lstat()) and os.path.samestat(entry, target.lstat()):
+                candidate.unlink()
+                return
+        except FileNotFoundError:
+            continue
+
+
 def _same_contents(target, content):
+    recover_publication_link(target)
     if plain_file(target).st_size != len(content):
         return False
     with target.open("rb") as stream:
@@ -144,7 +181,7 @@ def write_job_file(target, content, *, checkpoint=False):
             stream.flush()
             os.fsync(stream.fileno())
         if checkpoint:
-            os.replace(temporary, target)
+            _retry_sharing_violation(os.replace, temporary, target)
         else:
             try:
                 if os.name == "nt":

@@ -94,6 +94,7 @@ def test_job_restart_after_commit_and_missing_queue_item(job, monkeypatch):
     result = invoke(job, 11)
     assert result["status"] == "partial"
     assert {e["status"] for e in result["items"]} == {"generated", "failed"}
+    assert next(e for e in result["items"] if e["status"] == "generated")["import"] == "recovered"
     assert any(e.get("reason") == "missing" for e in result["items"])
     assert any(json.loads(p.read_bytes())["status"] == "cancelled"
                for p in (job.parent / "output").glob("run-*.json"))

@@ -2738,6 +2738,7 @@
       "id": "test-and-audit-code",
       "include": [
         "tests/**",
+        "tests/test_local_job_review.py",
         "tests/test_local_jobs.py",
         "tests/test_export_dialog_shortcuts.py",
         "tests/test_modify_csv_shortcuts.py",
