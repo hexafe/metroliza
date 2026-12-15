@@ -185,6 +185,19 @@ the outcome for Desktop. It calls the same batch function. The synthetic CMM fix
 exercises parsing and SQLite persistence in serial and two-stage threaded execution,
 with Qt imports blocked.
 
+The [local job adapter](../user_manual/local_jobs.md) runs one bounded poll per
+invocation. A short control lock allows pause and cancellation during a job.
+The runner then holds separate per-output and per-store locks in that order.
+It checkpoints the discovered queue before processing and marks an item in
+progress before calling the shared batch with built-in CMM, light metadata
+and preserve-existing policy. Recovery consults committed Reports fingerprints,
+including when a queued source is no longer available. Artifact publication is
+create-only. The runner saves the final manifest in the checkpoint before
+publishing it and clears the active run only afterwards. A replay can therefore
+reuse byte-identical complete output. The preset uses shared descriptive
+statistics and links optional #949 receipts to mandatory job manifests.
+See [synthetic recovery and control tests](../../tests/test_local_jobs.py).
+
 ### 4.3 Report query, filtering, and grouping
 
 1. UI collects user choices and constructs typed filter/group contracts.
