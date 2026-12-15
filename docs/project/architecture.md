@@ -336,7 +336,10 @@ support replay verification. Dataset-wide issues (schema fingerprint, analysis m
 version) are decided at dataset scope: they can only be accepted as equivalent with a reason, never
 excluded, and accepted ones are recorded in `dataset_resolutions`. Comparison method version 3
 includes both dataset identities and their UTC data ranges in the replayed result and provides
-key/value export rows that show unknown provenance explicitly.
+key/value export rows that show unknown provenance explicitly. An optional comparison on
+`ExportRequest` adds a Baseline Comparison sheet to the workbook and a Baseline comparison
+section to the HTML dashboard. The portable replay adapter reads saved sample summaries
+(`n`, `mean`, `sd` by characteristic) and projects current Groupstats descriptive results.
 
 **Analysis bundles.** `bundle_analysis(..., baseline_manifests=...)` can add baselines to a #953
 results ZIP, but only as their default sharing projection (`reference_only`, no summary) under
@@ -345,8 +348,9 @@ is unchanged. Besides the checksum, the bundle verifier requires each projection
 expected kind and projection version, `reference_only` with no summary, a bounded size, and a
 baseline id and version that match its member name.
 
-Later #948 slices cover UI, applying the baseline to an analysis, import of baseline files,
-dashboard and workbook integration, and distribution and capability comparisons.
+Saved Reports recipes can compare an existing database selection with an approved
+portable baseline. Later #948 slices cover baseline selection in the desktop Export
+dialog, baseline file import, and distribution and capability comparisons.
 
 ## 5. Dependency direction
 

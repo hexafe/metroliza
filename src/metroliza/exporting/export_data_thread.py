@@ -40,6 +40,7 @@ from matplotlib.text import Text
 from matplotlib.font_manager import FontProperties
 from metroliza.workers.export_thread_runtime import QCoreApplication, QThread, pyqtSignal
 
+from metroliza.exporting.baseline_comparison_rows import comparison_report_rows
 from metroliza.exporting.contracts import ExportRequest, validate_export_request
 from metroliza.exporting.output_publication import OutputPublicationCanceled, write_dashboard_safely
 from metroliza.exporting.export_summary_render_pool import (
@@ -3986,6 +3987,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 dashboard_visual_settings=self.dashboard_visual_settings,
                 report_scope=dict(report_scope.entries),
                 report_warnings=report_scope.warnings,
+                baseline_comparison_rows=self._baseline_comparison_rows(),
             )
         except OutputPublicationCanceled:
             raise
@@ -5064,6 +5066,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                     self._run_group_analysis_outputs(excel_writer),
                 ),
                 lambda: self._write_report_scope_sheet(excel_writer),
+                lambda: self._write_baseline_comparison_sheet(excel_writer),
             ],
             should_cancel=self._check_canceled,
         )
@@ -5090,6 +5093,15 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 rows.append((label, str(value)))
         rows.extend(("Warning", warning) for warning in scope.warnings)
         self.write_data_to_excel(RowTable(rows=rows, columns=("Setting", "Value")), REPORT_SCOPE_SHEET, excel_writer)
+
+    def _baseline_comparison_rows(self):
+        result = self._export_scope_request.baseline_comparison
+        return comparison_report_rows(result) if result is not None else ()
+
+    def _write_baseline_comparison_sheet(self, excel_writer):
+        if rows := self._baseline_comparison_rows():
+            table = RowTable(rows=tuple(rows), columns=("Field", "Value"))
+            self.write_data_to_excel(table, "Baseline Comparison", excel_writer)
 
     def run_html_dashboard_pipeline(self, dashboard_writer):
         """Build dashboard sections and group analysis without writing an XLSX file."""

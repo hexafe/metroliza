@@ -30,6 +30,8 @@ class ResultCode(str, Enum):
     UNSUPPORTED = "unsupported"
     INVALID_PLAN = "invalid_plan"
     DATABASE_UNAVAILABLE = "database_unavailable"
+    BASELINE_UNAVAILABLE = "baseline_unavailable"
+    BASELINE_COMPARISON_INVALID = "baseline_comparison_invalid"
     PARTIAL_IMPORT = "partial_import"
     DUPLICATES = "duplicates"
     BUSY = "busy"

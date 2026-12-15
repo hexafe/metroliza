@@ -36,6 +36,32 @@ units and mappings, filters, grouping, and the analysis method and its version.
 - **Portable** — Can also include a size-limited summary with measurement values
   or statistics derived from them.
 
+## Comparing current data with a baseline
+
+A saved [Reports recipe](recipes.md#reports-baseline-comparison) can compare its
+filtered measurements with an approved portable baseline. The workbook and HTML
+dashboard show the baseline ID and version, both dataset fingerprints, and the
+date ranges in UTC. Missing baseline dates appear as “unknown”.
+
+- **Engineering mean-shift band.** The current mean minus the baseline mean is
+  compared with the configured absolute band in the same unit. This descriptive
+  check needs at least one usable value per sample. It assumes representative
+  samples and uses neither normality nor independence as a test requirement.
+- **Two-sided Welch t-test.** Use independent observations within each sample and
+  independent, non-overlapping baseline and current samples. Each sample needs
+  at least two usable values and a sample standard deviation. At least one
+  sample must have nonzero spread. Small samples should come from approximately
+  normal populations. Larger samples tolerate more departure from normality when
+  the mean is well behaved. The comparison uses summary statistics and cannot
+  verify these assumptions. Welch allows unequal variances. The p-value is per
+  characteristic, with no adjustment for multiple tests. A result above the
+  significance threshold leaves the difference unresolved.
+
+The fresh-process replay test reopens a saved workspace and a portable baseline
+with counts, means and sample standard deviations. It reproduces a single
+characteristic's result using the saved current start date, engineering band
+and alpha. It also checks that changing alpha invalidates the saved result.
+
 ## Misuse risks
 
 - **Approving unrepresentative data.** Check that the source data and filters

@@ -25,6 +25,10 @@ class RecipeError(ValueError):
         super().__init__(code)
 
 
+class ReportBaselineError(RecipeError):
+    """A safe, user-facing Reports baseline failure code."""
+
+
 class ParameterMode(str, Enum):
     FIXED = "fixed"
     PROMPT = "prompt"

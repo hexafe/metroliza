@@ -54,5 +54,22 @@ Private names, paths and filter values stay in local bindings in the application
 data directory. Recipes run locally. Availability in the catalog reflects the
 implemented source adapter and method, and incompatible settings require review.
 
+## Reports baseline comparison
+
+For a Reports recipe that opens an existing database, add `baseline_comparison`
+to the JSON object in the saved recipe's local `binding.values.export_options`.
+
+```json
+{"baseline_id":"0123456789abcdef0123456789abcdef","version":1,"band":0.2,"alpha":0.05}
+```
+
+Use a currently approved portable baseline with `n`, `mean` and `sd` per
+characteristic and method `group-descriptive` version 1. The recipe pools up to
+100,000 selected values from one report reference by raw header and axis, using
+names like `FEATURE_1 - X` and mapping IDs like `["FEATURE_1","X"]`. Dates and
+matching declared units are required. The band is absolute and uses each
+characteristic's unit. Use `null` to omit it. Alpha is strictly between zero
+and one. An unavailable version or incompatible data stops the recipe.
+
 Packaged Windows qualification and PO acceptance are tracked separately in
 [#1239](https://github.com/hexafe/metroliza/issues/1239).
