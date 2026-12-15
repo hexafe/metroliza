@@ -1,15 +1,15 @@
-"""Helpers for attaching dialog/main-window Help menus to GitHub-rendered manuals."""
+"""Helpers for attaching dialog/main-window Help menus to build-specific offline manuals."""
 
 from __future__ import annotations
 
 from pathlib import Path
 import types
 
+from metroliza.app.offline_manual import local_manual, manual_link_options
 from metroliza.ui.shortcuts import MAIN_SHORTCUTS, bind_shortcut
 
 from metroliza.shared.docs_links import (
     DEFAULT_RELEASE_DOCS_REF,
-    GITHUB_REPOSITORY_BASE_URL,
     current_release_docs_ref,
     github_blob_url as _github_blob_url,
     is_immutable_docs_ref,
@@ -20,7 +20,10 @@ GITHUB_RENDERED_DOCS_REF = current_release_docs_ref()
 
 def github_blob_url(path: str | Path) -> str:
     """Return a rendered repository URL using the current environment ref."""
+    if Path(path).as_posix().lstrip("/").startswith("docs/user_manual/"):
+        return _github_blob_url(path, **manual_link_options())
     return _github_blob_url(path)
+
 
 try:
     import PyQt6.QtCore as QtCore
@@ -50,6 +53,85 @@ MANUAL_RELATIVE_PATHS = {
     'diagnostic_incidents': 'docs/user_manual/diagnostic_incidents.md',
     'dashboard_visuals': 'docs/user_manual/dashboard_visuals.md',
     'parser_profiles': 'docs/user_manual/parser_profiles.md',
+    'metadata_enrichment': 'docs/user_manual/main_window.md',
+    'database_copy': 'docs/user_manual/main_window.md',
+    'analysis_history': 'docs/user_manual/main_window.md',
+    'verify_bundle': 'docs/user_manual/main_window.md',
+    'recipe_editor': 'docs/user_manual/recipes.md',
+    'grouping_rules': 'docs/user_manual/export_grouping.md',
+    'group_analysis': 'docs/user_manual/group_analysis/user_manual.md',
+    'csv_filter': 'docs/user_manual/csv_summary.md',
+    'csv_grouping': 'docs/user_manual/csv_grouping_controls.md',
+    'csv_metrics': 'docs/user_manual/csv_summary.md',
+    'industrial_sources': 'docs/user_manual/industrial_data.md',
+    'industrial_sql': 'docs/user_manual/industrial_data.md',
+    'industrial_sync': 'docs/user_manual/industrial_data.md',
+    'industrial_filters': 'docs/user_manual/industrial_data.md',
+    'industrial_grouping': 'docs/user_manual/industrial_data.md',
+    'industrial_export': 'docs/user_manual/industrial_data.md',
+    'industrial_links': 'docs/user_manual/industrial_data.md',
+    'production_filters': 'docs/user_manual/industrial_data.md',
+    'production_analysis': 'docs/user_manual/industrial_data.md',
+    'troubleshooting': 'docs/user_manual/diagnostic_incidents.md',
+    'diagnostic_zip': 'docs/user_manual/diagnostic_incidents.md',
+}
+MANUAL_ANCHORS = {
+    'main_window': 'choose-a-workflow',
+    'parsing': 'review-and-select',
+    'recipes': 'quick-report-flows',
+    'help_startup_and_license': 'startup-and-license-checks',
+    'modify_database': 'what-this-tool-changes',
+    'export_overview': 'before-you-start',
+    'export_filtering': 'what-filtering-does',
+    'export_grouping': 'what-grouping-is-for',
+    'csv_summary': 'full-workflow',
+    'characteristic_name_matching': 'main-dialog-overview',
+    'industrial_data': 'when-to-use-industrial-data',
+    'realtime_industrial_monitoring': 'using-the-monitor-dialog',
+    'diagnostic_incidents': 'diagnostic-incidents',
+    'dashboard_visuals': 'what-the-dialog-is-for',
+    'parser_profiles': 'before-you-start',
+    'metadata_enrichment': 'tools--enrich-existing-database-metadata',
+    'database_copy': 'database-copies',
+    'analysis_history': 'analysis-history',
+    'verify_bundle': 'verify-a-results-bundle',
+    'recipe_editor': 'your-own-recipes',
+    'grouping_rules': 'reusing-grouping-rules',
+    'group_analysis': 'how-to-read-group-comparisons',
+    'csv_filter': '2-filter-rows',
+    'csv_grouping': 'csv--excel-grouping-controls',
+    'csv_metrics': '3-review-and-choose-metrics',
+    'industrial_sources': 'set-up-a-production-source',
+    'industrial_sql': 'sql-query',
+    'industrial_sync': 'fetch-rows-to-the-local-cache',
+    'industrial_filters': 'guided-filters',
+    'industrial_grouping': 'cached-workbook-export',
+    'industrial_export': 'cached-workbook-export',
+    'industrial_links': 'manual-production-links',
+    'production_filters': 'filter-cached-rows',
+    'production_analysis': 'open-cached-rows-in-csv-summary',
+    'troubleshooting': 'troubleshooting',
+    'diagnostic_zip': 'save-the-current-preview',
+}
+# The immutable source fallback precedes these new local sections. Use the closest
+# existing headings there. Packaged builds point directly at their own commit.
+PINNED_SECTION_FALLBACKS = {
+    "main_window": "what-this-window-is",
+    "database_copy": "menu-actions",
+    "analysis_history": "report-preparation-and-output",
+    "verify_bundle": "verify-a-results-zip-from-the-command-line",
+    "production_filters": "guided-filters",
+    "troubleshooting": "diagnostic-incidents",
+}
+WORKSPACE_MANUALS = {
+    'home': 'main_window',
+    'reports': 'parsing',
+    'csv_summary': 'csv_summary',
+    'industrial_data': 'industrial_data',
+    'realtime_monitor': 'realtime_industrial_monitoring',
+    'parser_profiles': 'parser_profiles',
+    'tools': 'metadata_enrichment',
+    'receptury': 'recipes',
 }
 MANUAL_PATHS = {key: REPO_ROOT / relative_path for key, relative_path in MANUAL_RELATIVE_PATHS.items()}
 
@@ -116,24 +198,38 @@ def manual_path(manual_key: str) -> Path:
 
 
 def manual_url(manual_key: str) -> str:
-    """Return the GitHub rendered-file URL for a known manual key.
-
-    GitHub's normal HTML page for a repository file uses a ``/blob/<ref>/...``
-    path segment. That page is what gives the browser-friendly rendered Markdown
-    view instead of downloading raw file contents.
-    """
-    relative_path = MANUAL_RELATIVE_PATHS[manual_key].lstrip("/")
-    return f"{GITHUB_REPOSITORY_BASE_URL}/blob/{GITHUB_RENDERED_DOCS_REF}/{relative_path}"
-
+    """Return the browser fallback, including the release identity and section."""
+    path = MANUAL_RELATIVE_PATHS[manual_key]
+    options = manual_link_options(source_ref=GITHUB_RENDERED_DOCS_REF)
+    options["ref"] = options["ref"] or current_release_docs_ref()
+    anchor = MANUAL_ANCHORS[manual_key]
+    if options["ref"] == DEFAULT_RELEASE_DOCS_REF:
+        anchor = PINNED_SECTION_FALLBACKS.get(manual_key, anchor)
+    return f"{_github_blob_url(path, **options)}#{anchor}"
 
 
 def open_manual(parent, manual_key: str) -> bool:
-    """Open a user manual in the default browser via GitHub."""
-    try:
-        url = manual_url(manual_key)
-    except KeyError:
+    """Open this build's manual first. Never substitute checkout files for a frozen build."""
+    if manual_key not in MANUAL_RELATIVE_PATHS:
         QMessageBox.warning(parent, 'Manual not found', f'Unknown user manual key: {manual_key}')
         return False
+    if hasattr(QtWidgets, "QApplication") and isinstance(QtWidgets.QApplication.instance(), QtWidgets.QApplication):
+        from metroliza.ui.offline_manual_dialog import OfflineManualDialog
+
+        manual = local_manual()
+        if manual is not None:
+            page = MANUAL_RELATIVE_PATHS[manual_key].removeprefix("docs/user_manual/")
+            dialog = OfflineManualDialog(parent, manual)
+            try:
+                if dialog.show_section(page, MANUAL_ANCHORS[manual_key]):
+                    dialog.exec()
+                    return True
+            finally:
+                from PyQt6 import sip
+
+                if not sip.isdeleted(dialog):
+                    dialog.deleteLater()
+    url = manual_url(manual_key)
     if QDesktopServices.openUrl(QUrl(url)):
         return True
     QMessageBox.warning(
@@ -143,7 +239,6 @@ def open_manual(parent, manual_key: str) -> bool:
         f'Open this link manually:\n\n{url}',
     )
     return False
-
 
 
 def build_help_menu(parent, entries, *, menu_bar=None, f1_manual=None):
@@ -159,11 +254,19 @@ def build_help_menu(parent, entries, *, menu_bar=None, f1_manual=None):
     """
     resolved_menu_bar = menu_bar or QMenuBar(parent)
     help_menu = resolved_menu_bar.addMenu('Help')
+    if hasattr(parent, "installEventFilter"):
+        from metroliza.ui.troubleshooting import attach_error_help
+
+        attach_error_help(parent)
     entries = list(entries)
     f1_key = f1_manual if f1_manual is not None else (entries[0][1] if entries else None)
     for label, manual_key in entries:
         action = QAction(label, parent)
-        action.triggered.connect(lambda _checked=False, key=manual_key, owner=parent: open_manual(owner, key))
+        if hasattr(action, "setData"):
+            action.setData(manual_key)
+            action.triggered.connect(lambda _checked=False, item=action: open_manual(parent, item.data()))
+        else:
+            action.triggered.connect(lambda _checked=False, key=manual_key: open_manual(parent, key))
         help_menu.addAction(action)
         # Embedded Reports shares the shell's F1. A dialog owns its own manual.
         if manual_key == f1_key and hasattr(action, 'setShortcut') and parent.isWindow():
@@ -171,8 +274,6 @@ def build_help_menu(parent, entries, *, menu_bar=None, f1_manual=None):
             bind_shortcut(action, MAIN_SHORTCUTS['manual'][0])
             parent.addAction(action)
     return resolved_menu_bar, help_menu
-
-
 
 
 def attach_help_menu_to_layout(layout, parent, entries, *, f1_manual=None):
@@ -188,6 +289,9 @@ __all__ = [
     'GITHUB_RENDERED_DOCS_REF',
     'current_release_docs_ref',
     'is_immutable_docs_ref',
+    'MANUAL_ANCHORS',
+    'PINNED_SECTION_FALLBACKS',
+    'WORKSPACE_MANUALS',
     'MANUAL_PATHS',
     'MANUAL_RELATIVE_PATHS',
     'USER_MANUAL_ROOT',

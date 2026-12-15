@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 
+from metroliza.ui.control_state import set_available
 from metroliza.reports.db import (
     execute_many_with_retry,
     execute_select_with_columns,
@@ -238,7 +239,7 @@ class BOMManager(QMainWindow):
 
         self.save_button = QPushButton("Save")
         self.save_button.clicked.connect(self.save_modified_bom_entry)
-        self.save_button.setEnabled(False)  # Initially disabled
+        set_available(self.save_button, False, "Edit a BOM entry before saving.")  # Initially disabled
 
         # Add the save button to the layout
         self.layout.addWidget(self.save_button)
@@ -426,7 +427,7 @@ class BOMManager(QMainWindow):
         # Refresh the table, clear the input fields, and reset the state
         self.refresh_table()
         self.clear_inputs()
-        self.save_button.setEnabled(False)
+        set_available(self.save_button, False, "Edit a BOM entry before saving.")
         self.modifying_row = False
         self.selected_entry_id = None
 
@@ -456,8 +457,11 @@ class BOMManager(QMainWindow):
 
         # Confirm the deletion with the user
         dialog_parent = self if isinstance(self, QWidget) else None
-        confirm_dialog = QMessageBox.question(dialog_parent, "Confirm Deletion", "Are you sure you want to delete the selected row(s)?",
-                                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        confirm_dialog = QMessageBox.question(
+            dialog_parent, "Delete BOM rows?",
+            f"Permanently delete {len(selected_rows)} selected BOM row(s) from this database?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+        )
         if confirm_dialog == QMessageBox.StandardButton.Yes:
             # Delete the selected BOM entries from the database
             delete_statements = []
@@ -525,7 +529,7 @@ class BOMManager(QMainWindow):
             self.parent_combo_box.setCurrentIndex(parent_index)
 
             # Enable the save button
-            self.save_button.setEnabled(True)
+            set_available(self.save_button, True)
 
     def closeEvent(self, event):
         # No persistent database handle is maintained; call the parent handler.

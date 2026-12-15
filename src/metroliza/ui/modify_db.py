@@ -16,6 +16,7 @@ from PyQt6 import sip
 from functools import partial
 from pathlib import Path
 import weakref
+from metroliza.ui.control_state import availability_reason, set_available
 from metroliza.ui import detached_threads
 import PyQt6.QtWidgets as QtWidgets
 import logging
@@ -340,13 +341,13 @@ class ModifyDB(QDialog):
             self.select_db_button = QPushButton("Select DB file")
             self.apply_button = QPushButton("Apply changes")
             if not self.db_file:
-                self.apply_button.setEnabled(False)
+                set_available(self.apply_button, False, "Select a database before applying changes.")
             self.rename_normalized_button = QPushButton("Rename selected")
             self.show_measurements_button = QPushButton("Show measurements")
             self.show_all_measurements_button = QPushButton("Show all measurements")
             self.measurement_scope_label = QtWidgets.QLabel("All measurements")
-            self.show_all_measurements_button.setEnabled(False)
-            self.show_measurements_button.setEnabled(False)
+            set_available(self.show_all_measurements_button, False, "The view already includes all reports.")
+            set_available(self.show_measurements_button, False, "Select a report first.")
             self.undo_button = QPushButton("Undo last change")
             self.cancel_button = QPushButton("Close")
             self.pending_label = QtWidgets.QLabel("Draft: no pending changes. Apply saves; Close asks before discarding.")
@@ -627,7 +628,7 @@ class ModifyDB(QDialog):
         visible = scope.addButton("Rename visible only", QMessageBox.ButtonRole.AcceptRole)
         everything = scope.addButton("Rename all selected", QMessageBox.ButtonRole.ActionRole)
         cancel = scope.addButton(QMessageBox.StandardButton.Cancel)
-        visible.setEnabled(bool(visible_rows))
+        set_available(visible, bool(visible_rows), "No selected rows are visible. Clear the search first.")
         scope.setDefaultButton(visible if visible_rows else cancel)
         scope.exec()
         if scope.clickedButton() is visible:
@@ -781,7 +782,10 @@ class ModifyDB(QDialog):
     def _set_measurement_scope(self, report_id):
         self._measurement_report_id = report_id
         self.measurement_scope_label.setText(f"Measurements for report #{report_id}" if report_id else "All measurements")
-        self.show_all_measurements_button.setEnabled(report_id is not None)
+        set_available(
+            self.show_all_measurements_button, report_id is not None,
+            "The view already includes all reports.",
+        )
         slot = self._record_slots[1]
         if slot.state == "loaded":
             slot.view.model().set_report_scope(report_id)
@@ -825,7 +829,7 @@ class ModifyDB(QDialog):
                 logger.info("Selected DB file: %s", filename)
                 self.db_file = filename
                 ModifyDB._refresh_tables_for_view(self)
-                self.apply_button.setEnabled(True)
+                set_available(self.apply_button, True)
         except Exception as e:
             self.log_and_exit(e)
 
@@ -852,7 +856,7 @@ class ModifyDB(QDialog):
             self._pending_normalize_sources = {}
             self._reset_record_tables()
             self._set_measurement_scope(None)
-            self.show_measurements_button.setEnabled(False)
+            set_available(self.show_measurements_button, False, "Select a report first.")
             self.undo_data.clear()
             self._dirty_normalize_rows.clear()
             self._refresh_pending_status()
@@ -1085,7 +1089,7 @@ class ModifyDB(QDialog):
             self.report_warnings_filter.hide()
         if self.report_details_button is not None:
             self.report_details_button.hide()
-            self.report_details_button.setEnabled(False)
+            set_available(self.report_details_button, False, "Select a report first.")
         for slot in self._record_slots:
             self._cancel_record_load(slot)
             slot.state = "idle"
@@ -1268,9 +1272,9 @@ class ModifyDB(QDialog):
             self.report_warnings_filter.show()
 
     def _on_report_current_changed(self, current, _previous):
-        self.show_measurements_button.setEnabled(current.isValid())
+        set_available(self.show_measurements_button, current.isValid(), "Select a report first.")
         if self.report_details_button is not None:
-            self.report_details_button.setEnabled(current.isValid())
+            set_available(self.report_details_button, current.isValid(), "Select a report first.")
 
     def _report_warnings_only(self):
         checkbox = self.report_warnings_filter
@@ -1408,6 +1412,7 @@ class ModifyDB(QDialog):
             )
             confirmation_dialog.setWindowTitle("Confirm changes")
             confirmation_dialog.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+            confirmation_dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
 
             if confirmation_dialog.exec() == QMessageBox.StandardButton.Ok:
                 self.apply_changes()
@@ -1661,10 +1666,12 @@ class ModifyDB(QDialog):
             payload["expected_edits"] = self._edit_expectations(payload)
         self._save_in_progress = True
         self._edit_thread, self._edit_progress = None, None
-        self._edit_controls = [(control, control.isEnabled()) for control in
-                               (self.tab_widget, self.select_db_button, self.apply_button, self.undo_button)]
-        for control, _enabled in self._edit_controls:
-            control.setEnabled(False)
+        self._edit_controls = [
+            (control, control.isEnabled(), availability_reason(control))
+            for control in (self.tab_widget, self.select_db_button, self.apply_button, self.undo_button)
+        ]
+        for control, _, _ in self._edit_controls:
+            set_available(control, False, "Wait for the database changes to finish saving.")
         thread = None
         try:
             thread = RecordSaveThread(self.db_file, payload)
@@ -1945,8 +1952,8 @@ def _release_edit(owner_ref, thread_ref):
         dismiss_worker_progress_dialog(owner._edit_progress)
         detached_threads.delete_on_owner_thread(owner._edit_progress)
         owner._edit_progress = None
-        for control, enabled in owner._edit_controls:
-            control.setEnabled(enabled)
+        for control, enabled, reason in owner._edit_controls:
+            set_available(control, enabled, reason or "Select a database and report to use this command.")
         owner._edit_controls = []
     if thread is not None:
         thread.error = None

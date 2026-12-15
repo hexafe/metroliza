@@ -1,4 +1,6 @@
+from pathlib import Path
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import patch
@@ -63,7 +65,8 @@ class TestDataGroupingErrorPaths(unittest.TestCase):
 
             dialog = types.SimpleNamespace()
             dialog.parent = lambda: None
-            dialog.db_file = 'test.db'
+            root = self.enterContext(tempfile.TemporaryDirectory())
+            dialog.db_file = str(Path(root) / 'test.db')
 
             captured = {}
 

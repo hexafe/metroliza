@@ -4,6 +4,8 @@ from time import monotonic
 from dataclasses import replace
 from datetime import date
 
+from metroliza.ui.confirmations import confirm_output_replacement
+from metroliza.ui.control_state import set_available
 from metroliza.app.version import VERSION_LABEL
 from metroliza.shared.progress_status import build_three_line_status
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
@@ -368,6 +370,10 @@ def show_export_result_message(
         artifacts=artifacts,
         show_diagnostic_guide=show_diagnostic_guide,
     )
+    if level in {"warning", "error"} and hasattr(dialog, "layout"):
+        from metroliza.ui.troubleshooting import add_troubleshooting_link
+
+        add_troubleshooting_link(dialog)
     _connect_export_result_links(dialog, parent=parent, excel_file=excel_file)
     _name_export_result_controls(dialog)
     if modeless:
@@ -625,7 +631,7 @@ class ExportDialog(QDialog):
             self.select_excel_button.setToolTip(self.select_excel_label.toolTip())
 
             self.export_button = QPushButton("Export")
-            self.export_button.setDisabled(True)
+            set_available(self.export_button, False, "Select a database and output file.")
             self.export_button.clicked.connect(self.show_loading_screen)
             self.export_button.setToolTip("Start exporting")
 
@@ -845,7 +851,8 @@ class ExportDialog(QDialog):
             attach_help_menu_to_layout(
                 self.layout,
                 self,
-                [("Export overview manual", 'export_overview'), ("Filtering manual", 'export_filtering'), ("Grouping manual", 'export_grouping')],
+                [("Export overview manual", 'export_overview'), ("Filtering manual", 'export_filtering'), ("Grouping manual", 'export_grouping'),
+                 ("Interpret Group Analysis", "group_analysis")],
             )
 
             self.content_widget = QWidget()
@@ -1154,14 +1161,25 @@ class ExportDialog(QDialog):
             screen_margin=40,
         )
 
+    def _export_blocker(self, has_database, has_output):
+        if not has_database:
+            return "Select a database to export."
+        if not has_output:
+            return "Choose an output file."
+        if self._settings_locked():
+            return "Wait for Reports or export to finish."
+        if self._scope_mode() == _STALE_IMPORT:
+            return "The import changed. Choose Whole database or import again."
+        if self._preset_pending():
+            return "Apply the selected preset before exporting."
+        return ""
+
     def _update_export_button_enabled_state(self):
         has_database = bool(str(getattr(self, "db_file", "") or "").strip())
         has_output = bool(str(getattr(self, "excel_file", "") or "").strip())
         if hasattr(self, "export_button"):
-            self.export_button.setEnabled(
-                has_database and has_output and not self._settings_locked() and self._scope_mode() != _STALE_IMPORT
-                and not self._preset_pending()
-            )
+            blocker = self._export_blocker(has_database, has_output)
+            set_available(self.export_button, not blocker, blocker)
         self._refresh_path_readiness_state(has_database=has_database, has_output=has_output)
         self._refresh_deliverables_summary(has_database=has_database, has_output=has_output)
 
@@ -1254,9 +1272,9 @@ class ExportDialog(QDialog):
             )
             preview.setAccessibleDescription(preview.text())
         preview.setVisible(pending)
-        self.apply_preset_button.setEnabled(pending)
-        self.save_options_button.setEnabled(not pending)
-        self.export_profile_action.setEnabled(requested[1] is not None)
+        set_available(self.apply_preset_button, pending, "Choose a different preset first.")
+        set_available(self.save_options_button, not pending, "Apply the selected preset before saving options.")
+        set_available(self.export_profile_action, requested[1] is not None, "Select a saved export profile.")
         self._update_export_button_enabled_state()
 
     def _saved_output_description(self, preset):
@@ -1312,7 +1330,7 @@ class ExportDialog(QDialog):
             profile_id = profile.profile_id
             existing = next((saved for saved in saved_profiles if saved.profile_id == profile_id), None)
             if existing is not None and existing != profile and QMessageBox.question(
-                self, "Replace profile?", "Replace the settings of the existing profile with this name?",
+                self, "Replace profile?", "Replace the existing profile with this name? Its previous settings will be lost.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
             ) != QMessageBox.StandardButton.Yes:
                 return None
@@ -1360,13 +1378,18 @@ class ExportDialog(QDialog):
         if profile is None:
             return
         title = "Export saved preset"
-        path, _ = QFileDialog.getSaveFileName(self, title, "Export-profile.json", "Metroliza export profiles (*.json)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, title, "Export-profile.json", "Metroliza export profiles (*.json)", "",
+            QFileDialog.Option.DontConfirmOverwrite,
+        )
         if not path or self._settings_locked():
             return
         if Path(path).suffix.lower() != ".json":
             QMessageBox.warning(self, title, "Use a .json file name for the export profile.")
             return
         try:
+            if not confirm_output_replacement(self, path) or self._settings_locked():
+                return
             write_export_option_profile(path, profile)
         except ValueError as exc:
             QMessageBox.warning(self, title, str(exc))
@@ -1433,10 +1456,14 @@ class ExportDialog(QDialog):
             self.generate_html_dashboard_checkbox.setChecked(forced or self._html_dashboard_preference)
             self._html_dashboard_forced = forced
             if hasattr(self.generate_html_dashboard_checkbox, "setEnabled"):
-                self.generate_html_dashboard_checkbox.setEnabled(not forced)
+                set_available(
+                    self.generate_html_dashboard_checkbox, not forced,
+                    "This output mode requires an HTML dashboard.",
+                )
             tooltip = (
                 "Grouping requires the HTML dashboard to include Group Analysis."
                 if grouped and not html_only
+                else "HTML-only output requires the dashboard." if html_only
                 else "Create a local HTML sidecar for browser-based chart review next to the workbook."
             )
             self.generate_html_dashboard_checkbox.setToolTip(tooltip)
@@ -1444,7 +1471,10 @@ class ExportDialog(QDialog):
             if html_only:
                 self.include_google_sheets_checkbox.setChecked(False)
             if hasattr(self.include_google_sheets_checkbox, "setEnabled"):
-                self.include_google_sheets_checkbox.setEnabled(not html_only)
+                set_available(
+                    self.include_google_sheets_checkbox, not html_only,
+                    "Choose workbook output to enable Google Sheets.",
+                )
         if hasattr(self, "select_excel_label"):
             self.select_excel_label.setText("Dashboard:" if html_only else "Output workbook:")
             self.select_excel_label.setToolTip(
@@ -1611,7 +1641,7 @@ class ExportDialog(QDialog):
     def _refresh_scope_controls(self, *_args):
         whole_database = self._scope_mode() == _WHOLE_DATABASE
         for button in (self.filter_button, self.clear_filter_button, self.group_button, self.clear_group_button):
-            button.setEnabled(whole_database)
+            set_available(button, whole_database, "Choose Whole database to use filters and grouping.")
         if whole_database:
             self._refresh_filter_state_summary()
             self.select_group_label.setText("Applied" if self._grouping_applied else "Not applied")
@@ -1639,11 +1669,17 @@ class ExportDialog(QDialog):
             self._refresh_background_controls()
 
     def _refresh_background_controls(self):
-        self.content_widget.setEnabled(not self._settings_locked())
-        self.save_recipe_button.setEnabled(not self._settings_locked() and self._scope_mode() == _WHOLE_DATABASE
-                                          and getattr(self, "_typed_report_scope", None) is None)
+        set_available(
+            self.content_widget, not self._settings_locked(),
+            "Wait for the Reports or export operation to finish.",
+        )
+        set_available(
+            self.save_recipe_button, not self._settings_locked() and self._scope_mode() == _WHOLE_DATABASE
+                                          and getattr(self, "_typed_report_scope", None) is None,
+            "Finish active work, choose Whole database and clear the typed filter.",
+        )
         self.stop_export_button.setVisible(self.export_thread is not None)
-        self.stop_export_button.setEnabled(not self._cancel_requested)
+        set_available(self.stop_export_button, not self._cancel_requested, "Cancellation is already in progress.")
         self._update_export_button_enabled_state()
 
     def _export_state_changed(self):
@@ -2365,11 +2401,12 @@ class ExportDialog(QDialog):
             f"Database: {database}\nTarget: " + "\n".join(str(path) for path in paths)
             + "\nExisting outputs: " + existing_preview
             + f"\nSave a copy as: {copy_path}\nReplace applies only to this export and these files."
+            + "\nReplace overwrites existing outputs. Save a copy keeps them."
         )
         copy = prompt.addButton("Save a copy", QMessageBox.ButtonRole.AcceptRole)
         overwrite = prompt.addButton("Replace", QMessageBox.ButtonRole.DestructiveRole)
         cancel = prompt.addButton(QMessageBox.StandardButton.Cancel)
-        prompt.setDefaultButton(copy)
+        prompt.setDefaultButton(cancel)
         prompt.setEscapeButton(cancel)
         self._publication_admission_dialog = prompt
         try:
@@ -2394,7 +2431,7 @@ class ExportDialog(QDialog):
         for button in self.loading_dialog.findChildren(QPushButton):
             text = button.text().strip().lower() if hasattr(button, 'text') else ''
             if text == 'cancel':
-                button.setEnabled(bool(enabled))
+                set_available(button, bool(enabled), "Cancellation has already been requested.")
 
     def stop_exporting(self):
         """Request cooperative cancelation and keep UI responsive while waiting."""
@@ -2674,7 +2711,7 @@ class ExportDialog(QDialog):
             if widget is None:
                 continue
             widget.setVisible(enabled)
-            widget.setEnabled(enabled)
+            set_available(widget, enabled, "Enable HTML dashboard output first.")
         self.dashboard_visuals_button.setToolTip(
             "Adjust HTML dashboard colors, markers, selected-element opacity, and reference/stat lines."
             if enabled

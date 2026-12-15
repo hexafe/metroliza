@@ -665,6 +665,9 @@ class TestDataGroupingGroupLabels(unittest.TestCase):
         with patch.object(message_box_cls, 'Icon', type('Icon', (), {'Question': object()}), create=True), \
              patch.object(message_box_cls, 'StandardButton', type('StandardButton', (), {'Yes': 1, 'No': 2}), create=True), \
              patch.object(message_box_cls, '__init__', return_value=None, create=True), \
+             patch.object(message_box_cls, 'setText', create=True), \
+             patch.object(message_box_cls, 'setTextFormat', create=True), \
+             patch.object(message_box_cls, 'setDefaultButton', create=True), \
              patch.object(message_box_cls, 'setStandardButtons', return_value=None, create=True), \
              patch.object(message_box_cls, 'exec', return_value=1, create=True):
             dialog.delete_group()
@@ -692,6 +695,9 @@ class TestDataGroupingGroupLabels(unittest.TestCase):
         with patch.object(message_box_cls, 'Icon', type('Icon', (), {'Question': object()}), create=True), \
              patch.object(message_box_cls, 'StandardButton', type('StandardButton', (), {'Yes': 1, 'No': 2}), create=True), \
              patch.object(message_box_cls, '__init__', return_value=None, create=True), \
+             patch.object(message_box_cls, 'setText', create=True), \
+             patch.object(message_box_cls, 'setTextFormat', create=True), \
+             patch.object(message_box_cls, 'setDefaultButton', create=True), \
              patch.object(message_box_cls, 'setStandardButtons', return_value=None, create=True), \
              patch.object(message_box_cls, 'exec', return_value=1, create=True):
             dialog.delete_group()

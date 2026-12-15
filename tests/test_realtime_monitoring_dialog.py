@@ -193,7 +193,7 @@ from PyQt6.QtCore import QSettings, Qt
 from PyQt6.QtGui import QDesktopServices, QKeySequence
 from PyQt6.QtWidgets import QApplication
 
-from metroliza.shared.docs_links import current_release_docs_ref
+from metroliza.ui.offline_manual_dialog import OfflineManualDialog
 from metroliza.ui.realtime_industrial_monitoring_dialog import RealtimeIndustrialMonitoringDialog
 from tests.qt_key_input import press_key
 
@@ -208,7 +208,11 @@ def open_url(url):
     opened.append(url.toString())
     return True
 
-with patch.object(QDesktopServices, "openUrl", side_effect=open_url):
+sections = []
+def open_section(viewer):
+    sections.append((viewer._page, viewer.browser.textCursor().block().text()))
+
+with patch.object(QDesktopServices, "openUrl", side_effect=open_url), patch.object(OfflineManualDialog, "exec", open_section):
     dialog = RealtimeIndustrialMonitoringDialog(
         None, str(directory / "dialog.db"), config_path=directory / "sources.yaml",
     )
@@ -223,10 +227,10 @@ with patch.object(QDesktopServices, "openUrl", side_effect=open_url):
         dialog.show()
         press_key(app, dialog, "F1")
         diagnostic_manual.trigger()
-        pin = current_release_docs_ref()
-        assert opened == [
-            f"https://github.com/hexafe/metroliza/blob/{pin}/docs/user_manual/realtime_industrial_monitoring.md",
-            f"https://github.com/hexafe/metroliza/blob/{pin}/docs/user_manual/diagnostic_incidents.md",
+        assert not opened
+        assert sections == [
+            ("realtime_industrial_monitoring.md", "Using The Monitor Dialog"),
+            ("diagnostic_incidents.md", "Diagnostic incidents"),
         ]
     finally:
         dialog.close()
@@ -1608,7 +1612,8 @@ def test_private_dashboard_storage_failure_allows_explicit_output_choice(qapp, t
     destination = tmp_path / "chosen.html"
     choices = []
 
-    def choose(parent, title, initial, filters):
+    def choose(parent, title, initial, filters, **options):
+        assert options["options"] == dialog_module.QFileDialog.Option.DontConfirmOverwrite
         choices.append(initial)
         return str(destination), "HTML files (*.html)"
 

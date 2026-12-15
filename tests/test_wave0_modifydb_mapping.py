@@ -713,7 +713,7 @@ def test_f03_write_failure_after_first_real_alias_mutation_is_atomic(tmp_path):
     assert _dump(path) == before
 
 
-def test_f03_real_review_defaults_to_only_new_and_bounds_replacements(tmp_path, qapplication_session, monkeypatch):
+def test_f03_real_review_defaults_to_cancel_and_bounds_replacements(tmp_path, qapplication_session, monkeypatch):
     from metroliza.ui import characteristic_mapping_dialog as ui
     path, csv = _alias_csv(tmp_path)
     assert hasattr(aliases, 'preview_characteristic_aliases_csv'), 'CSV import needs a read-only preview'
@@ -721,7 +721,7 @@ def test_f03_real_review_defaults_to_only_new_and_bounds_replacements(tmp_path, 
     dialog = ui.CharacteristicMappingDialog(db_file=path)
 
     def inspect_box(box):
-        assert box.defaultButton().text() == 'Import only new'
+        assert box.standardButton(box.defaultButton()) == QMessageBox.StandardButton.Cancel
         assert 'Added: 1 / Replaced: 1 / Unchanged: 1' in box.text()
         assert 'Old name → New name' in box.text()
         return ui.QMessageBox.StandardButton.Cancel

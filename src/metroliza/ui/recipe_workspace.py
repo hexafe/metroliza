@@ -63,6 +63,9 @@ class RecipeWorkspace(QWidget):
         from metroliza.ui.recipe_controller import RecipeController
         from metroliza.ui.recipe_ports import RecipePorts
         from metroliza.ui.recipe_runner_page import RecipeRunnerPage
+        from metroliza.ui.troubleshooting import attach_error_help
+
+        attach_error_help(self)
 
         self.main_window = main_window
         self.store = main_window.recipe_home.store

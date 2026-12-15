@@ -159,6 +159,7 @@ def test_repository_pin_is_immutable_and_covers_every_linked_manual() -> None:
     }
     assert top_level_manuals == {
         "characteristic_name_matching.md",
+        "csv_grouping_controls.md",
         "csv_summary.md",
         "dashboard_visuals.md",
         "diagnostic_incidents.md",

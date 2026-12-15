@@ -2026,7 +2026,7 @@ def test_mapping_buttons_round_trip_json_through_the_review_window(tmp_path, qap
 
         def choose(box):
             assert 'Old label → New label' in box.text()
-            assert box.defaultButton().text() == 'Import only new'
+            assert box.standardButton(box.defaultButton()) == QMessageBox.StandardButton.Cancel
             label = next(choices)
             button = next(button for button in box.buttons() if button.text() == label)
             button.click()

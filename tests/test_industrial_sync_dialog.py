@@ -172,6 +172,8 @@ def test_sync_dialog_forgets_locally_saved_credentials(monkeypatch, tmp_path):
     dialog = IndustrialSyncDialog(db_file=db_path)
 
     dialog.remember_credentials_checkbox.setChecked(True)
+    from PyQt6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
     dialog.forget_saved_credentials()
 
     assert forgotten == ["assembly_mes"]

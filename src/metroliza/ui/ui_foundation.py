@@ -33,6 +33,7 @@ try:
 except (AttributeError, ImportError):  # pragma: no cover - lightweight Qt stubs
     QWIDGETSIZE_MAX = 16777215
 
+from metroliza.ui.control_state import set_available
 from metroliza.ui import ui_theme_tokens as tokens
 
 
@@ -859,8 +860,8 @@ class _PathField(QLineEdit):
 
         menu = QMenu(self)
         has_path = bool(self.toolTip())
-        menu.addAction("Copy", self.copy).setEnabled(has_path)
-        menu.addAction("Copy path", self.copy).setEnabled(has_path)
+        set_available(menu.addAction("Copy", self.copy), has_path, "Select a path before copying.")
+        set_available(menu.addAction("Copy path", self.copy), has_path, "Select a path before copying.")
         menu.addSeparator()
         menu.addAction("Select All", self.selectAll)
         return menu

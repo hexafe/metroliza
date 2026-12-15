@@ -88,3 +88,34 @@ def packaged_offline_manual() -> OfflineManual | None:
         return manual
     except (OSError, ValueError, RuntimeError):
         return None
+
+
+@dataclass(frozen=True)
+class SourceManual:
+    """Only source runs may read the neighbouring checkout's Markdown."""
+
+    root: Path
+    provenance: BuildProvenance
+
+    def markdown(self, relative: str) -> str:
+        if not manual_resource_path(relative):
+            raise ValueError("Invalid manual page")
+        return read_manual_bytes(self.root, relative, MAX_MANUAL_BYTES).decode("utf-8")
+
+
+def local_manual() -> OfflineManual | SourceManual | None:
+    if runtime_mode() == "frozen":
+        return packaged_offline_manual()
+    root = Path(__file__).resolve().parents[3] / "docs" / "user_manual"
+    return SourceManual(root, load_build_provenance()) if root.is_dir() else None
+
+
+def manual_link_options(
+    identity: BuildProvenance | None = None, *, source_ref: str | None = None,
+) -> dict[str, str | None]:
+    """Prefer the packaged commit. Source runs retain the reviewed documentation pin."""
+    identity = identity or load_build_provenance()
+    return {
+        "ref": identity.git_sha if identity.packager != "source" else source_ref,
+        "version": identity.release_label,
+    }

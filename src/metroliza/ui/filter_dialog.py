@@ -1,6 +1,7 @@
 from dataclasses import asdict, replace
 from time import monotonic
 
+from metroliza.ui.control_state import set_available
 from metroliza.shared.custom_logger import CustomLogger
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
 try:
@@ -452,7 +453,10 @@ class FilterDialog(QDialog):
                     "Available with Whole database, Main plots and local XLSX."
                 )
                 self.typed_preview_button = QPushButton("Preview rows…")
-                self.typed_preview_button.setEnabled(False)
+                set_available(
+                    self.typed_preview_button, False,
+                    "Choose typed mode and wait for filter values to load.",
+                )
             ui_foundation.configure_accessibility(
                 self.expression_input,
                 name="Advanced report filter expression",
@@ -980,14 +984,17 @@ class FilterDialog(QDialog):
         menu = QtWidgets.QMenu(self)
         typed = self._typed_mode()
         save = menu.addAction("Save typed filter draft as…" if typed else "Save filter draft as…")
-        save.setEnabled((not self._values_loading and not self._values_error and bool(self._filter_expression_text())
-                         and self._validate_date_range()) if typed else self.apply_button.isEnabled())
+        set_available(
+            save, (not self._values_loading and not self._values_error and bool(self._filter_expression_text())
+                         and self._validate_date_range()) if typed else self.apply_button.isEnabled(),
+            "Wait for values to load and enter a valid filter before saving.",
+        )
         save.triggered.connect(lambda: self._save_filter_draft(store))
         menu.addSeparator()
         self._add_saved_filter_actions(menu, presets, unavailable)
         self._add_saved_filter_actions(menu, typed_presets, typed_unavailable, typed_store=store)
         if not any((presets, unavailable, typed_presets, typed_unavailable)):
-            menu.addAction("No saved filters").setEnabled(False)
+            set_available(menu.addAction("No saved filters"), False, "Save a filter to reuse it here.")
         menu.exec(self.saved_filters_button.mapToGlobal(self.saved_filters_button.rect().bottomLeft()))
 
     def _read_typed_preset_menu(self, store):
@@ -1005,7 +1012,7 @@ class FilterDialog(QDialog):
         for name, state in presets:
             label = name.replace("&", "&&")
             action = menu.addAction(f"{load_label}: {label}")
-            action.setEnabled(not self._values_loading)
+            set_available(action, not self._values_loading, "Wait for filter values to load.")
             action.triggered.connect(lambda _checked, value=state: self._load_saved_filter(value, typed=typed))
         for name, detail in unavailable:
             label = (name if typed else " ".join(name.split())).replace("&", "&&")
@@ -1057,7 +1064,7 @@ class FilterDialog(QDialog):
             exists = record is not None if typed else store.contains_name(name)
             if exists:
                 replace = QtWidgets.QMessageBox.question(
-                    self, "Replace saved filter?", f"Replace the saved filter {name!r}?",
+                    self, "Replace saved filter?", f"Replace the saved filter {name!r}? Its previous conditions will be lost.",
                     QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
                     QtWidgets.QMessageBox.StandardButton.No,
                 )
@@ -1215,10 +1222,10 @@ class FilterDialog(QDialog):
 
     def _update_date_field_state(self):
         enabled = self.date_range_selector.currentText() != "All dates"
-        self.date_from_calendar.setEnabled(enabled)
-        self.date_to_calendar.setEnabled(enabled)
-        self.select_beginning_button.setEnabled(enabled)
-        self.select_today_button.setEnabled(enabled)
+        set_available(self.date_from_calendar, enabled, "Choose a custom date range to edit dates.")
+        set_available(self.date_to_calendar, enabled, "Choose a custom date range to edit dates.")
+        set_available(self.select_beginning_button, enabled, "Choose a custom date range to edit dates.")
+        set_available(self.select_today_button, enabled, "Choose a custom date range to edit dates.")
 
     def _set_date_preset_label(self, preset):
         blocked = self.date_range_selector.blockSignals(True)
@@ -1296,7 +1303,10 @@ class FilterDialog(QDialog):
     def _set_filter_apply_enabled(self, enabled: bool) -> None:
         button = getattr(self, "apply_button", None)
         if button is not None and hasattr(button, "setEnabled"):
-            button.setEnabled(enabled)
+            set_available(
+                button, enabled,
+                "Correct the filter or preview the typed draft as shown in the summary.",
+            )
 
     def _typed_mode(self):
         button = getattr(self, "typed_mode_button", None)
@@ -1398,7 +1408,7 @@ class FilterDialog(QDialog):
         ready = not blocker and scope is not None and scope.state == self._current_filter_state()
         self._set_filter_apply_enabled(bool(ready))
         if blocker:
-            self.typed_preview_button.setEnabled(False)
+            set_available(self.typed_preview_button, False, blocker)
         valid_status = self._typed_preview_status if scope is None or ready else "The draft changed. Preview it again."
         summary.setTextFormat(Qt.TextFormat.PlainText)
         summary.setText(blocker or valid_status or "Preview the typed draft before applying it.")
@@ -1430,8 +1440,14 @@ class FilterDialog(QDialog):
         if summary_label is None or not hasattr(summary_label, "setText"):
             return
         if self.typed_preview_button is not None:
-            self.typed_mode_button.setEnabled(self._typed_mode() or not self.parent().typed_report_filter_blocker())
-            self.typed_preview_button.setEnabled(self._typed_mode() and not self._values_loading)
+            set_available(
+                self.typed_mode_button, self._typed_mode() or not self.parent().typed_report_filter_blocker(),
+                "Clear incompatible export settings before using a typed filter.",
+            )
+            set_available(
+                self.typed_preview_button, self._typed_mode() and not self._values_loading,
+                "Choose typed mode and wait for filter values to load.",
+            )
         if not self._validate_date_range():
             summary_label.setText("Invalid date range: From must be on or before To.")
             ui_foundation.set_status_variant(summary_label, "danger")
@@ -1581,8 +1597,8 @@ class FilterDialog(QDialog):
         self._values_loading = True
         self._values_error = False
         self._values_source_changed = False
-        self.filter_tabs.setEnabled(False)
-        self.reset_button.setEnabled(False)
+        set_available(self.filter_tabs, False, "Wait for filter values to load.")
+        set_available(self.reset_button, False, "Wait for filter values to load.")
         self._refresh_filter_summary()
         active_source = getattr(self.parent(), "_active_workspace_filter_source", None)
         loader = FilterValuesLoader(
@@ -1618,8 +1634,8 @@ class FilterDialog(QDialog):
     def _finish_value_load(self):
         self._value_loader = None
         self._values_loading = False
-        self.filter_tabs.setEnabled(True)
-        self.reset_button.setEnabled(True)
+        set_available(self.filter_tabs, True)
+        set_available(self.reset_button, True)
         self._refresh_filter_summary()
         self._dismiss_value_progress()
 

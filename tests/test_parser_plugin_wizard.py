@@ -292,9 +292,11 @@ import sys
 from pathlib import Path
 from threading import Event, Timer
 from time import monotonic
+from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication
 from metroliza.app.gc_policy import install
+from metroliza.app.qt_teardown import shutdown_qt
 from metroliza.parsing import parser_profile_handoff as service
 from metroliza.ui import detached_threads
 from metroliza.ui.parser_plugin_wizard import ParserPluginWizardDialog
@@ -339,6 +341,11 @@ assert closed == [1] and monotonic() - started > 5 and len(beats) > 100
 assert entered.is_set() and release.is_set()
 assert not detached_threads.running_threads()
 assert output.read_bytes() == expected
+# This child owns its QApplication. Follow bootstrap's GUI-thread teardown
+# instead of leaving the wizard hierarchy for interpreter finalization.
+heartbeat.stop()
+assert shutdown_qt(app)
+assert sip.isdeleted(dialog)
 print("STARTED -> QUIT -> FINISHED; artifact identical", len(expected), len(beats), flush=True)
 '''
         with tempfile.TemporaryDirectory() as home_dir:

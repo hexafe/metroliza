@@ -1762,21 +1762,21 @@ def _choose_analytics_collision(dialog, choice, expected_copy, *, shown_existing
         observed.append((prompt.defaultButton().text(), prompt.text()))
         if before_choice is not None:
             before_choice()
-        if choice == "default":
-            prompt.defaultButton().click()
+        if choice == "copy":
+            next(button for button in prompt.buttons() if button.text() == "Zapisz kopię").click()
         elif choice == "cancel":
-            prompt.escapeButton().click()
+            prompt.defaultButton().click()
         else:
             next(button for button in prompt.buttons() if button.text() == "Zastąp").click()
 
     QTimer.singleShot(0, choose)
     dialog.start_button.click()
     assert len(observed) == 1
-    assert observed[0][0] == "Zapisz kopię"
+    assert observed[0][0] == "Anuluj"
     assert all(str(path) in observed[0][1] for path in (*expected_copy, *shown_existing))
 
 
-def test_tabular_generate_again_defaults_to_copy_and_scopes_replace_to_one_run(tmp_path, monkeypatch):
+def test_tabular_generate_again_defaults_to_cancel_and_scopes_replace_to_one_run(tmp_path, monkeypatch):
     from openpyxl import load_workbook
     from metroliza.ui import export_dialog
 
@@ -1813,7 +1813,7 @@ def test_tabular_generate_again_defaults_to_copy_and_scopes_replace_to_one_run(t
         copied_dashboard = tmp_path / "analysis (3).html"
         copied_workbook = workbook_folder / "table (3).xlsx"
         dialog.box_checkbox.setChecked(not dialog.box_checkbox.isChecked())
-        _choose_analytics_collision(dialog, "default", (copied_dashboard, copied_workbook))
+        _choose_analytics_collision(dialog, "copy", (copied_dashboard, copied_workbook))
         _finish_analytics(dialog)
         assert not errors
         assert notices[-1] == (copied_workbook, copied_dashboard)
@@ -2733,7 +2733,7 @@ def test_w1_csv_last_run_survives_completion(monkeypatch, tmp_path, outcome):
 
 @pytest.mark.parametrize(
     ("source_kind", "manual"),
-    [(SOURCE_TABULAR_FILE, "csv_summary"), (SOURCE_PRODUCTION_CACHE, "industrial_data")],
+    [(SOURCE_TABULAR_FILE, "csv_summary"), (SOURCE_PRODUCTION_CACHE, "production_analysis")],
 )
 def test_analytics_f1_opens_its_own_manual(monkeypatch, source_kind, manual) -> None:
     """F1 must not open the Export manual that is listed first in the Help menu."""

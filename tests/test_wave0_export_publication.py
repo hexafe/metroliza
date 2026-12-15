@@ -473,7 +473,7 @@ def test_real_publication_scope_rejects_consent_changes_then_accepts_restored_at
     assert target.read_bytes() == b"last complete workbook"
 
 
-def test_collision_prompt_defaults_to_copy_and_shows_database_and_paths(monkeypatch, qapplication_session, tmp_path):
+def test_collision_prompt_defaults_to_cancel_and_shows_database_and_paths(monkeypatch, qapplication_session, tmp_path):
     from PyQt6.QtWidgets import QMessageBox
     from metroliza.ui.export_dialog import ExportDialog
 
@@ -489,9 +489,9 @@ def test_collision_prompt_defaults_to_copy_and_shows_database_and_paths(monkeypa
 
     monkeypatch.setattr(QMessageBox, "exec", click_default)
     try:
-        assert dialog._choose_output_collision("selected.sqlite3", (target,), (target,), copy) == "copy"
+        assert dialog._choose_output_collision("selected.sqlite3", (target,), (target,), copy) == "cancel"
         assert dialog._publication_admission_dialog is None
-        assert seen[0][0] == "Save a copy"
+        assert seen[0][0] == "Cancel"
         assert all(value in seen[0][1] for value in ("selected.sqlite3", str(target), str(copy)))
     finally:
         dialog.close()

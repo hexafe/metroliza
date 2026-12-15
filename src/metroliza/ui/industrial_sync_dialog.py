@@ -35,6 +35,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from metroliza.ui.confirmations import confirm_change, confirm_output_replacement
+from metroliza.ui.control_state import set_available
 from metroliza.industrial.industrial_data_repository import (
     IndustrialDataRepository,
     IndustrialSourceProfile,
@@ -131,6 +133,7 @@ class IndustrialSqlQueryDialog(QDialog):
         configure_window_size(self, minimum=(760, 560), initial=(960, 720))
 
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("SQL query manual", "industrial_sql")])
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(8)
 
@@ -428,8 +431,11 @@ class IndustrialSyncDialog(QDialog):
         self.close_button.clicked.connect(self.reject)
         self.profile_combo.currentIndexChanged.connect(self._handle_profile_changed)
         self.mode_tabs.currentChanged.connect(lambda _index: self._sync_filter_status())
-        self.cancel_sync_button.setEnabled(False)
-        self.forget_credentials_button.setEnabled(False)
+        set_available(self.cancel_sync_button, False, "There is no active fetch to stop.")
+        set_available(
+            self.forget_credentials_button, False,
+            "Select a source with locally saved credentials and wait for the operation to finish.",
+        )
 
         self._build_layout()
         self.command_actions = [bind_button(self, button, sequence) for button, sequence in (
@@ -452,7 +458,7 @@ class IndustrialSyncDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(8)
-        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_data")])
+        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_sync")])
         layout.addWidget(section_label("Production database access and cache fetch"))
         stage_row = QHBoxLayout()
         stage_row.addWidget(self.stage_label, 1)
@@ -857,14 +863,20 @@ class IndustrialSyncDialog(QDialog):
         self.credentials_location_label.setText(text)
         set_status_variant(self.credentials_location_label, variant)
         self._can_forget_credentials = forget_enabled
-        self.forget_credentials_button.setEnabled(
-            forget_enabled and not self._is_oznak_operation_running()
+        set_available(
+            self.forget_credentials_button, forget_enabled and not self._is_oznak_operation_running(),
+            "Select a source with locally saved credentials and wait for the operation to finish.",
         )
 
     def forget_saved_credentials(self) -> None:
         profile = self.current_profile()
         if profile is None:
             self._update_credentials_location_label(None)
+            return
+        if not confirm_change(
+            self, "Forget saved credentials?",
+            "Delete this profile's local credentials and clear the fields? You will need to sign in again.",
+        ) or profile != self.current_profile():
             return
         try:
             credential_path = forget_industrial_credentials(profile.profile_key)
@@ -1009,7 +1021,7 @@ class IndustrialSyncDialog(QDialog):
             return
         operator = str(self.filter_operator_combo.currentData() or "").upper()
         value_required = operator not in {"IS NULL", "IS NOT NULL"}
-        self.filter_value_edit.setEnabled(value_required)
+        set_available(self.filter_value_edit, value_required, "This operator takes no value.")
         if value_required:
             self.filter_value_edit.setPlaceholderText(
                 "Value, or comma-separated values for IN"
@@ -1137,7 +1149,7 @@ class IndustrialSyncDialog(QDialog):
             self,
             "Save SQL recipe",
             str(self._sql_recipe_path or (DEFAULT_SQL_RECIPE_DIR / "industrial_query.sql")),
-            "SQL files (*.sql);;All files (*)",
+            "SQL files (*.sql);;All files (*)", "", QFileDialog.Option.DontConfirmOverwrite,
         )
         if not filename:
             return
@@ -1145,6 +1157,8 @@ class IndustrialSyncDialog(QDialog):
         if path.suffix.lower() != ".sql":
             path = path.with_suffix(".sql")
         try:
+            if not confirm_output_replacement(self, path):
+                return
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(self.sql_query_edit.toPlainText(), encoding="utf-8")
         except OSError as exc:
@@ -1188,13 +1202,13 @@ class IndustrialSyncDialog(QDialog):
             self._capture_stopped_worker_bugreport_snapshot()
             self._active_operation = None
             self._active_batch_total = 0
-            self.cancel_sync_button.setEnabled(False)
+            set_available(self.cancel_sync_button, False, "There is no active fetch to stop.")
             self._set_action_buttons_enabled(True)
             return
         self._record_stopped_worker_bugreport_outcome()
         self._active_operation = None
         self._active_batch_total = 0
-        self.cancel_sync_button.setEnabled(False)
+        set_available(self.cancel_sync_button, False, "There is no active fetch to stop.")
         self._set_action_buttons_enabled(True)
 
     @staticmethod
@@ -1245,6 +1259,8 @@ class IndustrialSyncDialog(QDialog):
                             f"Fetch all rows from {scope_text}? This can take a long time "
                             "and may create a large local SQLite cache."
                         ),
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                        QMessageBox.StandardButton.No,
                     )
                     if confirmed != QMessageBox.StandardButton.Yes:
                         return
@@ -1264,7 +1280,7 @@ class IndustrialSyncDialog(QDialog):
         )
         set_status_variant(self.status_label, "neutral")
         self._set_action_buttons_enabled(False)
-        self.cancel_sync_button.setEnabled(True)
+        set_available(self.cancel_sync_button, True)
         self._present_stage("Remote operation running. Next: Stop [Ctrl+Shift+S] to request cancellation; Close waits for completion.", self.cancel_sync_button)
         self._batch_results = []
         self._active_batch_total = len(operations)
@@ -1474,17 +1490,16 @@ class IndustrialSyncDialog(QDialog):
             enabled = False
         if enabled:
             self._sync_action_buttons()
-            self.close_button.setEnabled(True)
-            self.profile_combo.setEnabled(True)
-            self.username_edit.setEnabled(True)
-            self.password_edit.setEnabled(True)
-            self.remember_credentials_checkbox.setEnabled(True)
-            self.source_check_list.setEnabled(not self.access_only)
-            self.select_all_sources_button.setEnabled(not self.access_only)
-            self.current_source_only_button.setEnabled(not self.access_only)
-            self.batch_use_current_credentials_checkbox.setEnabled(not self.access_only)
-            self.mode_tabs.setEnabled(not self.access_only)
-            self.timeout_spin.setEnabled(True)
+            for control in (
+                self.close_button, self.profile_combo, self.username_edit, self.password_edit,
+                self.remember_credentials_checkbox, self.timeout_spin,
+            ):
+                set_available(control, True)
+            for control in (
+                self.source_check_list, self.select_all_sources_button, self.current_source_only_button,
+                self.batch_use_current_credentials_checkbox, self.mode_tabs,
+            ):
+                set_available(control, not self.access_only, "Open Fetch to cache to use fetch settings.")
             return
         for button in (
             self.configure_sources_button,
@@ -1511,7 +1526,7 @@ class IndustrialSyncDialog(QDialog):
             self.limit_spin,
             self.mode_tabs,
         ):
-            button.setEnabled(enabled)
+            set_available(button, enabled, "Wait for the active industrial operation to finish.")
 
     def on_oznak_progress(self, message: str) -> None:
         self.status_label.setText(str(message))
@@ -1739,7 +1754,7 @@ class IndustrialSyncDialog(QDialog):
     def _clear_batch_link_refresh_thread(self) -> None:
         self.link_refresh_thread = None
         self._set_action_buttons_enabled(True)
-        self.cancel_sync_button.setEnabled(False)
+        set_available(self.cancel_sync_button, False, "There is no active fetch to stop.")
 
     def _batch_final_status_variant(self) -> str:
         clean = (
@@ -1969,7 +1984,7 @@ class IndustrialSyncDialog(QDialog):
         self._active_operation = None
         self._active_batch_total = 0
         self._set_action_buttons_enabled(True)
-        self.cancel_sync_button.setEnabled(False)
+        set_available(self.cancel_sync_button, False, "There is no active fetch to stop.")
 
     def _save_pending_credentials_after_success(self, result: dict[str, Any]) -> None:
         pending = self._pending_credential_save
@@ -2020,43 +2035,46 @@ class IndustrialSyncDialog(QDialog):
         return True
 
     def _sync_action_buttons(self) -> None:
-        self.configure_sources_button.setEnabled(not self._operation_blocks_close())
-        if self._operation_blocks_close():
-            self.edit_filter_button.setEnabled(False)
-            self.open_sql_button.setEnabled(False)
-            self.save_sql_button.setEnabled(False)
-            self.open_sql_editor_button.setEnabled(False)
-            self.preview_sql_button.setEnabled(False)
-            self.test_connection_button.setEnabled(False)
-            self.sync_now_button.setEnabled(False)
-            self.fetch_csv_summary_button.setEnabled(False)
-            self.close_button.setEnabled(False)
+        busy = self._operation_blocks_close()
+        wait = "Wait for the active industrial operation to finish."
+        set_available(self.configure_sources_button, not busy, wait)
+        if busy:
+            for control in (
+                self.edit_filter_button, self.open_sql_button, self.save_sql_button, self.open_sql_editor_button,
+                self.preview_sql_button, self.test_connection_button, self.sync_now_button,
+                self.fetch_csv_summary_button, self.close_button,
+            ):
+                set_available(control, False, wait)
             return
         has_source = self.current_profile() is not None
-        self.forget_credentials_button.setEnabled(
-            has_source and self._can_forget_credentials
+        set_available(
+            self.forget_credentials_button, has_source and self._can_forget_credentials,
+            "Select a source with locally saved credentials.",
         )
-        self.edit_filter_button.setEnabled(has_source and not self.access_only)
-        self.open_sql_button.setEnabled(not self.access_only)
-        self.save_sql_button.setEnabled(not self.access_only)
-        self.open_sql_editor_button.setEnabled(not self.access_only)
-        self.preview_sql_button.setEnabled(has_source and not self.access_only)
-        self.test_connection_button.setEnabled(has_source)
+        fetch_only = "Open Fetch to cache to use fetch settings."
+        needs_source = fetch_only if self.access_only else "Select a production source first."
+        for control in (self.edit_filter_button, self.preview_sql_button):
+            set_available(control, has_source and not self.access_only, needs_source)
+        for control in (self.open_sql_button, self.save_sql_button, self.open_sql_editor_button):
+            set_available(control, not self.access_only, fetch_only)
+        set_available(self.test_connection_button, has_source, "Select a source before checking access.")
         has_fetch_source = bool(self.checked_profiles() or has_source)
-        self.sync_now_button.setEnabled(
-            has_fetch_source and (not self.access_only)
-        )
-        self.fetch_csv_summary_button.setEnabled(has_fetch_source and (not self.access_only))
-        self.close_button.setEnabled(True)
+        for control in (self.sync_now_button, self.fetch_csv_summary_button):
+            set_available(control, has_fetch_source and not self.access_only, needs_source)
+        set_available(self.close_button, True)
         self._sync_limit_controls()
 
     def _sync_limit_controls(self) -> None:
         if hasattr(self, "limit_spin"):
-            self.limit_spin.setEnabled(
-                (not self.access_only) and not self.fetch_all_checkbox.isChecked()
+            set_available(
+                self.limit_spin, (not self.access_only) and not self.fetch_all_checkbox.isChecked(),
+                "Open Fetch to cache to set a limit." if self.access_only else "Turn off Fetch all to set a row limit.",
             )
         if hasattr(self, "fetch_all_checkbox"):
-            self.fetch_all_checkbox.setEnabled(not self.access_only)
+            set_available(
+                self.fetch_all_checkbox, not self.access_only,
+                "Open Fetch to cache instead of Check access to use fetch settings.",
+            )
             self.fetch_all_hint.setVisible(not self.access_only and self.fetch_all_checkbox.isChecked())
 
     def _format_failed_result_status(self, result: dict[str, Any]) -> str:

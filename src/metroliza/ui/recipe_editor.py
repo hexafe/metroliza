@@ -1,6 +1,8 @@
 """Typed recipe cards and local parameter controls; no executing editor expressions."""
 from __future__ import annotations
 
+from metroliza.ui.control_state import set_available
+from metroliza.ui.help_menu import attach_help_menu_to_layout
 from PyQt6.QtCore import QSignalBlocker, pyqtSignal
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -30,6 +32,7 @@ class RecipeEditor(QDialog):
         self.setWindowTitle("Edytor receptury")
         self.resize(720, 650)
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Edycja receptury", "recipe_editor")])
         self.name = QLineEdit(self.service.current.binding.name)
         layout.addWidget(QLabel("Nazwa receptury"))
         layout.addWidget(self.name)
@@ -99,8 +102,11 @@ class RecipeEditor(QDialog):
 
     def _update_group_options(self):
         grouped = bool(parse_parameter_list(ParameterKey.GROUPING_RULES, self.groups.text()))
-        self.group_mode.setEnabled(grouped)
-        self.html.setEnabled(self._has_excel and not grouped)
+        set_available(self.group_mode, grouped, "Wybierz kolumny grupowania.")
+        set_available(
+            self.html, self._has_excel and not grouped,
+            "Wybierz eksport Excel bez grupowania, aby zmienić opcję HTML.",
+        )
         self.html.setText("Raport HTML jest wymagany do grupowania" if grouped else "Utwórz także raport HTML")
         with QSignalBlocker(self.html):
             self.html.setChecked(grouped or not self._has_excel or self._optional_html)
@@ -152,9 +158,15 @@ class RecipeEditor(QDialog):
                 # Captured typed configuration remains exact; no raw JSON editor.
                 edit.setReadOnly(True)
                 edit.setEchoMode(QLineEdit.EchoMode.Password)
-            edit.setEnabled(spec.mode is not ParameterMode.DERIVED)
+            set_available(
+                edit, spec.mode is not ParameterMode.DERIVED,
+                "Wartość jest wyliczana. Zmień sposób ustawiania parametru.",
+            )
             mode.currentIndexChanged.connect(lambda _index, m=mode, e=edit:
-                e.setEnabled(m.currentData() is not ParameterMode.DERIVED))
+                set_available(
+                    e, m.currentData() is not ParameterMode.DERIVED,
+                    "Wartość jest wyliczana. Zmień sposób ustawiania parametru.",
+                ))
             mode.currentIndexChanged.connect(self._mark_modified)
             line.addWidget(mode)
             line.addWidget(edit)

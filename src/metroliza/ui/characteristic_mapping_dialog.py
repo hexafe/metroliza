@@ -35,6 +35,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from metroliza.ui.control_state import set_available
 from metroliza.reports.characteristic_alias_service import (
     CharacteristicAliasCsvSchemaError,
     CharacteristicAliasImportValidationError,
@@ -965,14 +966,29 @@ class CharacteristicMappingDialog(QDialog):
         conflicting = key in self._conflicting_alias_scopes
         multiple = len(self._loaded_alias_scope_rows.get(key, ())) > 1
         options_ready = not self._source_loading
-        self.add_button.setEnabled(has_db and options_ready)
-        self.add_from_selected_button.setEnabled(has_db and options_ready and has_metric_selection)
-        self.import_button.setEnabled(has_db and options_ready)
-        self.export_button.setEnabled(has_db)
+        set_available(
+            self.add_button, has_db and options_ready,
+            "Select a database and wait for its names to load.",
+        )
+        set_available(
+            self.add_from_selected_button, has_db and options_ready and has_metric_selection,
+            "Select a database and a loaded report name.",
+        )
+        set_available(
+            self.import_button, has_db and options_ready,
+            "Select a database and wait for its names to load.",
+        )
+        set_available(self.export_button, has_db, "Select a database before exporting name matches.")
         self.edit_button.setText('Resolve conflict' if conflicting else 'Edit selected')
         can_select_target = not conflicting or (row[0] is not None and bool(str(row[2] or '').strip()))
-        self.edit_button.setEnabled(has_db and options_ready and has_selection and can_select_target)
-        self.delete_button.setEnabled(has_db and options_ready and has_selection and not multiple)
+        set_available(
+            self.edit_button, has_db and options_ready and has_selection and can_select_target,
+            "Select a loaded name match with a valid target.",
+        )
+        set_available(
+            self.delete_button, has_db and options_ready and has_selection and not multiple,
+            "Select one saved rule after the database finishes loading.",
+        )
 
     def _selected_alias_storage(self):
         selected = self.alias_table.selectionModel().selectedRows()
@@ -1829,7 +1845,7 @@ class CharacteristicMappingDialog(QDialog):
                 )
             )
             for control, _enabled in self._alias_csv_controls:
-                control.setEnabled(False)
+                set_available(control, False, "Wait for the name-match transfer to finish.")
             detached_threads.register(thread, defer_quit=True, owner=self,
                                       on_finished=CharacteristicMappingDialog._finish_alias_csv)
             detached_threads.run_when_finished(
@@ -1862,11 +1878,12 @@ class CharacteristicMappingDialog(QDialog):
         box.setWindowTitle('Review mapping import')
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(f'Added: {plan.added} / Replaced: {plan.replaced} / Unchanged: {plan.unchanged}\n\n'
+                    'Replacing overwrites saved name matches for the listed aliases.\n'
                     + '\n'.join(plan.replacement_lines()))
         only_new = box.addButton('Import only new', QMessageBox.ButtonRole.AcceptRole)
         replace = box.addButton(f'Import and replace {plan.replaced}', QMessageBox.ButtonRole.DestructiveRole)
         box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(only_new)
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
         box.setEscapeButton(QMessageBox.StandardButton.Cancel)
         try:
             box.exec()
@@ -1927,13 +1944,16 @@ class CharacteristicMappingDialog(QDialog):
         if sip.isdeleted(self):
             return
         for control, enabled in controls:
-            control.setEnabled(enabled)
+            set_available(control, enabled, "Select a database and a matching row after the names load.")
         for control, unrestricted in selection:
             selected = (self._selected_metric_option() if control is self.add_from_selected_button
                         else self._selected_mapping())
             if unrestricted:
-                control.setEnabled(_has_selected_db_file(self.db_file) and not self._source_loading
-                                   and selected is not None)
+                set_available(
+                    control, _has_selected_db_file(self.db_file) and not self._source_loading
+                                   and selected is not None,
+                    "Select a database and a matching row after the names load.",
+                )
 
     def _finish_alias_csv(self, thread):
         if thread is not self._alias_csv_thread:

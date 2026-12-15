@@ -7,7 +7,9 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QTextCursor, QTextDocument
 from PyQt6.QtWidgets import QDialog, QLabel, QPushButton, QTextBrowser, QVBoxLayout
 
-from metroliza.app.offline_manual import MANUAL_INDEX, OfflineManual, packaged_offline_manual
+from metroliza.app.offline_manual import (
+    MANUAL_INDEX, OfflineManual, SourceManual, manual_link_options, packaged_offline_manual,
+)
 from metroliza.shared.docs_links import github_blob_url
 from metroliza.ui.ui_foundation import apply_metroliza_theme, configure_window_size
 
@@ -19,7 +21,7 @@ class _ManualDocument(QTextDocument):
 
 
 class OfflineManualDialog(QDialog):
-    def __init__(self, parent, manual: OfflineManual):
+    def __init__(self, parent, manual: OfflineManual | SourceManual):
         super().__init__(parent)
         self.setWindowTitle("Offline user manual")
         configure_window_size(self, minimum=(520, 360), initial=(820, 640))
@@ -76,22 +78,32 @@ class OfflineManualDialog(QDialog):
         if target:
             target = posixpath.normpath(posixpath.join(posixpath.dirname(self._page), target))
             if target == "group_analysis/user_manual.pdf":
-                guide = github_blob_url("docs/user_manual/group_analysis/user_manual.md")
+                guide = github_blob_url(
+                    "docs/user_manual/group_analysis/user_manual.md", **manual_link_options(self._manual.provenance),
+                )
                 self._show_unavailable(f"Find the printable PDF in the online Group Analysis manual.\n{guide}")
                 return
             if not self._show_page(target):
                 return
-        fragment = url.fragment()
-        if fragment:
-            block = self.browser.document().begin()
-            while block.isValid():
-                if block.blockFormat().headingLevel():
-                    slug = re.sub(r"[^\w -]", "", block.text().strip().lower()).replace(" ", "-")
-                    if slug == fragment:
-                        self.browser.setTextCursor(QTextCursor(block))
-                        self.browser.ensureCursorVisible()
-                        break
-                block = block.next()
+        if url.fragment():
+            self._select_heading(url.fragment())
+
+    def show_section(self, page: str, anchor: str) -> bool:
+        """Resolve a registered page relative to the manual root, never the last link."""
+        return self._show_page(page) and self._select_heading(anchor)
+
+    def _select_heading(self, anchor):
+        block = self.browser.document().begin()
+        while block.isValid():
+            if block.blockFormat().headingLevel():
+                slug = re.sub(r"[^\w -]", "", block.text().strip().lower()).replace(" ", "-")
+                if slug == anchor:
+                    self.browser.setTextCursor(QTextCursor(block))
+                    self.browser.ensureCursorVisible()
+                    return True
+            block = block.next()
+        self._show_unavailable("This section is unavailable offline.")
+        return False
 
 
 def add_offline_manual_action(parent, help_menu) -> None:

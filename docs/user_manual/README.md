@@ -10,6 +10,8 @@ Metroliza has several separate workflows. You do not need every tool every time.
 
 In the app itself, the main database workflow starts from the main window buttons, utility actions live under **Tools**, and manuals/support items live under **Help**.
 
+For an error, open [Troubleshooting](diagnostic_incidents.md#troubleshooting) and review how to save a private diagnostic ZIP.
+
 Use [Keyboard shortcuts](keyboard_shortcuts.md) for the current commands and their focus, state, and modal-dialog rules.
 
 This manual set helps you:

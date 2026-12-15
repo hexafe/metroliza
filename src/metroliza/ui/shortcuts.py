@@ -1,5 +1,8 @@
 """Window command inventory; shared by menus, tooltips and manual checks."""
 
+from metroliza.ui.control_state import normal_tooltip, set_normal_tooltip
+
+
 MAIN_SHORTCUTS = {
     "open_database": ("Ctrl+O", "Open database…"),
     "report_database": ("Ctrl+D", "Select/create database in Reports; open database elsewhere"),
@@ -100,7 +103,7 @@ def _append_shortcut_tooltip(widget, sequence):
     """Show the key in the tooltip; the base text is kept so dynamic captions stay current."""
     if not sequence:
         return
-    current = widget.toolTip()
+    current = normal_tooltip(widget)
     previous = widget.property("metrolizaShortcutTooltipRendered")
     automatic = bool(widget.property("metrolizaShortcutTooltipAutomatic")) if current == previous else not current
     base = widget.property("metrolizaShortcutTooltipBase") if current == previous else current
@@ -118,7 +121,7 @@ def _append_shortcut_tooltip(widget, sequence):
     widget.setProperty("metrolizaShortcutTooltipAutomatic", automatic)
     widget.setProperty("metrolizaShortcutTooltipBase", base)
     widget.setProperty("metrolizaShortcutTooltipRendered", rendered)
-    widget.setToolTip(rendered)
+    set_normal_tooltip(widget, rendered)
 
 
 def bind_search_shortcut(window, pairs):

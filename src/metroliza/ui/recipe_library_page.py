@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import (
     QComboBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton, QVBoxLayout, QWidget,
 )
 
+from metroliza.ui.control_state import set_available
 from metroliza.recipes.builtin_recipes import BUILTIN_LABELS, QUICK_REPORT_RECIPES
 from metroliza.recipes.contracts import StepKind
 
@@ -111,15 +112,24 @@ class RecipeLibraryPage(QWidget):
 
     def _selection(self, *_):
         entry = self.selected()
-        self.run_button.setEnabled(entry is not None and self.available(entry.definition))
-        self.copy_button.setEnabled(entry is not None)
-        self.edit_button.setEnabled(entry is not None and not entry.definition.builtin)
-        self.favorite_button.setEnabled(entry is not None)
+        set_available(
+            self.run_button, entry is not None and self.available(entry.definition),
+            "Wybierz dostępną recepturę.",
+        )
+        set_available(self.copy_button, entry is not None, "Wybierz recepturę z listy.")
+        set_available(
+            self.edit_button, entry is not None and not entry.definition.builtin,
+            "Wybierz własną recepturę lub utwórz kopię wbudowanej.",
+        )
+        set_available(self.favorite_button, entry is not None, "Wybierz recepturę z listy.")
         self.favorite_button.setText("Ulubione ★" if entry and entry.definition.recipe_id in self.favorites else "Ulubione ☆")
         ordered = self.favorite_order
         position = ordered.index(entry.definition.recipe_id) if entry and entry.definition.recipe_id in ordered else -1
-        self.move_up_button.setEnabled(position > 0)
-        self.move_down_button.setEnabled(position >= 0 and position < len(ordered) - 1)
+        set_available(self.move_up_button, position > 0, "Wybierz przypiętą recepturę poniżej pierwszej pozycji.")
+        set_available(
+            self.move_down_button, position >= 0 and position < len(ordered) - 1,
+            "Wybierz przypiętą recepturę powyżej ostatniej pozycji.",
+        )
 
     def _move_favorite(self, delta):
         entry = self.selected()

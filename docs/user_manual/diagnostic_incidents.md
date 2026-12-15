@@ -18,6 +18,19 @@ Exported copies remain where you chose to save them and are outside automatic in
 
 Storage is bounded to 20 reports, 32 MiB in total, and 14 days. Each report is at most 3 MiB. In-memory recording is bounded to 2 MiB, 2,000 events, and 300 seconds; the viewer states when those limits caused history loss.
 
+## Troubleshooting
+
+Read the failed step and **Show Details** if available. Check the source selection
+and filters. For a write error, close the workbook, check free space and try a new
+file name. Check [CSV input](csv_summary.md#troubleshooting) or
+[industrial access and cache](industrial_data.md#troubleshooting) for those workflows.
+After an interrupted import, review the saved rows before retrying.
+
+If the problem persists, use **Help → Report a problem…** in the main window.
+Check the preview and choose **Save diagnostic ZIP…**. This works even without a
+supervised incident. Keep the bundle private and share only with an authorized
+contact. Never post inputs, raw logs or the ZIP on a public issue.
+
 ## Save the current preview
 
 Open **Help > Report a problem…**, select **Affected module** and **Symptom**, and
