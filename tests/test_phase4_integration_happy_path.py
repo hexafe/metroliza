@@ -9,9 +9,9 @@ import pandas as pd
 
 from pathlib import Path
 
-from modules.export_data_thread import ExportDataThread, build_export_dataframe, execute_export_query  # noqa: E402
-from modules.contracts import AppPaths, ExportOptions, ExportRequest  # noqa: E402
-from modules.parse_reports_thread import parse_new_reports  # noqa: E402
+from metroliza.exporting.export_data_thread import ExportDataThread, build_export_dataframe, execute_export_query  # noqa: E402
+from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest  # noqa: E402
+from metroliza.parsing.parse_reports_thread import parse_new_reports  # noqa: E402
 from metroliza.reports.report_query_service import build_measurement_export_query  # noqa: E402
 from metroliza.reports.report_repository import ReportRepository  # noqa: E402
 from metroliza.reports.report_schema import ensure_report_schema  # noqa: E402
@@ -243,7 +243,7 @@ class TestPhase4ParseToExportHappyPath(unittest.TestCase):
             )
             thread = ExportDataThread(request)
 
-            module = __import__('modules.export_data_thread', fromlist=['read_sql_dataframe', 'execute_export_query'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['read_sql_dataframe', 'execute_export_query'])
             previous_reader = module.read_sql_dataframe
             previous_execute = module.execute_export_query
             calls = {'read_sql_dataframe': 0}
@@ -515,7 +515,7 @@ class TestPhase4ParseToExportHappyPath(unittest.TestCase):
             )
             thread = ExportDataThread(request)
 
-            module = __import__('modules.export_data_thread', fromlist=['evaluate_group_analysis_readiness'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['evaluate_group_analysis_readiness'])
             previous_readiness = getattr(module, 'evaluate_group_analysis_readiness', None)
             module.evaluate_group_analysis_readiness = lambda *_args, **_kwargs: (_ for _ in ()).throw(
                 AssertionError('Legacy readiness path should not be called from ExportDataThread.')
@@ -567,7 +567,7 @@ class TestPhase4ParseToExportHappyPath(unittest.TestCase):
             )
             thread = ExportDataThread(request)
 
-            module = __import__('modules.export_data_thread', fromlist=['evaluate_group_analysis_readiness'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['evaluate_group_analysis_readiness'])
             previous_readiness = getattr(module, 'evaluate_group_analysis_readiness', None)
             module.evaluate_group_analysis_readiness = lambda *_args, **_kwargs: (_ for _ in ()).throw(
                 AssertionError('Legacy readiness path should not be called from ExportDataThread.')

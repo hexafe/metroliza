@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import pytest
 
-from modules.chart_render_spec import (
+from metroliza.charts.chart_render_spec import (
     build_resolved_distribution_spec,
     build_resolved_histogram_spec,
     build_resolved_iqr_spec,
     build_resolved_trend_spec,
     histogram_spec_to_mapping,
 )
-from modules.chart_renderer import (
+from metroliza.charts.chart_renderer import (
     NativeChartRenderer,
     build_chart_renderer,
     build_distribution_native_payload,

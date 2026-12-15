@@ -5,6 +5,8 @@ import types
 import unittest
 from unittest.mock import patch
 
+from tests.stubbed_imports import fresh_module
+
 
 class TestDataGroupingErrorPaths(unittest.TestCase):
     def test_read_data_to_df_reraises_unexpected_errors(self):
@@ -32,35 +34,12 @@ class TestDataGroupingErrorPaths(unittest.TestCase):
         pyqt6.QtWidgets = qtwidgets
         pyqt6.QtGui = qtgui
 
-        original_modules = {
-            name: sys.modules.get(name)
-            for name in (
-                'PyQt6',
-                'PyQt6.QtCore',
-                'PyQt6.QtWidgets',
-                'PyQt6.QtGui',
-                'modules.data_grouping',
-                'metroliza.ui.data_grouping',
-            )
-        }
-        package_attrs = []
-        for package_name, attribute in (
-            ('modules', 'data_grouping'),
-            ('metroliza.ui', 'data_grouping'),
-        ):
-            package = __import__(package_name, fromlist=(attribute,))
-            sentinel = object()
-            package_attrs.append((package, attribute, vars(package).get(attribute, sentinel), sentinel))
-        sys.modules['PyQt6'] = pyqt6
-        sys.modules['PyQt6.QtCore'] = qtcore
-        sys.modules['PyQt6.QtWidgets'] = qtwidgets
-        sys.modules['PyQt6.QtGui'] = qtgui
-
-        try:
-            import importlib
-            sys.modules.pop('modules.data_grouping', None)
-            sys.modules.pop('metroliza.ui.data_grouping', None)
-            data_grouping_module = importlib.import_module('modules.data_grouping')
+        with patch.dict(sys.modules, {
+            'PyQt6': pyqt6,
+            'PyQt6.QtCore': qtcore,
+            'PyQt6.QtWidgets': qtwidgets,
+            'PyQt6.QtGui': qtgui,
+        }), fresh_module('metroliza.ui.data_grouping') as data_grouping_module:
             DataGrouping = data_grouping_module.DataGrouping
 
             dialog = types.SimpleNamespace()
@@ -82,17 +61,6 @@ class TestDataGroupingErrorPaths(unittest.TestCase):
                     DataGrouping.read_data_to_df(dialog)
 
             self.assertTrue(captured.get('reraise'))
-        finally:
-            for name, module in original_modules.items():
-                if module is None:
-                    sys.modules.pop(name, None)
-                else:
-                    sys.modules[name] = module
-            for package, attribute, previous, sentinel in package_attrs:
-                if previous is sentinel:
-                    vars(package).pop(attribute, None)
-                else:
-                    setattr(package, attribute, previous)
 
 
 if __name__ == '__main__':

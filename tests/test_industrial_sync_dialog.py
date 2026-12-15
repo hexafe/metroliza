@@ -8,12 +8,12 @@ try:
     from PyQt6.QtGui import QCloseEvent
     from PyQt6.QtWidgets import QApplication, QDialog
 
-    import modules.industrial_sync_dialog as industrial_sync_dialog
-    from modules.industrial_credentials import IndustrialStoredCredentials
-    from modules.industrial_data_repository import IndustrialDataRepository
-    from modules.industrial_source_config import build_source_profile, upsert_source_profile_in_config
-    from modules.industrial_sync_dialog import IndustrialSyncDialog
-    from modules.industrial_workflow_state import IndustrialFilterState, IndustrialQueryFilter
+    import metroliza.ui.industrial_sync_dialog as industrial_sync_dialog
+    from metroliza.industrial.industrial_credentials import IndustrialStoredCredentials
+    from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
+    from metroliza.industrial.industrial_source_config import build_source_profile, upsert_source_profile_in_config
+    from metroliza.ui.industrial_sync_dialog import IndustrialSyncDialog
+    from metroliza.industrial.industrial_workflow_state import IndustrialFilterState, IndustrialQueryFilter
 except Exception as exc:  # pragma: no cover - depends on local Qt runtime availability.
     QCloseEvent = None
     QApplication = None

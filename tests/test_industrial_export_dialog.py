@@ -8,12 +8,12 @@ import pytest
 try:
     from PyQt6.QtWidgets import QApplication, QLabel
 
-    import modules.industrial_export_dialog as industrial_export_dialog
-    from modules.industrial_credentials import IndustrialStoredCredentials
-    from modules.industrial_export_dialog import IndustrialExportDialog
-    from modules.industrial_source_config import build_source_profile, upsert_source_profile_in_config
-    from modules.industrial_workflow_state import IndustrialFilterState, IndustrialGroupingState
-    from modules.industrial_workers import IndustrialLiveExportThread
+    import metroliza.ui.industrial_export_dialog as industrial_export_dialog
+    from metroliza.industrial.industrial_credentials import IndustrialStoredCredentials
+    from metroliza.ui.industrial_export_dialog import IndustrialExportDialog
+    from metroliza.industrial.industrial_source_config import build_source_profile, upsert_source_profile_in_config
+    from metroliza.industrial.industrial_workflow_state import IndustrialFilterState, IndustrialGroupingState
+    from metroliza.industrial.industrial_workers import IndustrialLiveExportThread
 except Exception as exc:  # pragma: no cover - depends on local Qt runtime availability.
     QApplication = None
     QLabel = None
@@ -221,7 +221,6 @@ def test_export_dialog_saves_remembered_credentials_only_after_success(tmp_path,
     fake_export_dialog = types.SimpleNamespace(
         show_export_result_message=lambda *args, **kwargs: None,
     )
-    monkeypatch.setitem(sys.modules, "modules.export_dialog", fake_export_dialog)
     monkeypatch.setitem(sys.modules, "metroliza.ui.export_dialog", fake_export_dialog)
     monkeypatch.setattr(industrial_export_dialog.QMessageBox, "warning", lambda *args, **kwargs: None)
     dialog = IndustrialExportDialog(db_file=None, config_path=config_path)
@@ -264,7 +263,6 @@ def test_export_dialog_completion_uses_export_style_workbook_link(tmp_path, monk
             (parent, level, title, message, excel_file)
         )
     )
-    monkeypatch.setitem(sys.modules, "modules.export_dialog", fake_export_dialog)
     monkeypatch.setitem(sys.modules, "metroliza.ui.export_dialog", fake_export_dialog)
     dialog = IndustrialExportDialog(db_file=str(tmp_path / "industrial.db"))
 

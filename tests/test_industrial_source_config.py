@@ -3,14 +3,14 @@ from __future__ import annotations
 import pytest
 import yaml
 
-from modules.industrial_credentials import (
+from metroliza.industrial.industrial_credentials import (
     credential_env_keys,
     forget_industrial_credentials,
     load_industrial_credentials,
     save_industrial_credentials,
 )
-from modules.industrial_data_repository import IndustrialDataRepository
-from modules.industrial_source_config import (
+from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
+from metroliza.industrial.industrial_source_config import (
     IndustrialSourceConfigError,
     build_source_profile,
     import_source_profiles_to_repository,

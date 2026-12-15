@@ -4,7 +4,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-from modules.export_histogram_layout import (
+from metroliza.charts.export_histogram_layout import (
     HISTOGRAM_OUTER_PADDING_BOTTOM,
     HISTOGRAM_OUTER_PADDING_TOP,
     HISTOGRAM_TITLE_BAND_HEIGHT,

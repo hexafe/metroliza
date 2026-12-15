@@ -8,7 +8,7 @@ try:
     from PyQt6.QtCore import QSize
     from PyQt6.QtGui import QCloseEvent
     from PyQt6.QtWidgets import QApplication
-    from modules.worker_progress_dialog import (
+    from metroliza.ui.worker_progress_dialog import (
         _scaled_loading_gif_size,
         create_delayed_worker_progress_dialog,
         create_worker_progress_dialog,
@@ -225,7 +225,7 @@ def test_delayed_progress_uses_action_time_and_never_runs_hidden():
 def test_dismiss_deletes_even_a_never_shown_dialog_without_cancel():
     from PyQt6 import sip
     from PyQt6.QtCore import QCoreApplication, QEvent
-    from modules.worker_progress_dialog import dismiss_worker_progress_dialog
+    from metroliza.ui.worker_progress_dialog import dismiss_worker_progress_dialog
 
     _app()
     cancels = []

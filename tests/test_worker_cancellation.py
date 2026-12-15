@@ -1,4 +1,4 @@
-from modules.worker_cancellation import WorkerCancellationMixin
+from metroliza.shared.worker_cancellation import WorkerCancellationMixin
 
 
 class _Token:

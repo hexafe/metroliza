@@ -1,6 +1,6 @@
 import unittest
 
-from modules import ui_theme_tokens
+from metroliza.ui import ui_theme_tokens
 
 
 class TestUiThemeTokens(unittest.TestCase):

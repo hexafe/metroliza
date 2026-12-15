@@ -5,7 +5,7 @@ import pytest
 try:
     from PyQt6.QtCore import Qt
     from PyQt6.QtWidgets import QApplication, QListWidget
-    from modules.tabular_column_selection import (
+    from metroliza.tabular.tabular_column_selection import (
         column_sequence_text,
         current_column_from_list,
         populate_column_list,

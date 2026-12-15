@@ -1,9 +1,9 @@
 import unittest
 
 
-from modules.export_summary_utils import normalize_plot_axis_values  # noqa: E402
+from metroliza.exporting.export_summary_utils import normalize_plot_axis_values  # noqa: E402
 
-from modules.export_data_thread import (  # noqa: E402
+from metroliza.exporting.export_data_thread import (  # noqa: E402
     ExportDataThread,
     all_measurements_within_limits,
     build_dashboard_report_metadata,
@@ -303,7 +303,7 @@ class TestExportThreadProgressLabelFormatting(unittest.TestCase):
     def test_measurement_label_uses_three_rows_with_eta_placeholder_early(self):
         thread = ExportDataThread.__new__(ExportDataThread)
 
-        import modules.export_data_thread as export_module
+        import metroliza.exporting.export_data_thread as export_module
         previous_perf_counter = export_module.time.perf_counter
         export_module.time.perf_counter = lambda: 1.0
         try:
@@ -326,7 +326,7 @@ class TestExportThreadProgressLabelFormatting(unittest.TestCase):
     def test_measurement_label_uses_three_rows_with_eta_and_elapsed(self):
         thread = ExportDataThread.__new__(ExportDataThread)
 
-        import modules.export_data_thread as export_module
+        import metroliza.exporting.export_data_thread as export_module
         previous_perf_counter = export_module.time.perf_counter
         export_module.time.perf_counter = lambda: 10.0
         try:

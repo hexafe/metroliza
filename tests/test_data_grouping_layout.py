@@ -48,7 +48,7 @@ class TestDataGroupingLayout(unittest.TestCase):
             import json
             import pandas as pd
             from PyQt6.QtWidgets import QApplication
-            from modules.data_grouping import DataGrouping
+            from metroliza.ui.data_grouping import DataGrouping
 
             DataGrouping.read_data_to_df = lambda self: setattr(
                 self,

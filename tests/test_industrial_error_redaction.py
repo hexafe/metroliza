@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from modules import industrial_workers, oznak_adapter
-from modules.industrial_data_repository import redact_sensitive_text
-from modules.industrial_workers import IndustrialLinkRefreshThread
+from metroliza.industrial import industrial_workers, oznak_adapter
+from metroliza.industrial.industrial_data_repository import redact_sensitive_text
+from metroliza.industrial.industrial_workers import IndustrialLinkRefreshThread
 
 
 def _capture_signal(signal, values: list[object]) -> None:

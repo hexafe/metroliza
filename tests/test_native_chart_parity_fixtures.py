@@ -11,14 +11,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
-from modules.chart_render_spec import (
+from metroliza.charts.chart_render_spec import (
     build_resolved_distribution_spec,
     build_resolved_iqr_spec,
     build_resolved_trend_spec,
     histogram_spec_to_mapping,
     build_resolved_histogram_spec,
 )
-from modules.native_chart_compositor import (
+from metroliza.charts.native_chart_compositor import (
     render_distribution_png,
     render_histogram_png,
     render_iqr_png,

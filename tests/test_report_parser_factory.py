@@ -15,13 +15,13 @@ import pytest
 from metroliza.parsing.pdf_backend import require_pdf_backend
 
 
-factory_module = importlib.import_module("modules.report_parser_factory")
-base_module = importlib.import_module("modules.base_report_parser")
-contracts_module = importlib.import_module("modules.parser_plugin_contracts")
-parser_plugin_paths_module = importlib.import_module("modules.parser_plugin_paths")
+factory_module = importlib.import_module("metroliza.parsing.report_parser_factory")
+base_module = importlib.import_module("metroliza.parsing.base_report_parser")
+contracts_module = importlib.import_module("metroliza.parsing.parser_plugin_contracts")
+parser_plugin_paths_module = importlib.import_module("metroliza.parsing.parser_plugin_paths")
 
 
-CMMReportParser = importlib.import_module("modules.cmm_report_parser").CMMReportParser
+CMMReportParser = importlib.import_module("metroliza.parsing.cmm_report_parser").CMMReportParser
 BaseReportParser = base_module.BaseReportParser
 BaseReportParserPlugin = contracts_module.BaseReportParserPlugin
 MeasurementBlockV2 = contracts_module.MeasurementBlockV2
@@ -1353,8 +1353,8 @@ def test_load_external_plugins_registers_plugin_from_file(tmp_path):
     plugin_file = tmp_path / "demo_external_plugin.py"
     plugin_file.write_text(
         """
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeResult
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeResult
 
 class DemoExternalParser(BaseReportParser, BaseReportParserPlugin):
     manifest = PluginManifest(
@@ -1415,8 +1415,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeResult
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeResult
 
 @dataclass(frozen=True)
 class ExternalConfig:
@@ -1499,8 +1499,8 @@ def test_resolver_handles_probe_exceptions_without_crashing(tmp_path):
     plugin_file = tmp_path / "broken_probe_plugin.py"
     plugin_file.write_text(
         """
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest
 
 class BrokenProbeParser(BaseReportParser, BaseReportParserPlugin):
     manifest = PluginManifest(
@@ -1579,8 +1579,8 @@ def test_resolver_loads_plugins_from_default_drop_in_directory(monkeypatch, tmp_
     plugin_file = plugin_dir / "dropin_supplier.py"
     plugin_file.write_text(
         """
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeResult
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeResult
 
 class DropInSupplierParser(BaseReportParser, BaseReportParserPlugin):
     manifest = PluginManifest(
@@ -1658,8 +1658,8 @@ def test_resolver_reloads_external_plugins_when_path_config_changes(tmp_path):
     plugin_file = tmp_path / "late_external_plugin.py"
     plugin_file.write_text(
         """
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeResult
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeResult
 
 class LateExternalParser(BaseReportParser, BaseReportParserPlugin):
     manifest = PluginManifest(

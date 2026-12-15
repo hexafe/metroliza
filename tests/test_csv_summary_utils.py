@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from modules.csv_summary_utils import (
+from metroliza.tabular.csv_summary_utils import (
     CsvGroupingIndex,
     build_csv_grouping_preview,
     filter_csv_summary_by_group_keys,

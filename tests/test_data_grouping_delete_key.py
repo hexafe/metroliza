@@ -1,10 +1,11 @@
-import importlib
 import sys
 import types
 import unittest
 from unittest.mock import patch
 
 import pandas as pd
+
+from tests.stubbed_imports import fresh_module
 
 
 class _FakeSignal:
@@ -243,30 +244,6 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
         dialog.populate_list_widgets = lambda *args, **kwargs: setattr(dialog, "populate_list_widgets_called", dialog.populate_list_widgets_called + 1)
         return dialog
 
-    def _load_data_grouping_module(self):
-        package_attrs = []
-        for package_name, attribute in (
-            ("modules", "data_grouping"),
-            ("metroliza.ui", "data_grouping"),
-        ):
-            package = importlib.import_module(package_name)
-            sentinel = object()
-            previous = vars(package).get(attribute, sentinel)
-            package_attrs.append((package, attribute, previous, sentinel))
-
-        def restore_package_attrs():
-            for package, attribute, previous, sentinel in package_attrs:
-                if previous is sentinel:
-                    vars(package).pop(attribute, None)
-                else:
-                    setattr(package, attribute, previous)
-
-        self.addCleanup(restore_package_attrs)
-        sys.modules.pop("modules.ui_foundation", None)
-        sys.modules.pop("modules.data_grouping", None)
-        sys.modules.pop("metroliza.ui.data_grouping", None)
-        return importlib.import_module("modules.data_grouping")
-
     def test_delete_key_moves_selected_part_group_items_to_population(self):
         pyqt6, qtcore, qtwidgets, qtgui = _install_qt_stubs()
 
@@ -279,8 +256,7 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            data_grouping_module = self._load_data_grouping_module()
+        ), fresh_module("metroliza.ui.data_grouping") as data_grouping_module:
             data_grouping_module.Qt = _FakeQt
             setattr(data_grouping_module.DataGrouping.__mro__[1], "keyPressEvent", lambda *_args, **_kwargs: None)
             dialog = self._build_dialog(data_grouping_module)
@@ -312,8 +288,7 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            data_grouping_module = self._load_data_grouping_module()
+        ), fresh_module("metroliza.ui.data_grouping") as data_grouping_module:
             data_grouping_module.Qt = _FakeQt
             setattr(data_grouping_module.DataGrouping.__mro__[1], "keyPressEvent", lambda *_args, **_kwargs: None)
             dialog = self._build_dialog(data_grouping_module)
@@ -341,8 +316,7 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            data_grouping_module = self._load_data_grouping_module()
+        ), fresh_module("metroliza.ui.data_grouping") as data_grouping_module:
             data_grouping_module.Qt = _FakeQt
             setattr(data_grouping_module.DataGrouping.__mro__[1], "keyPressEvent", lambda *_args, **_kwargs: None)
             dialog = self._build_dialog(data_grouping_module)
@@ -370,8 +344,7 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            data_grouping_module = self._load_data_grouping_module()
+        ), fresh_module("metroliza.ui.data_grouping") as data_grouping_module:
             data_grouping_module.Qt = _FakeQt
             setattr(data_grouping_module.DataGrouping.__mro__[1], "keyPressEvent", lambda *_args, **_kwargs: None)
             dialog = self._build_dialog(data_grouping_module)
@@ -399,8 +372,7 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            data_grouping_module = self._load_data_grouping_module()
+        ), fresh_module("metroliza.ui.data_grouping") as data_grouping_module:
             data_grouping_module.Qt = _FakeQt
             setattr(data_grouping_module.DataGrouping.__mro__[1], "keyPressEvent", lambda *_args, **_kwargs: None)
             dialog = self._build_dialog(data_grouping_module)
@@ -431,8 +403,7 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            data_grouping_module = self._load_data_grouping_module()
+        ), fresh_module("metroliza.ui.data_grouping") as data_grouping_module:
             data_grouping_module.Qt = _FakeQt
             setattr(data_grouping_module.DataGrouping.__mro__[1], "keyPressEvent", lambda *_args, **_kwargs: None)
             dialog = self._build_dialog(data_grouping_module)
@@ -460,8 +431,7 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            data_grouping_module = self._load_data_grouping_module()
+        ), fresh_module("metroliza.ui.data_grouping") as data_grouping_module:
             data_grouping_module.Qt = _FakeQt
             setattr(data_grouping_module.DataGrouping.__mro__[1], "keyPressEvent", lambda *_args, **_kwargs: None)
             dialog = self._build_dialog(data_grouping_module)
@@ -495,8 +465,7 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            data_grouping_module = self._load_data_grouping_module()
+        ), fresh_module("metroliza.ui.data_grouping") as data_grouping_module:
             data_grouping_module.Qt = _FakeQt
             setattr(data_grouping_module.DataGrouping.__mro__[1], "keyPressEvent", lambda *_args, **_kwargs: None)
             dialog = self._build_dialog(data_grouping_module)
@@ -523,8 +492,7 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            data_grouping_module = self._load_data_grouping_module()
+        ), fresh_module("metroliza.ui.data_grouping") as data_grouping_module:
             data_grouping_module.Qt = _FakeQt
             setattr(data_grouping_module.DataGrouping.__mro__[1], "keyPressEvent", lambda *_args, **_kwargs: None)
             dialog = self._build_dialog(data_grouping_module)
@@ -552,8 +520,7 @@ class TestDataGroupingDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            data_grouping_module = self._load_data_grouping_module()
+        ), fresh_module("metroliza.ui.data_grouping") as data_grouping_module:
             data_grouping_module.Qt = _FakeQt
             setattr(data_grouping_module.DataGrouping.__mro__[1], "keyPressEvent", lambda *_args, **_kwargs: None)
             dialog = self._build_dialog(data_grouping_module)

@@ -3,7 +3,7 @@ import sqlite3
 
 import pandas as pd
 
-from modules.data_grouping_service import (
+from metroliza.tabular.data_grouping_service import (
     build_grouping_query,
     build_grouping_scope_query_from_filter_state,
     build_grouping_row_index,
@@ -11,7 +11,7 @@ from modules.data_grouping_service import (
     load_grouping_dataframe,
     reassign_group_keys_to_default,
 )
-from modules.filter_state import FilterState
+from metroliza.shared.filter_state import FilterState
 
 
 def test_build_grouping_query_defaults_without_filter():

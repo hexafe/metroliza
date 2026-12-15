@@ -73,7 +73,7 @@ print(json.dumps({name: name in sys.modules for name in ("pandas", "matplotlib",
 def test_startup_profile_writes_jsonl_events(tmp_path):
     profile_path = tmp_path / "startup-profile.jsonl"
     script = """
-from modules.startup_profile import record_event
+from metroliza.app.startup_profile import record_event
 record_event("test_event", detail="ok")
 """
     subprocess.run(

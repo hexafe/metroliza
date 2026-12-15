@@ -11,8 +11,9 @@ import posixpath
 from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
+from metroliza import shared
 from metroliza.charts.matplotlib_runtime import configure_headless_matplotlib
-from modules.contracts import AppPaths, ExportOptions, ExportRequest  # noqa: E402
+from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest  # noqa: E402
 from metroliza.reports.report_repository import ReportRepository  # noqa: E402
 from metroliza.reports.report_schema import ensure_report_schema  # noqa: E402
 
@@ -58,7 +59,7 @@ def _load_export_thread_type():
     qtcore_stub.QThread = _DummyThread
     qtcore_stub.pyqtSignal = _dummy_signal
 
-    custom_logger_stub = types.ModuleType('modules.custom_logger')
+    custom_logger_stub = types.ModuleType('metroliza.shared.custom_logger')
     custom_logger_stub.CustomLogger = _DummyLogger
 
     module_name = '_test_export_data_thread_workbook_output'
@@ -70,11 +71,12 @@ def _load_export_thread_type():
         / 'export_data_thread.py'
     )
 
-    with patch.dict(
+    # The exporter's dotted import also reads the child on a preloaded package.
+    with patch.object(shared, 'custom_logger', custom_logger_stub, create=True), patch.dict(
         sys.modules,
         {
             'PyQt6.QtCore': qtcore_stub,
-            'modules.custom_logger': custom_logger_stub,
+            'metroliza.shared.custom_logger': custom_logger_stub,
         },
     ):
         spec = importlib.util.spec_from_file_location(module_name, module_path)

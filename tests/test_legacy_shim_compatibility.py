@@ -84,3 +84,24 @@ class TestContractOwnership(unittest.TestCase):
         self.assertIs(shared.GroupingAssignments, grouping.GroupingAssignments)
         self.assertIs(tabular.GroupingAssignments, grouping.GroupingAssignments)
         self.assertIs(shared.validate_grouping_df, tabular.validate_grouping_df)
+
+
+def test_header_corrections_package_import_resolves_to_report_rules() -> None:
+    from metroliza.reports import header_ocr_corrections as rules
+    from modules import header_ocr_corrections as legacy
+
+    assert legacy is rules
+
+
+def test_deferred_export_factory_preserves_legacy_callable_identity(tmp_path) -> None:
+    from tests.test_analytics_exporting_boundary import _run_gui_export_factory_probe
+
+    _run_gui_export_factory_probe(tmp_path, """
+# Request the original callable through both supported import paths.
+from metroliza.analytics.distribution_fit_service import fit_measurement_distribution
+from metroliza.exporting import export_data_thread
+from modules import export_data_thread as legacy
+
+assert legacy is export_data_thread
+assert legacy.fit_measurement_distribution is fit_measurement_distribution
+""")

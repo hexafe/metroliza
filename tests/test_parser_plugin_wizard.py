@@ -30,7 +30,7 @@ try:
         summarize_profile_store,
     )
     from metroliza.ui import detached_threads
-    from modules.main_window import MainWindow
+    from metroliza.ui.main_window import MainWindow
 except ImportError as exc:  # pragma: no cover - environment-dependent import
     QApplication = None
     ParserPluginWizardDialog = None

@@ -1,6 +1,6 @@
 import pytest
 
-from modules.env_utils import env_bool, env_choice, env_int, parse_bool, parse_int
+from metroliza.shared.env_utils import env_bool, env_choice, env_int, parse_bool, parse_int
 
 
 def test_parse_bool_uses_common_values_and_default() -> None:

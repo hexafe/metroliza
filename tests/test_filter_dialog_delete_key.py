@@ -1,8 +1,9 @@
-import importlib
 import sys
 import types
 import unittest
 from unittest.mock import patch
+
+from tests.stubbed_imports import fresh_module
 
 
 class _FakeSignal:
@@ -159,10 +160,7 @@ class TestFilterDialogDeleteKey(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            sys.modules.pop("modules.filter_dialog", None)
-            sys.modules.pop("metroliza.ui.filter_dialog", None)
-            filter_dialog_module = importlib.import_module("modules.filter_dialog")
+        ), fresh_module("metroliza.ui.filter_dialog") as filter_dialog_module:
             dialog = filter_dialog_module.FilterDialog.__new__(filter_dialog_module.FilterDialog)
 
             dialog.header_list = _FakeListWidget()

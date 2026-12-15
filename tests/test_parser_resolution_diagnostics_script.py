@@ -17,7 +17,7 @@ def _load_script_module(script_name: str):
 
 
 def _snapshot_factory_state():
-    factory_module = importlib.import_module("modules.report_parser_factory")
+    factory_module = importlib.import_module("metroliza.parsing.report_parser_factory")
     return factory_module, {
         "map": dict(factory_module.PARSER_MAP),
         "manifests": dict(factory_module.PARSER_MANIFESTS),
@@ -55,8 +55,8 @@ def test_explain_parser_resolution_reports_candidates_and_selected_plugin(tmp_pa
     plugin_file = tmp_path / "demo_external_plugin.py"
     plugin_file.write_text(
         """
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeResult
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeResult
 
 class DemoExternalParser(BaseReportParser, BaseReportParserPlugin):
     manifest = PluginManifest(
@@ -118,8 +118,8 @@ def test_explain_parser_resolution_survives_probe_exceptions(tmp_path, capsys, m
     plugin_file = tmp_path / "broken_probe_plugin.py"
     plugin_file.write_text(
         """
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest
 
 class BrokenProbeParser(BaseReportParser, BaseReportParserPlugin):
     manifest = PluginManifest(

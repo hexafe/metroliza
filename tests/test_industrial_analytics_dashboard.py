@@ -9,15 +9,15 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from modules.dashboard_visual_options import dashboard_visual_settings_to_plotly_settings
-import modules.industrial_analytics_dashboard as dashboard_module
-from modules.industrial_analytics_dashboard import (
+from metroliza.charts.dashboard_visual_options import dashboard_visual_settings_to_plotly_settings
+import metroliza.industrial.industrial_analytics_dashboard as dashboard_module
+from metroliza.industrial.industrial_analytics_dashboard import (
     DASHBOARD_RAW_POINT_LIMIT,
     DASHBOARD_SCHEMA,
     build_production_dashboard_manifest,
     write_production_dashboard,
 )
-from modules.industrial_analytics_service import (
+from metroliza.industrial.industrial_analytics_service import (
     ProductionAggregationResult,
     ProductionGroupstatsResult,
     aggregate_production_frame,
@@ -25,7 +25,7 @@ from modules.industrial_analytics_service import (
     apply_reference_cohorts,
     load_production_analytics_frame,
 )
-from modules.industrial_analytics_state import (
+from metroliza.industrial.industrial_analytics_state import (
     ProductionAggregationState,
     ProductionChartSelection,
     ProductionMetricSelection,
@@ -734,7 +734,7 @@ def test_write_production_dashboard_falls_back_to_snapshots_when_plotly_bundle_m
     output_file = tmp_path / "production_dashboard.html"
     missing_bundle = tmp_path / "missing-plotly.min.js"
     monkeypatch.setattr(
-        "modules.industrial_analytics_dashboard._resolve_bundled_plotly_js_path",
+        "metroliza.industrial.industrial_analytics_dashboard._resolve_bundled_plotly_js_path",
         lambda: missing_bundle,
     )
 
@@ -970,7 +970,7 @@ def test_histogram_stats_rows_without_limits_show_capability_as_not_applicable()
 
 def test_dashboard_snapshot_rendering_keeps_matplotlib_headless_backend(monkeypatch) -> None:
     monkeypatch.setattr(
-        "modules.industrial_analytics_dashboard.build_dashboard_plotly_spec",
+        "metroliza.industrial.industrial_analytics_dashboard.build_dashboard_plotly_spec",
         lambda *args, **kwargs: None,
     )
     frame = pd.DataFrame(
@@ -2250,7 +2250,7 @@ def test_dashboard_uses_plotstats_interactive_plotly_specs_when_available(monkey
         }
 
     monkeypatch.setattr(
-        "modules.industrial_analytics_dashboard.build_dashboard_plotly_spec",
+        "metroliza.industrial.industrial_analytics_dashboard.build_dashboard_plotly_spec",
         fake_plotstats_spec,
     )
     frame = pd.DataFrame(
@@ -2313,7 +2313,7 @@ def test_csv_summary_dashboard_plotly_specs_include_stat_values_and_colored_grou
         }
 
     monkeypatch.setattr(
-        "modules.hexafe_plotstats_adapter.build_chart_artifact",
+        "metroliza.charts.hexafe_plotstats_adapter.build_chart_artifact",
         fake_chart_artifact,
     )
     frame = pd.DataFrame(

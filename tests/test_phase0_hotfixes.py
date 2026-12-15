@@ -3,8 +3,8 @@ import math
 import unittest
 from types import SimpleNamespace
 
-from modules.excel_sheet_utils import sanitize_sheet_name, unique_sheet_name
-from modules.stats_utils import compute_capability_confidence_intervals, safe_process_capability
+from metroliza.shared.excel_sheet_utils import sanitize_sheet_name, unique_sheet_name
+from metroliza.shared.stats_utils import compute_capability_confidence_intervals, safe_process_capability
 from metroliza.reports.report_fingerprint import build_report_fingerprint, build_parser_fingerprint
 
 
@@ -82,14 +82,14 @@ class TestParseDedupeFingerprint(unittest.TestCase):
 @unittest.skipIf(importlib.util.find_spec("cryptography") is None, "cryptography dependency not installed")
 class TestLicenseHardening(unittest.TestCase):
     def test_invalid_license_payload_returns_invalid_state(self):
-        from modules.license_key_manager import LicenseKeyManager
+        from metroliza.app.license_key_manager import LicenseKeyManager
 
         invalid = "not-base64"
         self.assertFalse(LicenseKeyManager.validate_license_key(invalid, "00:11:22:33:44:55", public_key=None))
         self.assertIsNone(LicenseKeyManager.get_expiration_date_from_license_key(invalid))
 
     def test_license_with_non_base64_tampering_is_rejected(self):
-        from modules.license_key_manager import LicenseKeyManager
+        from metroliza.app.license_key_manager import LicenseKeyManager
         from cryptography.hazmat.primitives import serialization
 
         private_key, public_key = LicenseKeyManager.generate_rsa_key_pair()

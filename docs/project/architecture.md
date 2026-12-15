@@ -477,9 +477,19 @@ Native acceleration is optional and policy-controlled.
 - New files use snake_case and new imports use `metroliza.*`.
 - `modules.*`, root wrappers such as `VersionDate.py`, dynamic import strings, and packaging hidden
   imports remain only where an explicit compatibility contract requires them.
-- Behavior tests should migrate toward canonical imports; explicit compatibility tests preserve the
-  old public paths (#905).
-- Shim removal is a compatibility-breaking project, not routine cleanup.
+- Behavior tests and fixtures use canonical imports, including embedded scripts, patch targets,
+  dynamic imports, and module cache keys. The [architecture guard](../../tests/test_directory_reorganization_architecture.py)
+  sets the #905 budget to zero for every area and file. It also checks shim targets, module
+  identity and the PowerShell packaging allowlist.
+- Keep intentional alias checks in [shim compatibility](../../tests/test_legacy_shim_compatibility.py),
+  [stub and import compatibility](../../tests/test_legacy_import_compat.py) and
+  [BOM manager compatibility](../../tests/test_bom_manager_compatibility.py). The
+  [packaging tests](../../tests/test_packaging_spec_hiddenimports.py) verify the legacy names
+  that Nuitka and PyInstaller must still include.
+- Before proposing shim removal, inventory external callers, plugins, dynamic paths and frozen
+  hidden imports. Document canonical replacements, a deprecation window, migration steps and
+  rollback. A breaking change requires a separate compatibility decision with the Product Owner,
+  source regression results and packaged Windows evidence for affected entry points.
 - Public environment variables, artifact names, workbook sheet names, parser IDs, dashboard DOM
   IDs/storage keys, and SQLite schema fields are compatibility surfaces and require migration plans
   when changed.
@@ -504,7 +514,7 @@ Native acceleration is optional and policy-controlled.
 | Incomplete release promotion evidence | current `rc` source still needs exact packaged/manual qualification; historical source/build receipts and immutable recovery refs remain distinct | Keep release evidence authoritative; naming/redirect recovery does not qualify artifacts or authorize promotion to `main` before the applicable [current release status](../release_checks/release_status.md), [release candidate checklist](../release_checks/release_candidate_checklist.md) gates and release-owner decision |
 | Exporter concentration | `export_data_thread.py` is about 306 KB and owns mixed concerns | #903 incremental seams |
 | Dashboard concentration | controls/options/spec modules embed large shared behavior surfaces | #904 contract-preserving split |
-| Compatibility ambiguity in tests | behavior tests still use many `modules.*` imports | #905 measured burn-down, shims retained |
+| Legacy import compatibility | external callers and frozen packages may still load `modules.*` | #905 isolates those contracts and keeps behavior tests on canonical paths |
 | Planning duplication | multiple active/historical roadmaps compete for attention | #902 consolidate/archive |
 | Expiring security exceptions | reviewed Bandit baseline entries expire 2027-04-30 | #906: Security review owns the next per-site review, due 2027-04-16 before expiry |
 | Optional package boundary drift | plotting/native capabilities exist in multiple locations | #907 and #908 with parity/performance gates |
@@ -527,16 +537,24 @@ The Issue must state:
 Large changes are divided into behavior-preserving seams. Architecture is improved by reducing
 ownership ambiguity and blast radius, not by moving files without a measurable contract benefit.
 
-The Reports test import migration for #905 reduced the area budget from 98 to 3.
-The remaining references verify module identity and frozen package import names.
+### #905 behavior test import inventory
 
-The native-bridge test import migration reduced its area budget from 6 to 0.
-The shim identity tests and frozen import allowlists still cover the native bridges.
+The original guard baseline was 927 references. At `c27dd12b` the scanner found 552 references
+in 104 files. The final migration clears every counted site outside the named compatibility and
+architecture checks. Counts include string targets as well as import statements.
 
-The dashboard HTML publication, controls, navigation, and visual options tests now use
-canonical imports and patch targets. The reference budget falls from 130 to 89 for charts,
-from 77 to 75 for industrial, and from 123 to 122 for shared.
-
-The chart renderer, render spec, and native chart parity harness tests now use canonical
-imports and patch targets. The reference budget falls from 89 to 20 for charts and from
-129 to 128 for exporting.
+| Area | Before final migration | After |
+|---|---:|---:|
+| Analytics | 0 | 0 |
+| App | 5 | 0 |
+| Charts | 20 | 0 |
+| Exporting | 114 | 0 |
+| Industrial | 74 | 0 |
+| Native bridges | 0 | 0 |
+| Parsing | 78 | 0 |
+| Reports | 2 | 0 |
+| Resources | 0 | 0 |
+| Shared | 110 | 0 |
+| Tabular | 13 | 0 |
+| UI | 136 | 0 |
+| **Total** | **552** | **0** |

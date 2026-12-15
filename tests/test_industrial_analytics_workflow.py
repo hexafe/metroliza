@@ -11,21 +11,21 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from modules.industrial_analytics_state import (
+from metroliza.industrial.industrial_analytics_state import (
     ProductionAggregationState,
     ProductionChartSelection,
     ProductionMetricSelection,
     ReferenceCohortState,
 )
-import modules.industrial_analytics_workflow as workflow_module
-from modules.industrial_analytics_workflow import (
+import metroliza.industrial.industrial_analytics_workflow as workflow_module
+from metroliza.industrial.industrial_analytics_workflow import (
     AnalyticsCancelled,
     default_dashboard_path,
     default_workbook_path,
     run_production_cache_analytics,
     run_tabular_file_analytics,
 )
-from modules.tabular_analytics_service import (
+from metroliza.tabular.tabular_analytics_service import (
     TabularColumnFilter,
     build_tabular_file_grouping_dataframe,
     cleanup_tabular_load_result,

@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 
 from metroliza.reports.db import sqlite_connection_scope
-from modules.industrial_data_repository import IndustrialDataRepository
-from modules.industrial_data_schema import SCHEMA_VERSION, ensure_industrial_data_schema
+from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
+from metroliza.industrial.industrial_data_schema import SCHEMA_VERSION, ensure_industrial_data_schema
 
 
 def test_industrial_schema_creates_expected_tables_and_indexes(tmp_path):

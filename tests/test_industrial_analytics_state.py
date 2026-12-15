@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from modules.industrial_analytics_state import (
+from metroliza.industrial.industrial_analytics_state import (
     DynamicFieldFilter,
     ProductionAggregationState,
     ProductionAnalyticsRequest,
