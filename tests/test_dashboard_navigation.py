@@ -21,7 +21,7 @@ def test_section_nav_escapes_labels_and_skips_empty_items() -> None:
 
 def test_back_to_section_targets_requested_anchor() -> None:
     assert render_back_to_section("#group-analysis", "Back") == (
-        '<a class="section-chip section-chip--back" href="#group-analysis" role="button">'
+        '<a class="section-chip section-chip--back" href="#group-analysis">'
         "Back</a>"
     )
 

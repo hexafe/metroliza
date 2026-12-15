@@ -30,6 +30,7 @@ from metroliza.charts.dashboard_html_controls import (
     DASHBOARD_THEME_STORAGE_KEY,
     render_dashboard_control_bar,
     render_dashboard_controls_css,
+    render_dashboard_semantic_css,
     render_dashboard_theme_bootstrap_script,
     render_dashboard_theme_runtime_helpers,
     render_dashboard_visual_dialog,
@@ -4340,6 +4341,7 @@ def _render_dashboard_html(
       line-height: 1.5;
     }}
 {dashboard_controls_css}
+{render_dashboard_semantic_css()}
     .overview-grid {{
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -4719,9 +4721,10 @@ def _render_dashboard_html(
 {render_dashboard_noscript_styles()}
 </head>
 <body>
+  <a class="skip-link" href="#dashboard-content">Skip to dashboard content</a>
   <div class="shell">
     {hero_markup}
-    <main>
+    <main id="dashboard-content" tabindex="-1">
     {attention_markup}
     {takeaways_markup}
     {run_notes_markup}
@@ -4825,7 +4828,7 @@ def _render_chart_section(chart: dict[str, Any], *, section_id: str) -> str:
 
 def _render_chart_lightbox() -> str:
     return (
-        '<dialog id="chart-lightbox" class="chart-lightbox" aria-label="Enlarged chart" data-dashboard-key-component tabindex="-1">'
+        '<dialog id="chart-lightbox" class="chart-lightbox" aria-modal="true" aria-label="Enlarged chart" data-dashboard-key-component tabindex="-1">'
         '<div class="chart-lightbox-panel">'
         '<div class="chart-lightbox-header">'
         '<div id="chart-lightbox-title" class="chart-lightbox-title">Chart</div>'
@@ -5127,9 +5130,9 @@ def _render_plotly_runtime(
     }
     function closeLightbox() {
       if (!lightbox || !lightbox.open) return;
-      lightbox.close();
+      closeDashboardDialog(lightbox);
     }
-    async function openLightbox(chartId) {
+    async function openLightbox(chartId, trigger) {
       const chart = chartById.get(chartId);
       if (!chart || !lightbox || !lightboxPlotly) return;
       if (lightboxTitle) lightboxTitle.textContent = chart.title || chartId;
@@ -5140,7 +5143,7 @@ def _render_plotly_runtime(
       lightboxPlotly.dataset.chartId = chartId;
       lightboxPlotly.hidden = false;
       lightbox.querySelector('.plotly-chart-fallback').hidden = true;
-      lightbox.showModal();
+      openDashboardDialog(lightbox, trigger);
       if (await renderPlotlyChart(lightboxPlotly, chart, { responsive: true })
           && lightbox.open && lightboxPlotly.dataset.chartId === chartId) {
         Plotly.Plots.resize(lightboxPlotly);
@@ -5153,7 +5156,7 @@ def _render_plotly_runtime(
         renderPlotlyChart(target, chart);
       }
       document.querySelectorAll('.plotly-expand-trigger[data-chart-id]').forEach((trigger) => {
-        trigger.addEventListener('click', () => openLightbox(trigger.dataset.chartId));
+        trigger.addEventListener('click', () => openLightbox(trigger.dataset.chartId, trigger));
       });
     } else {
       document.documentElement.dataset.plotlyUnavailable = 'true';
@@ -6089,6 +6092,7 @@ def _render_chart_shell(chart: dict[str, Any]) -> str:
     has_plotly = isinstance(chart.get("plotly_spec"), dict)
     action_markup = (
         f'<button type="button" class="plotly-expand-trigger" data-chart-id="{html.escape(chart_id)}" '
+        'aria-haspopup="dialog" aria-controls="chart-lightbox" '
         f'aria-label="Open larger view: {html.escape(title)}">Open large view</button>'
         if has_plotly
         else ""

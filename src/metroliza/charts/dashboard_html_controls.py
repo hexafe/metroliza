@@ -557,7 +557,8 @@ def render_dashboard_control_bar(*, include_visuals: bool) -> str:
     """Return the top-level dashboard display controls."""
 
     visual_button = (
-        '<button type="button" class="visual-settings-trigger" id="dashboard-visuals-open">'
+        '<button type="button" class="visual-settings-trigger" id="dashboard-visuals-open" '
+        'aria-haspopup="dialog" aria-controls="dashboard-visual-dialog">'
         "Visuals</button>"
         '<button type="button" class="visual-settings-trigger" id="dashboard-visual-compare" '
         'aria-pressed="false" aria-describedby="dashboard-comparison-scope">Show exported style</button>'
@@ -741,7 +742,7 @@ def render_dashboard_visual_dialog(
         '</div>'
     )
     return (
-        '<dialog id="dashboard-visual-dialog" class="visual-dialog" aria-label="Plot visual settings" data-dashboard-key-component tabindex="-1">'
+        '<dialog id="dashboard-visual-dialog" class="visual-dialog" aria-modal="true" aria-label="Plot visual settings" data-dashboard-key-component tabindex="-1">'
         '<form method="dialog" class="visual-panel">'
         '<div class="visual-panel-header">'
         '<div><h2>Plot Visuals</h2></div>'
@@ -873,6 +874,60 @@ def dashboard_visual_runtime_config_json(
 def render_dashboard_component_keys_js() -> str:
     """Bind optional bare commands only to their focused, non-editable component."""
     return """
+      const openDashboardDialog = (dialog, opener) => {
+        if (dialog.open) return;
+        // Open first. A failed showModal must leave no handlers for a later attempt.
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+        else dialog.setAttribute('open', '');
+        const cycle = new AbortController();
+        // Recompute after Customize, search and Plotly rendering change the controls.
+        const tabStops = () => {
+          const candidates = Array.from(dialog.querySelectorAll(
+            'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]'
+          )).filter((node) => node.tabIndex >= 0 && !node.matches(':disabled, [inert], [inert] *')
+            && node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden');
+          // One stop per named group and form, in DOM order. Use the first
+          // available radio when the group has no checked option.
+          const forms = new Map();
+          for (const node of candidates) {
+            if (node.type !== 'radio' || !node.name) continue;
+            if (!forms.has(node.form)) forms.set(node.form, new Map());
+            const groups = forms.get(node.form);
+            if (node.checked || !groups.has(node.name)) groups.set(node.name, node);
+          }
+          return candidates.filter((node) => node.type !== 'radio' || !node.name
+            || forms.get(node.form).get(node.name) === node);
+        };
+        dialog.addEventListener('keydown', (event) => {
+          if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            closeDashboardDialog(dialog);
+            return;
+          }
+          if (event.key !== 'Tab') return;
+          const stops = tabStops();
+          const index = stops.indexOf(document.activeElement);
+          if (index < 0 || (event.shiftKey ? index === 0 : index === stops.length - 1)) {
+            event.preventDefault();
+            (stops[event.shiftKey ? stops.length - 1 : 0] || dialog).focus();
+          }
+        }, { signal: cycle.signal });
+        dialog.addEventListener('close', () => {
+          cycle.abort();
+          const active = document.activeElement;
+          if (!dialog.open && opener?.isConnected && !opener.disabled
+              && (active === document.body || dialog.contains(active))) opener.focus();
+        }, { once: true, signal: cycle.signal });
+        (tabStops()[0] || dialog).focus();
+      };
+      const closeDashboardDialog = (dialog) => {
+        if (typeof dialog.close === 'function') dialog.close();
+        else {
+          dialog.removeAttribute('open');
+          dialog.dispatchEvent(new Event('close'));
+        }
+      };
       const bindDashboardComponentKeys = (component, { next = null, close = null } = {}) => {
         if (!component || component.__metrolizaComponentKeysBound) return;
         component.__metrolizaComponentKeysBound = true;
@@ -2943,6 +2998,8 @@ def render_dashboard_visual_runtime_js(
           const label = chip.querySelector('.visual-color-chip-label');
           const target = Number.isInteger(index) ? seriesTargets[index] : null;
           if (label && target) label.textContent = target.label || target.target;
+          chip.setAttribute('aria-pressed', String(Boolean(target && dashboardVisualSelectedTarget
+            && target.selection_key === dashboardVisualSelectedTarget.selection_key)));
         }});
       }};
 
@@ -3317,12 +3374,11 @@ def render_dashboard_visual_runtime_js(
             refreshVisualElementControls();
             syncPointSearchDefaultScope();
             refreshPointSearch({{ selectFirst: true, scroll: false }});
-            if (typeof dialog.showModal === 'function') dialog.showModal();
-            else dialog.setAttribute('open', 'open');
+            openDashboardDialog(dialog, openButton);
           }});
         }}
         if (closeButton && dialog) {{
-          closeButton.addEventListener('click', () => dialog.close ? dialog.close() : dialog.removeAttribute('open'));
+          closeButton.addEventListener('click', () => closeDashboardDialog(dialog));
         }}
         if (resetButton) {{
           resetButton.addEventListener('click', () => setDashboardVisualState(embeddedInitialVisualState()));

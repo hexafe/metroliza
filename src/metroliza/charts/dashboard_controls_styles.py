@@ -41,6 +41,12 @@ DASHBOARD_CONTROLS_CSS = """
       text-transform: none;
       letter-spacing: 0;
     }
+    .theme-option[aria-pressed="true"],
+    .visual-color-chip[aria-pressed="true"] {
+      text-decoration: underline double;
+      text-underline-offset: 3px;
+      font-weight: 800;
+    }
     .theme-option[data-active="1"] {
       color: var(--ink, var(--text));
       background: var(--accent-soft, rgba(23, 105, 170, 0.12));

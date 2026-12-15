@@ -585,12 +585,6 @@ class DataGrouping(QDialog):
                 self.scope_filter_summary_label,
                 name="Grouping scope validation",
             )
-            ui_foundation.configure_accessibility(
-                self.dont_use_grouping_button,
-                name="Reset grouping draft",
-            )
-            ui_foundation.configure_accessibility(self.cancel_button, name="Cancel grouping changes")
-            ui_foundation.configure_accessibility(self.use_grouping_button, name="Apply grouping")
         except Exception as e:
             self.log_and_exit(e)
 
@@ -607,8 +601,16 @@ class DataGrouping(QDialog):
         """
 
         try:
-            self.layout = QGridLayout(self)
-            attach_help_menu_to_layout(self.layout, self, [("Grouping manual", 'export_grouping')])
+            from metroliza.ui.workflow_accessibility import action_footer, scrollable_body
+
+            outer = QtWidgets.QVBoxLayout(self)
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.setSpacing(0)
+            attach_help_menu_to_layout(outer, self, [("Grouping manual", 'export_grouping')])
+            # Let the grid account for wrapped summaries and the list viewport
+            # when the footer takes a second row at large text sizes.
+            body = QtWidgets.QWidget()
+            self.layout = QGridLayout(body)
             self.layout.setContentsMargins(10, 10, 10, 10)
             self.layout.setHorizontalSpacing(8)
             self.layout.setVerticalSpacing(8)
@@ -671,14 +673,10 @@ class DataGrouping(QDialog):
             actions_row_two.addStretch(1)
             self.layout.addLayout(actions_row_two, 5, 0, 1, 4)
 
-            final_row = QtWidgets.QHBoxLayout()
-            final_row.setContentsMargins(0, 0, 0, 0)
-            final_row.setSpacing(8)
-            final_row.addStretch(1)
-            final_row.addWidget(self.dont_use_grouping_button)
-            final_row.addWidget(self.cancel_button)
-            final_row.addWidget(self.use_grouping_button)
-            self.layout.addLayout(final_row, 6, 0, 1, 4)
+            final_row = action_footer(self.dont_use_grouping_button, self.cancel_button, self.use_grouping_button)
+            outer.addWidget(scrollable_body(body, "Report group assignments"), 1)
+            final_row.setContentsMargins(10, 4, 10, 10)
+            outer.addLayout(final_row)
 
             ui_foundation.configure_window_size(
                 self,
@@ -697,6 +695,8 @@ class DataGrouping(QDialog):
             (self.group_search_input, self.groups_list, "Report groups"),
             (self.part_group_search_input, self.part_group_list, "Parts in selected group"),
         )
+        for listing in (self.part_list, self.part_group_list):
+            listing.selectionModel().selectionChanged.connect(self._mark_selected_parts)
         order = [self.scope_filter_input]
         for search, listing, name in panes:
             ui_foundation.configure_accessibility(search, name=f"Search {name.lower()}")
@@ -1662,7 +1662,7 @@ class DataGrouping(QDialog):
         try:
             list_widget.clear()
             for row in rows.itertuples(index=False):
-                item = QListWidgetItem(self._part_display_label(row))
+                item = QListWidgetItem(f"Group: {row.GROUP} | {self._part_display_label(row)}")
                 item.setData(Qt.ItemDataRole.UserRole, row.GROUP_KEY)
                 item.setData(_GROUPING_SEARCH_ROLE, self._part_search_label(row))
                 self._apply_item_color(item, self._group_color_for_row(row))
@@ -1674,6 +1674,15 @@ class DataGrouping(QDialog):
             if blocked is not None:
                 list_widget.blockSignals(blocked)
         self._describe_part_preview(list_widget, len(rows), total)
+
+    @staticmethod
+    def _mark_selected_parts(selected, deselected):
+        # Only touch changed rows. Filtering and assignment use separate, stable data roles.
+        for change, prefix in ((deselected, ""), (selected, "Selected · ")):
+            for index in change.indexes():
+                text = index.data()
+                if isinstance(text, str):
+                    index.model().setData(index, prefix + text.removeprefix("Selected · "))
 
     def _describe_part_preview(self, list_widget, shown, total):
         assigned = list_widget is self._safe_attr(self, "part_group_list")
@@ -2172,12 +2181,16 @@ class DataGrouping(QDialog):
                     default_name = selected_group
             source = ("Parts in selected group" if self._safe_attr(self, "_last_active_part_pane") == "part_group_list"
                       else "Parts in selected reference")
+            from metroliza.ui.workflow_accessibility import restore_focus
+
+            invoker = QtWidgets.QApplication.focusWidget()
             new_group_name, ok_pressed = QInputDialog.getText(
                 self,
                 "New group",
                 f"Enter group name for {len(target_group_keys)} selected parts from {source}:",
                 text=default_name,
             )
+            restore_focus(invoker)
             new_group_name = (new_group_name or "").strip()
 
             if ok_pressed and target_group_keys and new_group_name:
@@ -2229,8 +2242,12 @@ class DataGrouping(QDialog):
         """
 
         try:
+            from metroliza.ui.workflow_accessibility import restore_focus
+
             selected_group = self._selected_group_name()
+            invoker = QtWidgets.QApplication.focusWidget()
             new_group_name, ok_pressed = QInputDialog.getText(self, "Rename group", f"Enter new name for '{selected_group}':")
+            restore_focus(invoker)
             new_group_name = (new_group_name or "").strip()
             if not ok_pressed or not selected_group or not new_group_name or new_group_name == str(selected_group).strip():
                 return

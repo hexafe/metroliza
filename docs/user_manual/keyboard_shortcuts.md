@@ -137,3 +137,38 @@ Generated HTML keeps the browser's Ctrl+F/W/R/T. Its existing focused-component
 keys do not introduce global letter commands. Advanced panels and visual presets
 remain Tab/Space controls with secondary Alt+A/Alt+N where already provided; no
 claim is made that every legacy mnemonic has been replaced.
+
+
+## Reports to a local workbook
+
+1. Open Reports with Ctrl+2. Choose the folder with Ctrl+Shift+D and the
+   database with Ctrl+D. Use Ctrl+R to review. Search with Ctrl+F and use Tab
+   to reach the table. Space toggles a ready report. Check the selected count
+   before Ctrl+S or Ctrl+I imports the selection.
+2. After import, Tab to the last-batch or whole-database action and press Space.
+   Choose the whole database to edit filters and groups. In Export, choose a
+   workbook path with Ctrl+Shift+E. Use Ctrl+F for filters and Ctrl+G for grouping.
+   Tab through searches and lists, use arrows and Space to select, and use Ctrl+G
+   in Grouping to name an assignment. The parts list shows group names and marks
+   selected rows with text. Check the draft counts before applying with Ctrl+S.
+3. Ctrl+W or Escape cancels a scope editor subject to its discard prompt.
+   Applying or cancelling returns to the corresponding control in Export.
+   Check the output path and scope, then use Ctrl+S in Export. Review warnings
+   and the last result before opening the workbook. Use Tab and Shift+Tab to
+   reach controls in scrolling forms when using larger fonts.
+
+## Offline dashboard
+
+Use the first skip link to reach the report or follow a section link with Enter.
+Tab to Visuals and press Space. Expand Customize to change settings or search
+points. Enter advances matches in search and E advances from the results list.
+The current result has a text marker. The selected theme and group controls
+have an underline. Open a chart link with Enter or a large-view button with
+Space. Tab and Shift+Tab stay within an open viewer or settings dialog.
+Escape closes it and returns to the opener when available. Q also closes it
+outside editable fields. If the interactive chart fails, read the status and
+use the available image snapshot or table.
+
+The [release smoke record](../release_checks/accessibility_smoke_template.md)
+covers physical input, screen readers and Windows display behavior. Keyboard
+tests on synthetic sources do not establish those results.

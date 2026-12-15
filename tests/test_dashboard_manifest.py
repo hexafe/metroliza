@@ -21,7 +21,7 @@ from metroliza.industrial.industrial_analytics_dashboard import write_production
 
 
 _COMPACT_PRESENTATION_EMPTY_DASHBOARD_SHA256 = (
-    "eb1b1959cf4cd477c1182b57798b73b69be0135daf6cfd15db2a52654d329edb"
+    "d563e43776236eced20bcef4256e1279250966f86f34b98c59d9f60b0998f8ff"
 )
 
 
@@ -152,7 +152,7 @@ def test_empty_dashboard_html_matches_reviewed_compact_presentation(tmp_path) ->
     assert result["html_dashboard_plotly_spec_count"] == 0
     assert result["html_dashboard_embedded_plotly_spec_count"] == 0
 
-    assert result["html_dashboard_html_bytes"] == len(output_bytes) == 31_194
+    assert result["html_dashboard_html_bytes"] == len(output_bytes) == 35_937
     assert sha256(output_bytes).hexdigest() == _COMPACT_PRESENTATION_EMPTY_DASHBOARD_SHA256
 
 

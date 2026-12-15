@@ -316,7 +316,6 @@ class MainWindow(QMainWindow):
         self.home_archive_action.setToolTip("Choose an archive of reports to review.")
         set_button_role(self.home_archive_action, "secondary")
         self.home_review_action = QPushButton("Review / import reports")
-        self.home_review_action.setAccessibleName("Review or import reports")
         self.home_review_action.setToolTip("Open Reports and review or import selected reports.")
         set_button_role(self.home_review_action, "secondary")
         self.home_report_result = secondary_label("")
@@ -645,6 +644,7 @@ class MainWindow(QMainWindow):
         for command, sequence in LEGACY_MAIN_SHORTCUTS.items():
             action = QAction(MAIN_SHORTCUTS[command][1], self)
             bind_shortcut(action, sequence)
+            action.setAutoRepeat(False)
             action.triggered.connect(lambda: self.command_actions["import_reports"].trigger())
             self.addAction(action)
             self.legacy_command_actions[command] = action
@@ -659,6 +659,7 @@ class MainWindow(QMainWindow):
         ):
             sequence, label = MAIN_SHORTCUTS[command]
             action = self.tools_menu.addAction(label, callback)
+            action.setAutoRepeat(False)
             bind_shortcut(action, sequence)
             self.addAction(action)
             self.command_actions[command] = action
@@ -755,14 +756,18 @@ class MainWindow(QMainWindow):
             self._trigger_report_command("directory_button")
 
     def _choose_home_report_source(self, *, archive=False):
+        from metroliza.ui.workflow_accessibility import restore_focus
+
         if not self._report_context_change_allowed():
             return
+        invoker = self.focusWidget()
         if archive:
             from metroliza.ui.parsing_dialog import choose_report_archive
 
             source = choose_report_archive(self)
         else:
             source = QFileDialog.getExistingDirectory(self, "Choose report folder")
+        restore_focus(invoker)
         if source and self.set_directory(source):
             self.launch_parsing_dialog()
 
@@ -774,8 +779,12 @@ class MainWindow(QMainWindow):
 
     def _choose_database(self):
         from metroliza.shared.sqlite_paths import SQLITE_FILE_FILTER
+        from metroliza.ui.workflow_accessibility import restore_focus
+
         if self._report_context_change_allowed():
+            invoker = self.focusWidget()
             filename, _ = QFileDialog.getOpenFileName(self, "Open database", "", SQLITE_FILE_FILTER)
+            restore_focus(invoker)
             if filename:
                 self._open_recent_location("databases", filename)
 
@@ -1133,6 +1142,7 @@ class MainWindow(QMainWindow):
         self.layout.addLayout(shell_row, 1)
 
         self.home_page = QScrollArea()
+        self.home_page.setAccessibleName("Home actions and report sources")
         self.home_page.setWidgetResizable(True)
         self.home_page.setFrameShape(QScrollArea.Shape.NoFrame)
         home_content = QWidget()
@@ -1169,8 +1179,11 @@ class MainWindow(QMainWindow):
         home_layout.addStretch(1)
         self._add_workspace_page("Home", self.home_page)
 
-        self.reports_page = QWidget()
-        reports_layout = QVBoxLayout(self.reports_page)
+        from metroliza.ui.workflow_accessibility import WorkflowBody, scrollable_body
+
+        reports_content = WorkflowBody()
+        self.reports_page = scrollable_body(reports_content, "Report review and export")
+        reports_layout = QVBoxLayout(reports_content)
         self._reports_layout = reports_layout
         reports_layout.setContentsMargins(0, 0, 0, 0)
         reports_layout.setSpacing(2)
@@ -1396,7 +1409,7 @@ class MainWindow(QMainWindow):
             planner.attention_filter, planner.select_ready, planner.clear, planner.table,
             planner.details_button, planner.details, planner.ocr_button, planner.metadata_button,
             host.parse_button, planner.outcome_button, planner.outcome,
-            self.modifydb_button, self.map_characteristics_button, self.export_button,
+            self.modifydb_button, self.map_characteristics_button, self.export_import_batch_button, self.export_button,
         )
         for first, second in zip(order, order[1:]):
             self.setTabOrder(first, second)
@@ -1454,7 +1467,6 @@ class MainWindow(QMainWindow):
             for button, title in controls:
                 caption = f"{'Resume' if active else 'Open'} {title}" if page_id != "tools" else "Database maintenance tools"
                 button.setText(caption)
-                button.setAccessibleName(caption)
                 visible_shortcut(button, WORKSPACE_SHORTCUTS[page_id])
 
     def _on_workspace_snapshot_changed(self, current, _previous) -> None:
@@ -2189,12 +2201,16 @@ class MainWindow(QMainWindow):
             from metroliza.ui.export_dialog import ExportDialog
 
             if self._is_qwidget_type(ExportDialog):
+                from metroliza.ui.workflow_accessibility import return_focus_on_close
+
+                invoker = self.focusWidget() or self.export_button
                 self.export_dialog = self._open_coordinated_window(
                     "export",
                     lambda snapshot: self._create_report_export_dialog(ExportDialog, snapshot.database_file),
                     context_policy=WindowContextPolicy.KEEP,
                     context_fields=frozenset({WorkspaceField.DATABASE_FILE}),
                 )
+                return_focus_on_close(self.export_dialog, invoker)
             elif not self.export_dialog or not self.export_dialog.isVisible():
                 self.export_dialog = ExportDialog(self, self.db_file)
                 self._track_modeless_dialog("export_dialog", self.export_dialog)

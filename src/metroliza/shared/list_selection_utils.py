@@ -201,18 +201,19 @@ class GroupingShortcutBindings:
             self._call(line_edit_action)
             self._accept(event)
             return True
-        if self._list_or_viewport_has_focus(self.reference_list):
-            self._call(self.create_group_from_reference)
-            self._accept(event)
-            return True
-        if self._list_or_viewport_has_focus(self.source_list):
-            self._call(self.create_group)
-            self._accept(event)
-            return True
-        if self._list_or_viewport_has_focus(self.groups_list):
-            self._call(self.rename_group)
-            self._accept(event)
-            return True
+        # A held Enter on a list must not create or rename one group per
+        # repeat; only the first press acts.
+        repeated = getattr(event, "isAutoRepeat", lambda: False)()
+        for list_widget, action in (
+            (self.reference_list, self.create_group_from_reference),
+            (self.source_list, self.create_group),
+            (self.groups_list, self.rename_group),
+        ):
+            if self._list_or_viewport_has_focus(list_widget):
+                if not repeated:
+                    self._call(action)
+                self._accept(event)
+                return True
         if self._list_or_viewport_has_focus(self.assigned_list):
             self._accept(event)
             return True
@@ -239,7 +240,9 @@ class GroupingShortcutBindings:
         )
         for list_widget, action in actions:
             if self._list_or_viewport_has_focus(list_widget):
-                self._call(action)
+                # Deleting a row can move focus to the next removable item.
+                if not getattr(event, "isAutoRepeat", lambda: False)():
+                    self._call(action)
                 self._accept(event)
                 return True
         return False

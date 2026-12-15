@@ -131,7 +131,7 @@ class TestExportDialogLayout(unittest.TestCase):
         self.assertIn("OK results are hidden", payload["hide_ok_tooltip"])
         self.assertGreaterEqual(payload["info_button_size"][0], 24)
         self.assertGreaterEqual(payload["info_button_size"][1], 24)
-        self.assertEqual(payload["export_accessible_name"], "Start export")
+        self.assertEqual(payload["export_accessible_name"], "Export [Ctrl+S]")
 
     def test_long_paths_do_not_expand_dialog_width(self):
         payload = self._run_probe(
