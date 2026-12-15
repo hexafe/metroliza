@@ -1,8 +1,9 @@
-"""Read an explicit selection and adapt the Reports analysis result for stdout."""
+"""Read a selection or closed Reports snapshot and adapt Group Analysis for stdout."""
 
 import json
 import os
 from pathlib import Path
+import sqlite3
 import stat
 import sys
 from unicodedata import normalize
@@ -10,6 +11,13 @@ from unicodedata import normalize
 from metroliza.exporting.export_grouping_utils import prepare_grouping_dataframe
 from metroliza.exporting.export_query_service import build_export_dataframe
 from metroliza.exporting.report_group_analysis import analyze_report_groups, prepare_report_group_analysis
+from metroliza.reports.db import (
+    SQLiteFileBinding, SQLiteSnapshotBinding, read_sql_query_result, sqlite_readonly_connection_scope,
+)
+from metroliza.reports.report_query_service import build_measurement_filter_query
+from metroliza.reports.report_typed_filter import ReportTypedViewError, require_report_typed_view
+from metroliza.shared.diagnostic_events import CharacteristicAliasConflictError
+from metroliza.shared.finite_numeric import finite_numeric_source
 from metroliza.shared.grouping_labels import DEFAULT_GROUP_LABEL
 
 # The names Reports reserves for its own groups (report_grouping_rules.ReportGroupingPreset).
@@ -21,6 +29,7 @@ _MAX_ROWS = 2_000
 _MAX_GROUPS = 12
 _MAX_LABEL_LENGTH = 160
 _JOB_FIELDS = {"version", "analysis_level", "reference_scope", "measurements", "assignments"}
+_DATABASE_JOB_FIELDS = (_JOB_FIELDS - {"measurements"}) | {"axis"}
 _NUMERIC_FIELDS = ("MEAS", "NOM", "+TOL", "-TOL")
 _MEASUREMENT_COLUMNS = ("REPORT_ID", "REFERENCE", "HEADER", "AX", *_NUMERIC_FIELDS)
 _ASSIGNMENT_FIELDS = {"REPORT_ID", "GROUP"}
@@ -39,7 +48,7 @@ def _unique_object(pairs):
     return document
 
 
-def _load_job(path: Path) -> dict:
+def _load_job(path: Path, fields: set[str]) -> dict:
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         with os.fdopen(os.open(path, flags), "rb") as stream:
@@ -56,7 +65,7 @@ def _load_job(path: Path) -> dict:
         job = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_object)
     except (ValueError, RecursionError) as exc:
         raise InvalidReportAnalysisJob("Expected a UTF-8 JSON job.") from exc
-    if type(job) is not dict or set(job) != _JOB_FIELDS:
+    if type(job) is not dict or set(job) != fields:
         raise InvalidReportAnalysisJob("Unsupported job fields.")
     if type(job["version"]) is not int or job["version"] != 1:
         raise InvalidReportAnalysisJob("Unsupported job version.")
@@ -126,8 +135,8 @@ def _validate_assignments(assignments, report_ids: set[int]) -> dict[str, int]:
     return groups
 
 
-def _statistics(metrics, groups):
-    return [
+def _statistics(metrics, groups, *, include_pairs):
+    statistics = [
         {
             "pairwise_eligible": metric["pairwise_allowed"],
             "groups": [
@@ -142,12 +151,88 @@ def _statistics(metrics, groups):
         }
         for metric in metrics
     ]
+    if include_pairs:
+        for entry, metric in zip(statistics, metrics, strict=True):
+            entry["pairs"] = [
+                {
+                    "group_a": groups[pair["group_a"]], "group_b": groups[pair["group_b"]],
+                    "n_a": pair["n_a"], "n_b": pair["n_b"], "test_used": pair["test_used"],
+                    "p_value": finite_numeric_source(pair["p_value"]),
+                    "adjusted_p_value": finite_numeric_source(pair["adjusted_p_value"]),
+                }
+                for pair in metric["pairwise_rows"]
+            ]
+    return statistics
 
 
 def analyze_reports_job(path: Path, *, include_statistics: bool) -> dict:
     """Compute Group Analysis and project its results onto the CLI allowlist."""
-    job = _load_job(path)
-    rows = job["measurements"]
+    job = _load_job(path, _JOB_FIELDS)
+    return _analyze_selection(job, job["measurements"], include_statistics=include_statistics)
+
+
+def _closed_snapshot(database: Path) -> SQLiteSnapshotBinding:
+    try:
+        binding = SQLiteFileBinding.capture(database)
+    except (ValueError, RuntimeError) as exc:
+        raise InvalidReportAnalysisJob("Expected a regular database file.") from exc
+    if binding.identity is None:
+        raise InvalidReportAnalysisJob("Database unavailable.")
+    # immutable=1 ignores a live WAL. Only accept standalone snapshots.
+    for suffix in ("-wal", "-shm", "-journal"):
+        try:
+            Path(f"{binding.path}{suffix}").lstat()
+        except FileNotFoundError:
+            continue
+        raise InvalidReportAnalysisJob("Expected a closed Reports snapshot.")
+    return SQLiteSnapshotBinding.from_binding(binding)
+
+
+def _snapshot_measurements(database: str, connection: sqlite3.Connection, axis: str) -> list[dict]:
+    connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 128 * 1024)
+    require_report_typed_view(connection)
+    query = build_measurement_filter_query(ax_values=(axis,))
+    selection = read_sql_query_result(
+        database, query + " ORDER BY MEASUREMENT_ID LIMIT ?", (_MAX_ROWS + 1,), connection=connection,
+    )
+    # Keep duplicate and null readings. The existing job validator rejects
+    # overflow instead of silently analyzing a truncated selection.
+    rows = []
+    for values in selection.as_dicts():
+        row = {name: values[name] for name in _MEASUREMENT_COLUMNS}
+        if row["REFERENCE"] == "":
+            row["REFERENCE"] = None
+        rows.append(row)
+    return rows
+
+
+def analyze_reports_database(
+    database: Path, path: Path, *, include_statistics: bool, include_measurements: bool,
+) -> dict:
+    """Read one closed snapshot, including its characteristic aliases, without creating sidecars."""
+    job = _load_job(path, _DATABASE_JOB_FIELDS)
+    if not _valid_label(job["axis"]):
+        raise InvalidReportAnalysisJob("Choose a single axis.")
+    try:
+        snapshot = _closed_snapshot(database)
+        with sqlite_readonly_connection_scope(
+            str(snapshot.path), immutable=True, existing_identity=snapshot.identity,
+        ) as connection:
+            rows = _snapshot_measurements(str(snapshot.path), connection, job["axis"])
+            result = _analyze_selection(
+                job, rows, include_statistics=include_statistics,
+                database=str(snapshot.path), connection=connection,
+            )
+        if _closed_snapshot(database) != snapshot:
+            raise InvalidReportAnalysisJob("The Reports snapshot changed during analysis.")
+    except (OSError, sqlite3.Error, ReportTypedViewError, CharacteristicAliasConflictError) as exc:
+        raise InvalidReportAnalysisJob("Could not read the Reports snapshot.") from exc
+    if include_measurements:
+        result["measurements"] = rows if result["summary"] is not None else None
+    return result
+
+
+def _analyze_selection(job, rows, *, include_statistics, database=None, connection=None):
     report_ids = _validate_measurements(rows)
     groups = _validate_assignments(job["assignments"], report_ids)
     measurements = build_export_dataframe(
@@ -158,7 +243,10 @@ def analyze_reports_job(path: Path, *, include_statistics: bool) -> dict:
         analysis_level=job["analysis_level"], requested_scope=job["reference_scope"],
     )
     try:
-        payload, _ = analyze_report_groups(prepared)
+        if database is None:
+            payload, _ = analyze_report_groups(prepared)
+        else:
+            payload, _ = analyze_report_groups(prepared, alias_db_path=database, alias_connection=connection)
     except OverflowError:
         unavailable = {"status": "numerical_unavailable", "summary": None}
         if include_statistics:
@@ -182,5 +270,5 @@ def analyze_reports_job(path: Path, *, include_statistics: bool) -> dict:
         },
     }
     if include_statistics:
-        result["statistics"] = _statistics(metrics, groups)
+        result["statistics"] = _statistics(metrics, groups, include_pairs=database is not None)
     return result

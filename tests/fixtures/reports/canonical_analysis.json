@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "analysis_level": "standard",
+  "reference_scope": "auto",
+  "axis": "X",
+  "assignments": [
+    {"REPORT_ID": 1, "GROUP": "Batch A"},
+    {"REPORT_ID": 2, "GROUP": "Batch B"},
+    {"REPORT_ID": 3, "GROUP": null},
+    {"REPORT_ID": 5, "GROUP": null}
+  ]
+}
