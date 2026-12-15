@@ -158,10 +158,12 @@ scale factors 1, 1.25, 1.5 and 2, including compact client/frame fit and keyboar
 Existing planner, industrial lifecycle and OCR steps remain independent. These source
 checks do not qualify a packaged EXE or the separately owned diagnostic preview/export.
 
-The `Run native Windows source CLI subprocess contracts` step runs seven tests on the
+The `Run native Windows source CLI subprocess contracts` step runs eight tests on the
 Windows core job's Python interpreter. Fresh subprocesses exercise PDF package metadata,
 workspace validation and format inspection, and built-in preflight on ready and mixed
-synthetic PDF sources. The subprocesses work without desktop Qt. The parent pytest
+synthetic PDF sources. The database case compares the CLI's normalized measurements
+and Group Analysis with the desktop services on the same synthetic #912 snapshot.
+The subprocesses work without desktop Qt. The parent pytest
 process loads Qt during collection.
 
 The step runs after the existing Windows smoke probes. It requires successful dependency
@@ -307,6 +309,12 @@ These checks are explicitly non-blocking for normal PR CI:
 
 ### Packaging smoke parser semantics
 
+- After dependency installation, `Smoke test source CLI installation` runs
+  `diagnostics --json` and `preflight` on the synthetic CMM PDF from `src`.
+  Either command failing stops the job. Windows runtime setup also runs CLI
+  diagnostics with its installed interpreter unless validation is skipped.
+  These checks cover the source installation. The frozen desktop artifact has
+  its own parser smoke below.
 - After PyInstaller builds the versioned `dist/metroliza_P_*` artifact, the workflow discovers that artifact and runs a non-interactive packaged PDF parser smoke command against it with:
   - `METROLIZA_PDF_PARSER_SMOKE_FIXTURE=tests/fixtures/pdf/cmm_smoke_fixture.pdf`,
   - `METROLIZA_PDF_PARSER_SMOKE_EXPECTED_TEXT=METROLIZA PDF PARSER SMOKE`, and

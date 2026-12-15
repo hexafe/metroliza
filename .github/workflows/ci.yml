@@ -1832,6 +1832,12 @@ jobs:
           python -m pip install -r requirements-build.txt
           python -m pip install -r requirements-ocr.txt
 
+      - name: Smoke test source CLI installation
+        working-directory: src
+        run: |
+          python -B -m metroliza.app.cli diagnostics --json
+          python -B -m metroliza.app.cli preflight ../tests/fixtures/pdf/cmm_smoke_fixture.pdf --json
+
       - name: Validate packaged PDF parser OCR dependencies
         run: python scripts/validate_packaged_pdf_parser.py --require-header-ocr
 
@@ -2166,6 +2172,7 @@ jobs:
           "tests/test_workspace_cli.py::test_inspect_workspace_cli_reports_version_without_loading_state[future-newer-99]"
           "tests/test_workspace_cli.py::test_source_preflight_cli_is_read_only_and_uses_builtins[valid-ready-0]"
           "tests/test_workspace_cli.py::test_source_preflight_cli_is_read_only_and_uses_builtins[mixed-issues-2]"
+          tests/test_cli_reports_database.py::test_canonical_reports_database_matches_desktop
 
   windows-startup-benchmark:
     name: Windows startup benchmark (manual/opt-in)

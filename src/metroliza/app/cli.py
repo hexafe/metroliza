@@ -212,8 +212,12 @@ def _empty_reports_details(include_statistics: bool) -> dict:
     return {"summary": None, "statistics": None} if include_statistics else {"summary": None}
 
 
-def _analyze_reports(job: Path, *, include_statistics: bool) -> tuple[str, str, int, dict]:
+def _analyze_reports(
+    job: Path, *, include_statistics: bool, database: Path | None = None, include_measurements: bool = False,
+) -> tuple[str, str, int, dict]:
     details = _empty_reports_details(include_statistics)
+    if include_measurements:
+        details["measurements"] = None
     previous_log_level = logging.root.manager.disable
     previous_bytecode = sys.dont_write_bytecode
     try:
@@ -222,12 +226,21 @@ def _analyze_reports(job: Path, *, include_statistics: bool) -> tuple[str, str, 
         sink = _DiscardDiagnostics()
         with redirect_stdout(sink), redirect_stderr(sink):
             from metroliza.analytics.group_analysis_service import GroupAnalysisCancelled
-            from metroliza.app.report_analysis_cli import InvalidReportAnalysisJob, analyze_reports_job
+            from metroliza.app.report_analysis_cli import (
+                InvalidReportAnalysisJob, analyze_reports_database, analyze_reports_job,
+            )
 
             try:
-                result = analyze_reports_job(job, include_statistics=include_statistics)
+                if database is None:
+                    result = analyze_reports_job(job, include_statistics=include_statistics)
+                else:
+                    result = analyze_reports_database(
+                        database, job, include_statistics=include_statistics, include_measurements=include_measurements,
+                    )
             except InvalidReportAnalysisJob:
                 status, message, exit_code = "invalid", "Could not read a valid Reports analysis job.", 2
+                if database is not None:
+                    message = "Check the closed Reports snapshot, axis and group assignments."
             except GroupAnalysisCancelled:
                 status, message, exit_code = "cancelled", "Reports analysis cancelled.", 130
             else:
@@ -250,8 +263,13 @@ def _analyze_reports(job: Path, *, include_statistics: bool) -> tuple[str, str, 
     return status, message, exit_code, details
 
 
-def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool) -> int:
-    status, message, exit_code, details = _analyze_reports(job, include_statistics=include_statistics)
+def _run_reports_analysis(
+    job: Path, *, as_json: bool, include_statistics: bool,
+    database: Path | None = None, include_measurements: bool = False,
+) -> int:
+    status, message, exit_code, details = _analyze_reports(
+        job, include_statistics=include_statistics, database=database, include_measurements=include_measurements,
+    )
     if not as_json and details["summary"] is not None:
         summary = details["summary"]
         message += (
@@ -260,7 +278,8 @@ def _run_reports_analysis(job: Path, *, as_json: bool, include_statistics: bool)
             f" groups: {summary['group_count']},"
             f" references: {summary['reference_count']}, warnings: {summary['warning_count']}."
         )
-    return _write_result("analyze-reports", status, message, exit_code, as_json=as_json, **details)
+    command = "analyze-reports" if database is None else "analyze-reports-db"
+    return _write_result(command, status, message, exit_code, as_json=as_json, **details)
 
 
 def _reports_batch_outcome(exit_codes: set[int | None], *, cancelled: bool) -> tuple[str, str, int]:
@@ -384,8 +403,8 @@ def _run_validation(workspace: Path, *, as_json: bool) -> int:
     return _write_result("validate-workspace", status, message, exit_code, as_json=as_json)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Run one read-only Metroliza command."""
+def _build_parser() -> argparse.ArgumentParser:
+    """Build the read-only command-line parser."""
     parser = _RedactedArgumentParser(prog="python -m metroliza.app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate-workspace", help="Check saved workspace format.")
@@ -413,13 +432,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     verify.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
     analysis = commands.add_parser("analyze-reports", help="Analyze an explicit Reports measurement selection.")
     analysis.add_argument("job", type=Path, help="A versioned Reports analysis job JSON file.")
+    snapshot = commands.add_parser(
+        "analyze-reports-db", allow_abbrev=False, help="Analyze one axis in a closed Reports SQLite snapshot.",
+    )
+    snapshot.add_argument("database", type=Path, help="A standalone Reports database with no active writers or sidecars.")
+    snapshot.add_argument("job", type=Path, help="A versioned axis and group assignment JSON file.")
+    snapshot.add_argument(
+        "--include-measurements", action="store_true", help="Include sensitive measurement rows and labels in JSON.",
+    )
     batch = commands.add_parser("analyze-reports-batch", help="Analyze multiple Reports jobs independently.")
     batch.add_argument("jobs", metavar="JOB", nargs="+", help="Versioned Reports analysis job JSON files.")
-    for reports_command in (analysis, batch):
+    for reports_command in (analysis, snapshot, batch):
+        reports_command.set_defaults(database=None, include_measurements=False)
         reports_command.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
+        statistics_help = "Include group counts and means in JSON."
+        if reports_command is snapshot:
+            statistics_help = "Include group counts, means and pairwise test results in JSON."
         reports_command.add_argument(
-            "--include-statistics", action="store_true", help="Include group counts and means in JSON.",
+            "--include-statistics", action="store_true", help=statistics_help,
         )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run one read-only Metroliza command."""
+    parser = _build_parser()
     args = parser.parse_args(argv)
     if args.command == "preflight":
         return _run_preflight(args.source, as_json=args.json)
@@ -431,13 +468,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_workspace_open(args)
     if args.command == "verify-results-bundle":
         return _run_bundle_verification(args.bundle, as_json=args.json)
-    if args.command in ("analyze-reports", "analyze-reports-batch") and args.include_statistics and not args.json:
-        (analysis if args.command == "analyze-reports" else batch).error("Statistics require JSON output.")
-    if args.command == "analyze-reports":
-        return _run_reports_analysis(args.job, as_json=args.json, include_statistics=args.include_statistics)
+    if args.command == "validate-workspace":
+        return _run_validation(args.workspace, as_json=args.json)
+    if not args.json and (args.include_statistics or args.include_measurements):
+        parser.error("Analysis details require JSON output.")
     if args.command == "analyze-reports-batch":
         return _run_reports_batch(args.jobs, as_json=args.json, include_statistics=args.include_statistics)
-    return _run_validation(args.workspace, as_json=args.json)
+    return _run_reports_analysis(
+        args.job, as_json=args.json, include_statistics=args.include_statistics,
+        database=args.database, include_measurements=args.include_measurements,
+    )
 
 
 if __name__ == "__main__":

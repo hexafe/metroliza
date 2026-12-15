@@ -1059,6 +1059,7 @@ def test_windows_core_collects_independent_ui_evidence_after_failure_but_stays_b
         validate + '[valid-0]', validate + '[unsupported-2]',
         inspect + '[current-supported-3]', inspect + '[future-newer-99]',
         preflight + '[valid-ready-0]', preflight + '[mixed-issues-2]',
+        'tests/test_cli_reports_database.py::test_canonical_reports_database_matches_desktop',
     ]
     assert 'Run native Windows source CLI subprocess contracts' in CI_POLICY_PATH.read_text(encoding='utf-8')
 

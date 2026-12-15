@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import json
+from pathlib import Path
 import sqlite3
 
 from metroliza.parsing.cmm_report_parser import CMMReportParser
@@ -36,10 +37,12 @@ def write_reference_pdf(path, number, reading, deviation, *, axis="X"):
 
 def write_reference_pdfs(source):
     source.mkdir()
-    references = {"source-1.pdf": "REF-SHARED", "source-2.pdf": "REF-SHARED", "source-3.pdf": ""}
-    dates = {f"source-{number}.pdf": f"2026-05-0{number}" for number in range(1, 4)}
-    for number, reading, deviation in ((1, "10.01", "0.01"), (2, "10.07", "0.07"), (3, "9.94", "-0.06")):
-        write_reference_pdf(source / f"source-{number}.pdf", number, reading, deviation)
+    fixture = Path(__file__).parent / "fixtures/reports/reference_reports.json"
+    reports = json.loads(fixture.read_text(encoding="utf-8"))
+    references = {report["file"]: report["reference"] for report in reports}
+    dates = {report["file"]: report["date"] for report in reports}
+    for number, report in enumerate(reports, 1):
+        write_reference_pdf(source / report["file"], number, report["reading"], report["deviation"])
     return references, dates
 
 

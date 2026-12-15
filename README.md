@@ -75,7 +75,8 @@ For a new venv, the script selects CPython 3.11 when the Windows `py` launcher
 is available. Without the launcher, make sure `python --version` reports 3.11
 before running the command. When reusing an existing venv, check its interpreter
 or use `-Clean` to recreate it. The script installs `requirements.txt` and `requirements-ocr.txt`,
-checks for the VC++ Redistributable, validates the PyQt/Qt DLL runtime, validates
+checks for the VC++ Redistributable, validates the PyQt/Qt DLL runtime, runs
+[source CLI diagnostics](docs/user_manual/main_window.md#check-cli-runtime-information), validates
 the vendored RapidOCR model files, and runs isolated ONNX/OpenCV/RapidOCR smoke
 tests. If the VC++ Redistributable is missing, either install it from
 `https://aka.ms/vs/17/release/vc_redist.x64.exe` or rerun with `-InstallVcRedist`.
