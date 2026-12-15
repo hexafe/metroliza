@@ -75,7 +75,8 @@ Follow the [cleanup gate](../release_checks/branching_strategy.md#cleanup-gate) 
 
 ### Transitional and production branches
 
-- `rc` is the frozen candidate line, not a routine development base. Do not recreate retired
+- `rc` is the freeze integration ref (and historical redirect target), not a routine development
+  base; candidates are identified by immutable `vX.Y.Z-rc.N` tags. Do not recreate retired
   `rc2`, `release/2026.09-rc1`, `develop`, or `master` branches.
 - Product promotion to `main` requires exact candidate automation, all applicable #901 packaged,
   clean-machine Windows, Google, notices, and legal evidence, and a release-owner Go decision.

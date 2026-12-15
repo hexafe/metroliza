@@ -514,7 +514,8 @@ from verified provenance and the SHA-256 of the archived EXE. The earlier combin
 onedir receipt covers its own checks only.
 
 The driver drains both child streams into a bounded tail. Only known error classes and
-fixed smoke messages reach the temporary smoke root's `smoke.log` (8 KiB maximum).
+fixed smoke messages reach the temporary smoke root's `smoke.log` (8 KiB maximum); the log is
+removed with the temporary directory, so a failure's diagnostic is the log tail printed to stderr.
 Failures print up to 1,900 sanitized characters before cleanup. On timeout the driver stops
 the owned Windows Job or POSIX process group. A locked temporary directory raises a
 cleanup warning while preserving the original qualification result.
