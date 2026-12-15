@@ -20,7 +20,7 @@ from metroliza.shared.capability_provenance import (
 )
 from metroliza import __version__
 from metroliza.shared.docs_links import github_blob_url
-from metroliza.shared.grouping_labels import group_definition_rows
+from metroliza.shared.grouping_labels import group_definition_rows, group_warning_rows
 from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
 
 SECTION_GAP = 1
@@ -2158,6 +2158,30 @@ def _write_group_definitions(worksheet, row, descriptors, formats):
     return row + SECTION_GAP
 
 
+def write_group_warning_details(worksheet, row, summary):
+    """Write all affected identities without joining labels into one size-limited cell."""
+    if not summary.get('details'):
+        return row
+    formats = _build_formats(worksheet)
+    row = _write_section_title(worksheet, row, 'Warning details', cell_format=formats.get('section_fmt'))
+    columns = (('Warning', 0, 6), ('Characteristic', 7, 10), ('Group', 11, 12), ('Group ID', 13, 14))
+    for label, first, last in columns:
+        _merge_row(worksheet, row, first, last, label, formats.get('header_fmt'))
+    row += 1
+    write_text = getattr(_get_native_worksheet(worksheet), 'write_string', worksheet.write)
+    cell_format = formats.get('detail_note_fmt')
+    for detail in group_warning_rows(summary):
+        height = 24
+        for label, first, last in columns:
+            text = detail[label] or ''
+            _merge_row(worksheet, row, first, last, '', cell_format)
+            write_text(row, first, text, cell_format)
+            height = max(height, _estimate_span_height(text, first, last))
+        _set_row_height(worksheet, row, height)
+        row += 1
+    return row + SECTION_GAP
+
+
 def write_group_analysis_sheet(worksheet, payload, *, plot_assets=None, plots_in_companion_dashboard=False):
     """Write the canonical user-facing Group Analysis worksheet."""
     sheet_state = {
@@ -2196,6 +2220,8 @@ def write_group_analysis_sheet(worksheet, payload, *, plot_assets=None, plots_in
     descriptors = payload.get('group_descriptors')
     if descriptors:
         row = _write_group_definitions(worksheet, row, descriptors, formats)
+
+    row = write_group_warning_details(worksheet, row, (payload.get('diagnostics') or {}).get('warning_summary') or {})
 
     for metric_row in metric_rows:
         metric_with_level = dict(metric_row)
@@ -2284,6 +2310,7 @@ def write_group_analysis_diagnostics_sheet(worksheet, diagnostics_payload):
     ]
     row = _write_table(worksheet, row, ['Field', 'Value'], warning_rows)
     row += SECTION_GAP
+    row = write_group_warning_details(worksheet, row, warning_summary)
 
     histogram_skip_summary = diagnostics_payload.get('histogram_skip_summary', {})
     row = _write_section_title(worksheet, row, 'Histogram skip summary')

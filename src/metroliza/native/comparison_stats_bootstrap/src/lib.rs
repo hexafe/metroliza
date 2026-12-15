@@ -33,7 +33,7 @@ fn cohen_d(sample_a: &[f64], sample_b: &[f64]) -> Option<f64> {
 }
 
 fn cliffs_delta(sample_a: &[f64], sample_b: &[f64]) -> Option<f64> {
-    if sample_a.is_empty() || sample_b.is_empty() {
+    if sample_a.len() < 2 || sample_b.len() < 2 {
         return None;
     }
     let n_a = sample_a.len() as f64;
@@ -338,18 +338,26 @@ fn bootstrap_percentile_ci(
     )
 }
 
+fn pair_seed(seed: u64, offset: usize, advance_seed: bool) -> Option<u64> {
+    seed.checked_add(if advance_seed { offset as u64 } else { 0 })
+}
+
 #[pyfunction]
-#[pyo3(signature = (effect_kernel, groups, pairs, level, iterations, seed))]
+#[pyo3(signature = (effect_kernel, groups, pairs, level, iterations, seed, *, advance_seed=false))]
 fn bootstrap_percentile_ci_batch(
-    py: Python<'_>,
     effect_kernel: &str,
     groups: Vec<PyReadonlyArray1<'_, f64>>,
     pairs: Vec<(usize, usize)>,
     level: f64,
     iterations: usize,
     seed: u64,
+    advance_seed: bool,
 ) -> PyResult<Vec<Option<(f64, f64)>>> {
     bootstrap::validate_level(level)?;
+    let Some(first) = groups.first() else {
+        return Ok(vec![None; pairs.len()]);
+    };
+    let py = first.py();
     let groups: Vec<Vec<f64>> = groups
         .into_iter()
         .map(|group| {
@@ -359,10 +367,6 @@ fn bootstrap_percentile_ci_batch(
                 .map(|values| values.to_vec())
         })
         .collect::<PyResult<Vec<Vec<f64>>>>()?;
-
-    if groups.is_empty() {
-        return Ok(vec![None; pairs.len()]);
-    }
 
     for &(left, right) in &pairs {
         if left >= groups.len() || right >= groups.len() {
@@ -379,7 +383,9 @@ fn bootstrap_percentile_ci_batch(
 
     let rng_factory = py.import_bound("numpy.random")?.getattr("default_rng")?;
     let mut out = Vec::with_capacity(pairs.len());
-    for &(left, right) in &pairs {
+    for (offset, &(left, right)) in pairs.iter().enumerate() {
+        let pair_seed = pair_seed(seed, offset, advance_seed)
+            .ok_or_else(|| PyValueError::new_err("pair seed out of range"))?;
         let pair_groups: [&[f64]; 2] = [groups[left].as_slice(), groups[right].as_slice()];
         out.push(bootstrap::percentile_interval(
             &rng_factory,
@@ -387,11 +393,38 @@ fn bootstrap_percentile_ci_batch(
             &pair_groups,
             level,
             iterations,
-            seed,
+            pair_seed,
         )?);
     }
 
     Ok(out)
+}
+
+fn pair_statistics(
+    sample_a: &[f64],
+    sample_b: &[f64],
+    non_parametric: bool,
+    equal_var: bool,
+) -> (&'static str, Option<f64>, Option<f64>) {
+    if sample_a.len() < 2 || sample_b.len() < 2 {
+        return ("insufficient_n", None, None);
+    }
+    if non_parametric {
+        return (
+            "Mann-Whitney U",
+            mann_whitney_pvalue(sample_a, sample_b),
+            cliffs_delta(sample_a, sample_b),
+        );
+    }
+    (
+        if equal_var {
+            "Student t-test"
+        } else {
+            "Welch t-test"
+        },
+        t_test_pvalue(sample_a, sample_b, equal_var),
+        cohen_d(sample_a, sample_b),
+    )
 }
 
 #[pyfunction]
@@ -421,36 +454,15 @@ fn pairwise_stats(
         ));
     }
 
-    let mut rows: Vec<(String, String, String, Option<f64>, Option<f64>)> = Vec::new();
-    let mut raw_p_values: Vec<Option<f64>> = Vec::new();
+    let mut rows = Vec::new();
+    let mut raw_p_values = Vec::new();
     for left in 0..labels.len() {
         for right in (left + 1)..labels.len() {
-            let sample_a = groups[left].as_slice();
-            let sample_b = groups[right].as_slice();
-            let (test_used, p_value) = if non_parametric {
-                (
-                    "Mann-Whitney U".to_string(),
-                    mann_whitney_pvalue(sample_a, sample_b),
-                )
-            } else if equal_var {
-                (
-                    "Student t-test".to_string(),
-                    t_test_pvalue(sample_a, sample_b, true),
-                )
-            } else {
-                (
-                    "Welch t-test".to_string(),
-                    t_test_pvalue(sample_a, sample_b, false),
-                )
-            };
-            let effect_size = if non_parametric {
-                cliffs_delta(sample_a, sample_b)
-            } else {
-                cohen_d(sample_a, sample_b)
-            };
+            let (test_used, p_value, effect_size) =
+                pair_statistics(&groups[left], &groups[right], non_parametric, equal_var);
             rows.push((
-                labels[left].clone(),
-                labels[right].clone(),
+                &labels[left],
+                &labels[right],
                 test_used,
                 p_value,
                 effect_size,
@@ -463,9 +475,9 @@ fn pairwise_stats(
     let mut out: Vec<PyObject> = Vec::with_capacity(rows.len());
     for (idx, row) in rows.iter().enumerate() {
         let dict = PyDict::new_bound(py);
-        dict.set_item("group_a", &row.0)?;
-        dict.set_item("group_b", &row.1)?;
-        dict.set_item("test_used", &row.2)?;
+        dict.set_item("group_a", row.0)?;
+        dict.set_item("group_b", row.1)?;
+        dict.set_item("test_used", row.2)?;
         dict.set_item("p_value", row.3)?;
         dict.set_item("effect_size", row.4)?;
         dict.set_item("adjusted_p_value", adjusted[idx])?;
@@ -482,6 +494,7 @@ fn _metroliza_comparison_stats_native(_py: Python<'_>, m: &Bound<'_, PyModule>) 
         "METROLIZA_PRODUCT_VERSION",
         env!("METROLIZA_NATIVE_PRODUCT_VERSION"),
     )?;
+    m.add("SUPPORTS_PAIR_SEED_OFFSETS", true)?;
     m.add_function(wrap_pyfunction!(bootstrap_percentile_ci, m)?)?;
     m.add_function(wrap_pyfunction!(bootstrap_percentile_ci_batch, m)?)?;
     m.add_function(wrap_pyfunction!(pairwise_stats, m)?)?;
@@ -490,7 +503,36 @@ fn _metroliza_comparison_stats_native(_py: Python<'_>, m: &Bound<'_, PyModule>) 
 
 #[cfg(test)]
 mod tests {
-    use super::mann_whitney_pvalue;
+    use super::{cliffs_delta, mann_whitney_pvalue, pair_seed, pair_statistics};
+
+    #[test]
+    fn advance_seed_offsets_only_the_requested_batch_and_checks_overflow() {
+        assert_eq!(pair_seed(42, 0, true), Some(42));
+        assert_eq!(pair_seed(42, 2, true), Some(44));
+        assert_eq!(pair_seed(42, 2, false), Some(42));
+        assert_eq!(pair_seed(u64::MAX, 1, false), Some(u64::MAX));
+        assert_eq!(pair_seed(u64::MAX, 1, true), None);
+    }
+
+    #[test]
+    fn insufficient_n_has_neither_p_value_nor_effect_in_either_order() {
+        let valid = &[1.0, 2.0];
+        for short in [&[][..], &[3.0][..]] {
+            for (a, b) in [(short, &valid[..]), (&valid[..], short)] {
+                assert_eq!(cliffs_delta(a, b), None);
+                for rank in [false, true] {
+                    assert_eq!(
+                        pair_statistics(a, b, rank, false),
+                        ("insufficient_n", None, None)
+                    );
+                }
+            }
+        }
+        let (name, p, effect) = pair_statistics(valid, &[3.0, 4.0], true, false);
+        assert_eq!(name, "Mann-Whitney U");
+        assert!(p.is_some());
+        assert_eq!(effect, Some(-1.0));
+    }
 
     #[test]
     fn mann_whitney_matches_scipy_exact_for_small_untied_samples() {

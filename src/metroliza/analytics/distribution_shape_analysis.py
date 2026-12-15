@@ -283,10 +283,12 @@ def _build_profile_rows(metric, numeric_by_group, *, fit_cache=None, fit_policy=
     )
 
 
-def _build_pairwise_comparison_rows(metric, numeric_by_group, *, alpha=0.05, correction_method='holm', weak_fit_present=False):
+def _build_pairwise_comparison_rows(metric, numeric_by_group, *, alpha=0.05, correction_method='holm',
+                                    weak_fit_present=False, comparison_pairs=None):
     pairwise_rows = []
     raw_p_values = []
-    for group_a, group_b in combinations(sorted(numeric_by_group), 2):
+    pairs = combinations(sorted(numeric_by_group), 2) if comparison_pairs is None else comparison_pairs
+    for group_a, group_b in pairs:
         sample_a = numeric_by_group[group_a]
         sample_b = numeric_by_group[group_b]
         test_used = 'Kolmogorov-Smirnov (2-sample)'
@@ -398,9 +400,13 @@ def compute_distribution_difference(
     correction_method='holm',
     fit_cache=None,
     fit_policy=None,
+    comparison_pairs=None,
 ):
+    """Run shape tests on the accepted family, or all pairs for standalone callers."""
     numeric_by_group = {name: _clean_numeric(grouped_values[name]) for name in sorted(grouped_values)}
     profile_rows = _build_profile_rows(metric, numeric_by_group, fit_cache=fit_cache, fit_policy=fit_policy)
+    if comparison_pairs is not None and not comparison_pairs:
+        return {'profile_rows': profile_rows, 'omnibus_row': None, 'pairwise_rows': []}
     weak_fit_present = any(row['_fit_quality'] in {'weak', 'unreliable', ''} for row in profile_rows)
     pairwise_rows = _build_pairwise_comparison_rows(
         metric,
@@ -408,6 +414,7 @@ def compute_distribution_difference(
         alpha=alpha,
         correction_method=correction_method,
         weak_fit_present=weak_fit_present,
+        comparison_pairs=comparison_pairs,
     )
     omnibus_row = _build_omnibus_result(metric, numeric_by_group, profile_rows, pairwise_rows, alpha=alpha)
     return {
