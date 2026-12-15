@@ -541,6 +541,9 @@ class MainWindow(QMainWindow):
         self.file_menu.addAction("Restore database copy…", self._launch_database_restore)
         self.choose_report_folder_action = self.file_menu.addAction("Choose report folder…", self._choose_report_folder)
         self.save_workspace_action = self.file_menu.addAction("Save workspace…", self._save_workspace_file)
+        self.workspace_context.workspace_dirty_changed.connect(
+            lambda dirty: self.save_workspace_action.setText("Save workspace… *" if dirty else "Save workspace…")
+        )
         self.open_workspace_action = self.file_menu.addAction("Open workspace…", self._open_workspace_file)
         self.file_menu.addAction("Analysis history…", self._open_analysis_history)
         self.verify_bundle_action = self.file_menu.addAction(self.tr("Verify results bundle…"), self._verify_bundle)

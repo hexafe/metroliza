@@ -67,7 +67,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "6c0644c4f1a720fcb3ddfdcbe7873d4386867da0cc35446e22932acdec638cf7",
+      "fingerprint": "f604f045076d129a3248f6164497c1e1312834a023f046788e902a283ea65533",
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_data_thread.py",
       "owner": "Security review",
@@ -76,7 +76,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "0fd15b2966199c7e1e45be20d6333843139e62b49a0946434a7185ff573ba931",
+      "fingerprint": "c0d08d9fcb9fb3418e9f9577249f85431d8feadfd51b9a82bf9f830635e83690",
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_data_thread.py",
       "owner": "Security review",
@@ -742,7 +742,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "12d8a04aedda4d025267e9973a4e75346e6e120adb11344ec25a05eb5038ee2f",
+      "fingerprint": "695177dd5608119e267560df9aacec0896582c2c316b597416f2bc49b073999d",
       "test_id": "B608",
       "path": "src/metroliza/reports/report_query_service.py",
       "owner": "Security review",
@@ -751,7 +751,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "660d5a270e344032305460527a1b575f9d9ac8943eab25600e0ea89235186c96",
+      "fingerprint": "0f93692f5dc31065fac7f9b8828f9ef2d46252e8aabc80596dc329f392e84a68",
       "test_id": "B608",
       "path": "src/metroliza/reports/report_query_service.py",
       "owner": "Security review",
@@ -760,7 +760,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "eb3a117e6a54079f58f24323bf39be163219ee433f3afda6f5400b74f0df42af",
+      "fingerprint": "a1e1b007d74efc11904f4f09d3f70cf91fcf0839c2d5c9523a39b32a120e41aa",
       "test_id": "B608",
       "path": "src/metroliza/reports/report_query_service.py",
       "owner": "Security review",
@@ -769,7 +769,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "e3788013284ea5da942f0359c79dcf67256ca858cc5757d7a8e91a971e8e19a4",
+      "fingerprint": "58dad038baec1c5b2eacf1f770dd55633b56c275e776fea98ff335ac257b45cf",
       "test_id": "B608",
       "path": "src/metroliza/reports/report_query_service.py",
       "owner": "Security review",
@@ -778,7 +778,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "9dd5fb3a1f798070040054b11317575806e38d251792bc49824fa862c1eec998",
+      "fingerprint": "e26fc5966c11400cadbefd6c3fb71b2d3b924eed79f06d28a4f09a8c09f386b0",
       "test_id": "B608",
       "path": "src/metroliza/reports/report_query_service.py",
       "owner": "Security review",
@@ -796,7 +796,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "15c143073b16d809a2c41f3a00037e416e486da8c2db14478a101ed965fcd1c9",
+      "fingerprint": "e44a268a64bd66a3bfd3a139d0844404c92e5ecd78866b620abefd15325a69f5",
       "test_id": "B608",
       "path": "src/metroliza/reports/report_query_service.py",
       "owner": "Security review",
@@ -1381,7 +1381,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "95e5d373dfd5f6a936bbb519f44dbcbf59d88a3111becc89fe8419494fdaf69b",
+      "fingerprint": "6d4374b9230569fa43fa93c8f0fc3734c69c403e4f1412db1695539807cd9f12",
       "test_id": "B608",
       "path": "src/metroliza/reports/report_query_service.py",
       "owner": "Security review",
@@ -1480,7 +1480,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "cdf95c4dbba5badf566a0ff164ab8371e56f42e6a650f8854a0029d05ac0e0d4",
+      "fingerprint": "058557c78213f514d8af158b5179e2da9c44c532521cf41e2c07fd7fa541275e",
       "test_id": "B608",
       "path": "src/metroliza/exporting/report_export_context.py",
       "owner": "Security review",
@@ -1489,7 +1489,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "a4ad7650b89ced7aba974e118ef28a6420fd01afa9f67037289774589f1b1616",
+      "fingerprint": "c6c156bb00186ced342448ca783c73be261ddb26caacbb8cbe642840c9fc6246",
       "test_id": "B608",
       "path": "src/metroliza/exporting/report_export_context.py",
       "owner": "Security review",
@@ -1521,6 +1521,15 @@
       "path": "src/metroliza/recipes/report_baseline.py",
       "owner": "Security review",
       "rationale": "_selected_rows: query is the measurement filter query produced by build_measurement_filter_query from the validated recipe filter state (the same builder the Reports export and grouping paths use); it is embedded as a subquery of validated builder output (filter values stay bound parameters inside the builder), and the row limit is bound as a parameter.",
+      "expires_on": "2027-04-30"
+    },
+    {
+      "repository": "metroliza",
+      "fingerprint": "af1a90ba7eec5a13ef9d7e638e57f4e14ebaf0c4e8671206b35e39bb8cf62058",
+      "test_id": "B608",
+      "path": "src/metroliza/reports/report_query_service.py",
+      "owner": "Security review",
+      "rationale": "require_export_columns: selection is the export filter query already accepted by the Reports export path (the same input build_grouping_query wraps), or build_measurement_export_query when absent; it is wrapped as a subquery with LIMIT 0 on a read-only connection to read column names only, and requested column names are compared in Python, never interpolated.",
       "expires_on": "2027-04-30"
     }
   ]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date
 import sqlite3
 
@@ -504,6 +504,18 @@ def build_report_overview_query(filter_query=None):
         "has_nok, nok_count, file_name, directory_path, absolute_path, sha256"
     )
     return _build_select_from_view(select_clause, _REPORT_OVERVIEW_VIEW, filter_query)
+
+
+def require_export_columns(connection, selection, columns):
+    """Check projection names before SQLite can treat absent quoted names as literals."""
+    query = _normalize_sql_query(selection) or build_measurement_export_query()
+    with closing(connection.execute(f"SELECT * FROM ({query}) LIMIT 0")) as cursor:
+        names = [entry[0].upper() for entry in cursor.description]
+    # SQLite disambiguates repeated names in a subquery by adding :1, :2, ...
+    unavailable = [column for column in dict.fromkeys(columns)
+                   if column not in names or any(name.startswith(column + ":") for name in names)]
+    if unavailable:
+        raise ValueError(f"Missing or ambiguous source columns: {', '.join(unavailable)}.")
 
 
 def build_grouping_query(filter_query=None):

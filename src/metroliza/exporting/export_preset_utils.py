@@ -1,6 +1,13 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
 import json
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from metroliza.reports.report_grouping_rules import ReportGroupingSource
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +101,140 @@ def resolve_export_preset_id(preset_id):
 def build_export_options_for_preset(preset_id):
     normalized = resolve_export_preset_id(preset_id)
     return dict(_EXPORT_PRESET_DEFINITIONS[normalized]['options'])
+
+
+@dataclass(frozen=True)
+class ExportPresetPreview:
+    """Blocking conflicts and presentation limits for the exact proposed settings."""
+
+    conflicts: tuple[str, ...] = ()
+    notices: tuple[str, ...] = ()
+    grouping: ReportGroupingSource | None = None
+
+    def feedback(self, *, attempted=False):
+        if self.conflicts:
+            prefix = "Preset not applied. " if attempted else "Incompatible preset. "
+            return prefix + " ".join((*self.conflicts, *self.notices))
+        if self.notices:
+            return ("Preset applied. " if attempted else "") + " ".join(self.notices)
+        return ""
+
+    def apply(self, install, workspace_context):
+        """Install all validated options together or leave the active draft untouched."""
+        if self.conflicts:
+            return False
+        install(self.grouping)
+        if workspace_context is not None:
+            workspace_context.mark_preset_changed()
+        return True
+
+
+def _supported_columns(columns, conflicts):
+    from metroliza.reports.report_grouping_rules import GROUPING_COLUMNS
+
+    seen = set()
+    for column in columns:
+        if column not in GROUPING_COLUMNS:
+            conflicts.append(f"Unsupported grouping column {column}.")
+        elif column in seen:
+            conflicts.append(f"Duplicate grouping column {column}.")
+        seen.add(column)
+    return tuple(dict.fromkeys(column for column in columns if column in GROUPING_COLUMNS))
+
+
+def typed_preset_conflicts(preset_id, typed_filter):
+    if typed_filter and preset_id != EXPORT_PRESET_FAST_DIAGNOSTICS:
+        return ("Typed filters require Main plots.",)
+    return ()
+
+
+def read_preset_source(profile, database, filter_query, columns):
+    """Read only the source-dependent part of a preview, with no widget access."""
+    import sqlite3
+    from metroliza.reports.db import sqlite_readonly_connection_scope
+    from metroliza.reports.report_grouping_rules import ReportGroupingSource, preview_column_grouping
+    from metroliza.reports.report_query_service import require_export_columns
+
+    # Date sorting also uses the sample number as its stable tie breaker.
+    sort = ("DATE", "SAMPLE_NUMBER") if profile.sorting_parameter.strip().lower() == "date" else ("SAMPLE_NUMBER",)
+    operation = f"group by {', '.join(columns)}" if columns else f"sort by {', '.join(sort)}"
+    try:
+        if columns:
+            if database:
+                source = ReportGroupingSource.capture(database, filter_query)
+                return ExportPresetPreview(grouping=preview_column_grouping(columns, source, sort_columns=sort))
+            raise ValueError("Select a Reports database first.")
+        # A chart-only profile can be configured before choosing an input.
+        if database and Path(database).is_file():
+            with sqlite_readonly_connection_scope(str(database), timeout_s=0.10) as connection:
+                require_export_columns(connection, filter_query, sort)
+    except (OSError, sqlite3.Error):
+        return ExportPresetPreview((f"Cannot {operation}. The Reports projection is unavailable.",))
+    except ValueError as exc:
+        return ExportPresetPreview((f"Cannot {operation}. {exc}",))
+    return ExportPresetPreview()
+
+
+def _target_notices(profile, html_only, grouped):
+    notices = []
+    if html_only:
+        if profile.local_html:
+            notices.append("Optional HTML cannot create a second dashboard in HTML-only mode.")
+        if profile.hide_ok_results:
+            notices.append("Hide OK results only affects workbook columns.")
+        if profile.industrial_context:
+            notices.append("The industrial context worksheet requires a workbook.")
+        if profile.export_type.strip().lower() != "line":
+            notices.append("The chart type only affects workbook measurement charts.")
+    elif grouped and not profile.local_html:
+        notices.append("Grouping requires HTML even though optional HTML is off.")
+    elif profile.base_preset == EXPORT_PRESET_FAST_DIAGNOSTICS and not profile.local_html:
+        notices.append("Violin minimum and summary scale are retained for extended plots or an HTML dashboard.")
+    return tuple(notices)
+
+
+def _option_conflicts(profile, typed_filter, rule_grouping, grouped, conflicts):
+    columns = profile.grouping_columns
+    html_only = profile.base_preset == EXPORT_PRESET_HTML_DASHBOARD_ONLY
+    if profile.google_sheets and html_only:
+        conflicts.append("Google Sheets requires a workbook and cannot be used with HTML only.")
+    conflicts.extend(typed_preset_conflicts(profile.base_preset, typed_filter))
+    if typed_filter and profile.local_html:
+        conflicts.append("Optional HTML is unavailable with typed filters.")
+    if columns and grouped:
+        conflicts.append(f"Clear the current grouping before grouping by {', '.join(columns)}.")
+    if columns or rule_grouping or typed_filter:
+        if profile.google_sheets:
+            conflicts.append("Google Sheets is unavailable with rule grouping or typed filters.")
+        if profile.industrial_context:
+            conflicts.append("Industrial context is unavailable with rule grouping or typed filters.")
+
+
+def preview_export_preset(profile, *, database, filter_query, whole_database=True,
+                          typed_filter=False, rule_grouping=False, grouped=False,
+                          editors_open=False, unknown_options=(), source_reader=read_preset_source):
+    """Check all independent incompatibilities before admitting any mutation."""
+    conflicts = list(unknown_options)
+    try:
+        profile.validate()
+    except ValueError as exc:
+        return ExportPresetPreview((*conflicts, str(exc)))
+    _option_conflicts(profile, typed_filter, rule_grouping, grouped, conflicts)
+    columns = profile.grouping_columns
+    html_only = profile.base_preset == EXPORT_PRESET_HTML_DASHBOARD_ONLY
+    supported = _supported_columns(columns, conflicts)
+    eligible = whole_database and not typed_filter
+    source = None
+    if supported and (not eligible or editors_open):
+        conflicts.append(f"Grouping by {', '.join(supported)} requires Whole database without a typed filter or open scope editors.")
+    elif eligible:
+        result = source_reader(profile, database, filter_query, supported)
+        if result is None:  # Asynchronous reader has not completed yet.
+            return None
+        conflicts.extend(result.conflicts)
+        source = result.grouping
+    notices = _target_notices(profile, html_only, grouped or bool(columns))
+    return ExportPresetPreview(tuple(conflicts), notices, source if not conflicts else None)
 
 
 def load_export_dialog_config(config_path):

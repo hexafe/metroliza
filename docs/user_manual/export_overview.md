@@ -195,10 +195,28 @@ current options until you apply the replacement. Import matches names regardless
 of case or Unicode composition, and keeps the existing name when it finds one
 match. If more than one saved name matches, rename the incoming profile and retry.
 
-The file carries chart options and output choices, including the Google Sheets
-checkbox. Applying the profile sets the checkbox. Google conversion runs when you
-start an export with that option. Workspace files and source data are managed
-separately, along with paths, filters, grouping, and credentials.
+The profile carries chart options and output choices, including the Google Sheets
+checkbox. Excel, the HTML dashboard and the workbook sent for Google conversion
+use the same analysis settings, including sort order and chart limits. Conversion
+runs only when you start an export with that option. An HTML-only profile cannot
+request Google conversion because there is no workbook to send.
+
+Version 2 profiles can also carry an ordered list of grouping columns. The supported
+names are `REFERENCE`, `PART_NAME`, `REVISION`, `TEMPLATE_VARIANT`, `SAMPLE_NUMBER`
+and `DATE`. Export checks these against the current selection and previews the
+number of groups and reports. Use **Whole database** and local Excel or HTML,
+without a typed filter or industrial context. Clear existing grouping first.
+The preview supports up to 2,000 reports and 12 groups. If the selection changes,
+review the refreshed preview and apply again.
+
+Version 1 profiles open automatically with no grouping columns, preserving your
+current grouping. Files from a newer, unsupported version are refused. If the
+preview lists an incompatibility, applying leaves the current settings intact.
+Restrictions that affect only presentation, such as a workbook-only chart
+choice, remain visible after applying.
+
+Profiles stay separate from workspace files, paths, filters, manual group
+assignments, measurement values and credentials.
 
 If a saved profile is invalid or uses an unsupported version, Export explains why it was skipped.
 You can still apply valid profiles. Use a compatible Metroliza version to open profiles saved in a

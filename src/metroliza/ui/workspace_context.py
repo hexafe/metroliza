@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TypeAlias
 
 from PyQt6.QtCore import QObject, pyqtSignal
+
+from metroliza.app.workspace_session import WorkspaceEditTracker
 
 
 PathInput: TypeAlias = str | os.PathLike[str] | None
@@ -19,6 +21,7 @@ class WorkspaceField(str, Enum):
 
     SOURCE_DIRECTORY = "source_directory"
     DATABASE_FILE = "database_file"
+    EXPORT_PRESET = "export_preset"
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +31,7 @@ class WorkspaceSnapshot:
     version: int = 0
     source_directory: str | None = None
     database_file: str | None = None
+    preset_revision: int = 0
 
     def changed_fields(self, previous: WorkspaceSnapshot) -> frozenset[WorkspaceField]:
         changed: set[WorkspaceField] = set()
@@ -35,13 +39,18 @@ class WorkspaceSnapshot:
             changed.add(WorkspaceField.SOURCE_DIRECTORY)
         if self.database_file != previous.database_file:
             changed.add(WorkspaceField.DATABASE_FILE)
+        if self.preset_revision != previous.preset_revision:
+            changed.add(WorkspaceField.EXPORT_PRESET)
         return frozenset(changed)
 
 
-class WorkspaceContext(QObject):
+class WorkspaceContext(QObject, WorkspaceEditTracker):
     """Own workspace state and emit one coherent snapshot per real change."""
 
     snapshot_changed = pyqtSignal(object, object)
+    dirty_changed = pyqtSignal(bool)
+    workspace_dirty_changed = pyqtSignal(bool)
+    preset_dirty_changed = pyqtSignal(bool)
     source_directory_changed = pyqtSignal(object, int)
     database_file_changed = pyqtSignal(object, int)
 
@@ -62,6 +71,24 @@ class WorkspaceContext(QObject):
     @property
     def snapshot(self) -> WorkspaceSnapshot:
         return self._snapshot
+
+    def mark_saved(self, snapshot: WorkspaceSnapshot) -> None:
+        """Workspace files acknowledge locations only, even if Export is open."""
+        if self._locations_saved(snapshot.version, self._snapshot.version):
+            self.workspace_dirty_changed.emit(False)
+            if not self.is_dirty:
+                self.dirty_changed.emit(False)
+
+    def mark_preset_saved(self, snapshot: WorkspaceSnapshot) -> None:
+        if self._preset_saved(snapshot, self._snapshot):
+            self.preset_dirty_changed.emit(False)
+            if not self.is_dirty:
+                self.dirty_changed.emit(False)
+
+    def mark_preset_changed(self, *, stored=False) -> WorkspaceSnapshot:
+        """A stored profile revision does not change the active draft's save state."""
+        return self._publish(replace(self._snapshot, preset_revision=self._snapshot.preset_revision + 1),
+                             stored=stored)
 
     def update(
         self,
@@ -88,12 +115,20 @@ class WorkspaceContext(QObject):
         ):
             return previous
 
-        current = WorkspaceSnapshot(
-            version=previous.version + 1,
-            source_directory=next_source,
-            database_file=next_database,
-        )
+        return self._publish(replace(previous, source_directory=next_source, database_file=next_database))
+
+    def _publish(self, snapshot: WorkspaceSnapshot, *, stored=False) -> WorkspaceSnapshot:
+        previous = self._snapshot
+        was_dirty = self.is_dirty
+        current = replace(snapshot, version=previous.version + 1)
         self._snapshot = current
+        if current.preset_revision != previous.preset_revision:
+            if self._preset_edited(stored=stored):
+                self.preset_dirty_changed.emit(True)
+        elif self._locations_edited(current.version):
+            self.workspace_dirty_changed.emit(True)
+        if not was_dirty and self.is_dirty:
+            self.dirty_changed.emit(True)
         self.snapshot_changed.emit(current, previous)
         if current.source_directory != previous.source_directory:
             self.source_directory_changed.emit(current.source_directory, current.version)

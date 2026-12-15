@@ -276,7 +276,7 @@ def test_export_skips_unreadable_profiles_and_keeps_supported_settings(monkeypat
     store.save(valid)
     settings = QSettings(str(store.path), QSettings.Format.IniFormat)
     settings.setValue("export_options_v1/broken", '{"name":"private profile contents",')
-    settings.setValue("export_options_v2/unsupported", "private future contents")
+    settings.setValue("export_options_v3/unsupported", "private future contents")
     settings.sync()
     before = store.path.read_bytes()
 
@@ -338,7 +338,7 @@ def test_portable_export_profile_menu_roundtrip_previews_without_applying(monkey
         assert export_action.isEnabled()
         export_action.trigger()
         assert profiles.read_export_option_profile(outgoing) == profile
-        assert json.loads(outgoing.read_text(encoding="utf-8"))["version"] == 1
+        assert json.loads(outgoing.read_text(encoding="utf-8"))["version"] == 2
         assert source.name not in outgoing.read_text() and output.name not in outgoing.read_text()
         dialog.apply_preset_button.click()
         assert dialog.export_type_combobox.currentText() == "Scatter"
@@ -538,6 +538,7 @@ def test_export_profile_store_restores_pending_replacement_on_failed_sync(monkey
     settings = store._settings()
     statuses = iter((profiles.QSettings.Status.NoError, profiles.QSettings.Status.AccessError))
     failed_settings = types.SimpleNamespace(
+        childGroups=settings.childGroups, contains=settings.contains,
         beginGroup=settings.beginGroup, value=settings.value, setValue=settings.setValue,
         remove=settings.remove, status=lambda: next(statuses), sync=lambda: None,
     )
@@ -551,9 +552,9 @@ def test_export_profile_store_restores_pending_replacement_on_failed_sync(monkey
 
 
 @pytest.mark.parametrize(("mutation", "message"), [
-    (lambda raw: raw.replace(b'"version": 1', b'"version": 2'), "Unsupported export profile version"),
-    (lambda raw: raw.replace(b'"version": 1', b'"version": true'), "Unsupported export profile version"),
-    (lambda raw: raw.replace(b'"version": 1', b'"version": 1, "version": 1'), "duplicate JSON field"),
+    (lambda raw: raw.replace(b'"version": 2', b'"version": 3'), "Unsupported export profile version"),
+    (lambda raw: raw.replace(b'"version": 2', b'"version": true'), "Unsupported export profile version"),
+    (lambda raw: raw.replace(b'"version": 2', b'"version": 2, "version": 2'), "duplicate JSON field"),
     (lambda raw: raw.replace(b'"profile": {', b'"unknown": false, "profile": {'), "Expected a Metroliza"),
     (lambda raw: raw.replace(b'"profile": {', b'"profile": {"google_sheets": false,'), "duplicate JSON field"),
     (lambda raw: raw.replace(b'"profile": {', b'"profile": {"source_path": "private.db",'), "supported settings"),

@@ -31,6 +31,7 @@ class WorkspaceFiles(QObject):
         self.task = None
         self.save_action = window.save_workspace_action
         self.open_action = window.open_workspace_action
+        self.saving_snapshot = None
         self.context_at_open = None
         self.filter_at_open = None
         self.session = WorkspaceSession()
@@ -71,8 +72,9 @@ class WorkspaceFiles(QObject):
             return
         if consents is None:
             return
+        snapshot = self.window.workspace_context.snapshot
         try:
-            config = self._configuration()
+            config = self._configuration(snapshot)
         except ValueError as exc:
             self._error(str(exc))
             return
@@ -87,10 +89,10 @@ class WorkspaceFiles(QObject):
         ):
             self._error("Select the Reports database again before saving its grouping draft.")
             return
+        self.saving_snapshot = snapshot
         self._start(write_workspace, self._saved, path, config, consents, binding)
 
-    def _configuration(self):
-        snapshot = self.window.workspace_context.snapshot
+    def _configuration(self, snapshot):
         draft = self.window.report_grouping_draft
         selection = self._report_filter_for_save(snapshot.database_file)
         options = None
@@ -108,7 +110,7 @@ class WorkspaceFiles(QObject):
     @property
     def dirty(self):
         try:
-            config = self._configuration()
+            config = self._configuration(self.window.workspace_context.snapshot)
         except ValueError:
             config = None
         return self.session.is_dirty(config)
@@ -119,6 +121,7 @@ class WorkspaceFiles(QObject):
         self.window._refresh_recent_menus()
 
     def _saved(self, session):
+        self.window.workspace_context.mark_saved(self.saving_snapshot)
         self._remember(session)
         notice = " Newer changes are unsaved." if self.dirty else ""
         self.window.statusBar().showMessage(f"Workspace saved to {session.filename}.{notice}", 8000)
@@ -276,6 +279,9 @@ class WorkspaceFiles(QObject):
                 notice += " Results may differ. Save the workspace to keep the current input identities and locations."
             elif session.dirty:
                 notice += " Save the workspace to keep relinked locations."
+            else:
+                context = self.window.workspace_context
+                context.mark_saved(context.snapshot)
             self.window.statusBar().showMessage(f"Workspace restored. {notice}".strip(), 8000)
 
     def _can_restore_filter(self, database, binding):
