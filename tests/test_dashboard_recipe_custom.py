@@ -89,9 +89,8 @@ def test_custom_keeps_visible_recipe_except_for_the_edit(kind, theme, edit):
         for source, trace in zip(chart["data"], before["data"], strict=True):
             for key in ("name", "x", "y", "customdata"):
                 assert trace.get(key) == source.get(key)
-            if trace["mode"] == "markers" and trace["name"] != "POPULATION":
-                if edit == "marker-size" or (edit == "element-marker-size" and trace["name"] == "B"):
-                    trace["marker"]["size"] = 13
+            if edit == "element-marker-size" and trace["name"] == "B":
+                trace["marker"]["size"] = 13
             if edit == "stat-width" and trace["name"] == "Mean=2":
                 trace["line"]["width"] = 4
         assert after == before, recipe
@@ -132,3 +131,50 @@ def test_custom_uses_theme_at_edit_time_and_keeps_later_individual_edits(kind):
     expected["data"][1]["marker"]["size"] = 14
     expected["data"][1]["opacity"] = 0.55
     assert result["custom"] == expected
+
+
+@pytest.mark.parametrize("kind", ["csv", "reports"])
+@pytest.mark.parametrize("recipe, focus_size", [("colorblind_distinct", 9), ("custom", 8.5)])
+def test_base_marker_edit_preserves_comparison_focus(kind, recipe, focus_size):
+    chart = _chart()
+    result = _runtime(
+        """
+        const chart = CHART, slider = {};
+        document.getElementById = id => id === 'dashboard-visual-marker-size' ? slider : null;
+        const focusSize = state => applyDashboardVisualsToPlotlySpec(clonePlotlySpec(chart), state)
+          .data.find(trace => trace.name === 'A').marker.size;
+        setDashboardVisualState(applyVisualRecipe(RECIPE));
+        const before = focusSize(dashboardVisualState);
+        slider.value = '5';
+        setDashboardVisualState(collectVisualStateFromControls());
+        const savedState = readStoredVisualState();
+        output({before, base: savedState.marker_size, focus: savedState.comparison_focus.marker_size,
+                after: focusSize(savedState)});
+        """.replace("CHART", json.dumps(chart)).replace("RECIPE", json.dumps(recipe)),
+        page=_page(kind, chart),
+    )
+    assert result["base"] == 5
+    assert result["before"] == focus_size
+    assert result["after"] == result["focus"] == focus_size
+
+
+@pytest.mark.parametrize("kind", ["csv", "reports"])
+@pytest.mark.parametrize("control, field, value", [
+    ("anchor", "anchor_color", "#2468ac"),
+    ("gradient-spread", "gradient_spread", "wide"),
+])
+def test_gradient_edit_keeps_highlight_mode(kind, control, field, value):
+    state = _runtime(
+        """
+        const input = {closest: () => null};
+        document.getElementById = id => id === 'dashboard-visual-' + CONTROL ? input : null;
+        setDashboardVisualState(applyVisualRecipe('highlight_gradient'));
+        input.value = VALUE;
+        setDashboardVisualState(collectVisualStateFromControls());
+        output(readStoredVisualState());
+        """.replace("CONTROL", json.dumps(control)).replace("VALUE", json.dumps(value)),
+        page=_page(kind, _chart()),
+    )
+    assert state["recipe"] == "custom"
+    assert state["palette_mode"] == "highlight_gradient"
+    assert state[field] == value

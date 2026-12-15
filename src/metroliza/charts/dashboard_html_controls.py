@@ -2496,11 +2496,7 @@ def render_dashboard_visual_runtime_js(
           state.palette_mode = previous.palette_mode;
         }}
         state.distinguish = valueOf('dashboard-visual-distinguish', state.distinguish);
-        const markerSize = Number(valueOf('dashboard-visual-marker-size', state.marker_size));
-        if (markerSize !== state.marker_size) {{
-          state.marker_size = markerSize;
-          state.comparison_focus.marker_size = markerSize;
-        }}
+        state.marker_size = Number(valueOf('dashboard-visual-marker-size', state.marker_size));
         state.stat_lines.width = Number(valueOf('dashboard-visual-stat-width', state.stat_lines.width));
         const statAccent = document.getElementById('dashboard-visual-stat-accent');
         if (statAccent) state.stat_lines.accent_by_stat = Boolean(statAccent.checked);
