@@ -50,7 +50,8 @@ def test_portable_alias_file_publishes_only_effective_name_and_scope_fields(tmp_
     assert count == 2
     assert json.loads(data) == {
         'format': 'metroliza.characteristic_aliases',
-        'version': 1,
+        'version': 2,
+        'precedence': ['reference', 'global'],
         'mappings': [
             {'alias_name': '=1+1', 'canonical_name': 'Średnica', 'scope_type': 'global', 'scope_value': None},
             {'alias_name': '=1+1', 'canonical_name': 'Lokalna', 'scope_type': 'reference', 'scope_value': 'R1'},

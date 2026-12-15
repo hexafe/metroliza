@@ -1210,7 +1210,10 @@ def _create_workspace_reports(tmp_path, name, references):
 
 
 def _click_rule_button(editor, label):
-    next(button for button in editor.findChildren(QPushButton) if button.text() == label).click()
+    button = next(button for button in editor.findChildren(QPushButton) if button.text() == label)
+    button.click()
+    if label == "Preview":
+        wait_until(QApplication.instance(), button.isEnabled)
 
 
 def _edit_workspace_grouping(app, export, action):

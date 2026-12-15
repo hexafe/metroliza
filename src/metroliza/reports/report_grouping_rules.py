@@ -9,6 +9,7 @@ import re
 import sqlite3
 from time import monotonic
 from unicodedata import normalize
+from uuid import uuid4
 
 from metroliza.reports.db import sqlite_readonly_connection_scope
 from metroliza.reports.report_query_service import build_grouping_query, build_measurement_export_query
@@ -24,7 +25,8 @@ from metroliza.shared.typed_filter import (
 )
 
 
-PRESET_VERSION = 1
+PRESET_VERSION = 2
+_GROUPING_POLICY = {"overlap": "reject", "unassigned": "confirm_population"}
 MAX_PRESET_BYTES = 64 * 1024
 MAX_GROUPS = 12
 MAX_REPORTS = 2_000
@@ -105,9 +107,70 @@ class ReportGroupingPreset:
             names.add(label)
 
 
+@dataclass(frozen=True)
+class _DraftGroup:
+    """Editable fields may be incomplete until the draft is validated."""
+
+    group_id: str
+    label: str
+    color: str
+    expression: str
+
+
+class ReportGroupingDraft:
+    """Ordered, editor-local definitions. Only validated snapshots can be saved or previewed."""
+
+    def __init__(self, preset: ReportGroupingPreset | None = None):
+        self._groups = [
+            _DraftGroup(rule.group_id, rule.label, rule.color, rule.expression)
+            for rule in (preset.rules if preset is not None else ())
+        ]
+
+    @property
+    def groups(self) -> tuple[_DraftGroup, ...]:
+        return tuple(self._groups)
+
+    def _index(self, group_id: str) -> int:
+        for index, group in enumerate(self._groups):
+            if group.group_id == group_id:
+                return index
+        raise ValueError("This group is no longer in the draft.")
+
+    def add_group(self, label: str, color: str, expression: str) -> str:
+        if len(self._groups) >= MAX_GROUPS:
+            raise ValueError(f"A preset can have up to {MAX_GROUPS} groups.")
+        group = _DraftGroup(uuid4().hex, label, color, expression)
+        self._groups.append(group)
+        return group.group_id
+
+    def edit_group(self, group_id: str, *, label: str | None = None, color: str | None = None,
+                   expression: str | None = None) -> None:
+        index = self._index(group_id)
+        group = self._groups[index]
+        self._groups[index] = _DraftGroup(
+            group_id, group.label if label is None else label, group.color if color is None else color,
+            group.expression if expression is None else expression,
+        )
+
+    def move_group(self, group_id: str, position: int) -> None:
+        if type(position) is not int or not 0 <= position < len(self._groups):
+            raise ValueError("Choose a position within the grouping draft.")
+        self._groups.insert(position, self._groups.pop(self._index(group_id)))
+
+    def remove_group(self, group_id: str) -> None:
+        del self._groups[self._index(group_id)]
+
+    def snapshot(self, name: str) -> ReportGroupingPreset:
+        return ReportGroupingPreset(name.strip(), tuple(
+            ReportGroupRule(group.group_id, group.label.strip(), group.color.strip(), group.expression.strip())
+            for group in self._groups
+        ))
+
+
 def dump_grouping_preset(preset: ReportGroupingPreset) -> bytes:
     document = {
         "version": PRESET_VERSION,
+        "policy": _GROUPING_POLICY,
         "name": preset.name,
         "groups": [{
             "id": rule.group_id,
@@ -145,6 +208,22 @@ def _decode_rule(raw):
     return rule
 
 
+def _validate_preset_schema(document):
+    if type(document) is not dict:
+        raise ValueError("This file is not a supported grouping preset.")
+    version = document.get("version")
+    if type(version) is not int or version not in (1, PRESET_VERSION):
+        raise ValueError("This grouping preset version is unsupported.")
+    fields = {"version", "name", "groups"}
+    # Version 1 used these same rules implicitly. Never migrate consent to assign rows.
+    if version == PRESET_VERSION:
+        fields.add("policy")
+        if document.get("policy") != _GROUPING_POLICY:
+            raise ValueError("This grouping preset has an unsupported assignment policy.")
+    if set(document) != fields:
+        raise ValueError("This grouping preset contains unsupported fields.")
+
+
 def load_grouping_preset(raw: bytes) -> ReportGroupingPreset:
     if len(raw) > MAX_PRESET_BYTES:
         raise ValueError("The grouping preset exceeds the 64 KiB limit.")
@@ -152,10 +231,7 @@ def load_grouping_preset(raw: bytes) -> ReportGroupingPreset:
         document = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("Open a valid UTF-8 grouping preset JSON file.") from exc
-    if type(document) is not dict or set(document) != {"version", "name", "groups"}:
-        raise ValueError("This file is not a supported grouping preset.")
-    if type(document["version"]) is not int or document["version"] != PRESET_VERSION:
-        raise ValueError("This grouping preset version is unsupported.")
+    _validate_preset_schema(document)
     if type(document["groups"]) is not list or not 1 <= len(document["groups"]) <= MAX_GROUPS:
         raise ValueError(f"A preset must contain 1–{MAX_GROUPS} groups.")
     return ReportGroupingPreset(document["name"], tuple(_decode_rule(raw) for raw in document["groups"]))
@@ -211,14 +287,16 @@ class ReportGroupingSource:
         if digest != self.projection_digest:
             raise ReportGroupingSourceChanged()
 
-    def read_rows(self, *, deadline=None):
+    def read_rows(self, *, deadline=None, should_cancel=None):
         selection = self.filter_query or build_measurement_export_query()
         if deadline is None:
             deadline = monotonic() + PREVIEW_SECONDS
         try:
             with sqlite_readonly_connection_scope(str(self.database), timeout_s=0.10) as connection:
                 connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 128 * 1024)
-                connection.set_progress_handler(lambda: int(monotonic() >= deadline), 1000)
+                connection.set_progress_handler(
+                    lambda: int(monotonic() >= deadline or (should_cancel is not None and should_cancel())), 1000,
+                )
                 connection.execute("BEGIN")
                 require_report_typed_view(connection)
                 with closing(connection.execute(build_grouping_query(selection))) as cursor:
@@ -227,6 +305,7 @@ class ReportGroupingSource:
             raise ValueError("Grouping rules require the standard Reports measurement view.") from exc
         except sqlite3.Error as exc:
             if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_INTERRUPT:
+                _require_preview_time(deadline, should_cancel)
                 raise ValueError(_PREVIEW_LIMIT) from exc
             raise ValueError("Could not preview this report scope. Narrow the export filters and try again.") from exc
         self.require_current(self.database, self.filter_query, exact_stamp=True)
@@ -260,16 +339,18 @@ def _projection_digest(rows):
     return digest.digest()
 
 
-def _require_preview_time(deadline):
+def _require_preview_time(deadline, should_cancel):
+    if should_cancel is not None and should_cancel():
+        raise ValueError("Grouping preview canceled.")
     if monotonic() >= deadline:
         raise ValueError(_PREVIEW_LIMIT)
 
 
-def _normalized_date_rows(rows, deadline):
+def _normalized_date_rows(rows, deadline, should_cancel):
     dates = {}
     for *values, raw_date in rows:
         if raw_date not in dates:
-            _require_preview_time(deadline)
+            _require_preview_time(deadline, should_cancel)
             parsed = parse_datetime_literal(raw_date)
             dates[raw_date] = parsed.date() if parsed is not None else None
         yield (*values, dates[raw_date])
@@ -286,14 +367,16 @@ class ReportGroupingPreview:
     assignments: GroupingAssignments = field(repr=False)
 
 
-def preview_grouping_preset(preset: ReportGroupingPreset, source: ReportGroupingSource) -> ReportGroupingPreview:
+def preview_grouping_preset(
+    preset: ReportGroupingPreset, source: ReportGroupingSource, *, should_cancel=None,
+) -> ReportGroupingPreview:
     from pandas import DataFrame
 
     deadline = monotonic() + PREVIEW_SECONDS
-    rows = source.read_rows(deadline=deadline)
+    rows = source.read_rows(deadline=deadline, should_cancel=should_cancel)
     if not rows:
         raise ValueError("The current export filters select no reports.")
-    frame = DataFrame.from_records(_normalized_date_rows(rows, deadline), columns=_PREVIEW_COLUMNS)
+    frame = DataFrame.from_records(_normalized_date_rows(rows, deadline, should_cancel), columns=_PREVIEW_COLUMNS)
     adapter = PandasFilterAdapter(frame, "report_id")
     matches = {report_id: [] for report_id, *_ in sorted(rows)}
     counts = []
@@ -302,7 +385,7 @@ def preview_grouping_preset(preset: ReportGroupingPreset, source: ReportGrouping
         counts.append((rule.label, len(ids)))
         for report_id in ids:
             matches[report_id].append(rule)
-        _require_preview_time(deadline)
+        _require_preview_time(deadline, should_cancel)
     overlaps = tuple(report_id for report_id, rules in matches.items() if len(rules) > 1)
     unassigned = tuple(report_id for report_id, rules in matches.items() if not rules)
     assignments = tuple(
@@ -316,6 +399,7 @@ def preview_grouping_preset(preset: ReportGroupingPreset, source: ReportGrouping
     verified_source = replace(
         source, projection_digest=_projection_digest(rows), assignments=assignments, group_descriptors=descriptors,
     )
+    _require_preview_time(deadline, should_cancel)
     return ReportGroupingPreview(
         verified_source, tuple(counts), len(overlaps), len(unassigned),
         overlaps[:PREVIEW_SAMPLE_ROWS], unassigned[:PREVIEW_SAMPLE_ROWS], assignments,

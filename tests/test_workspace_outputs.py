@@ -113,11 +113,20 @@ def test_saved_workspace_embeds_only_the_versioned_ordered_rule_definition(tmp_p
     assert wire["version"] == 3
     assert set(wire["state"]) == {"page", "source", "database", "report_grouping_draft"}
     embedded = wire["state"]["report_grouping_draft"]
-    assert embedded["version"] == 1
+    assert embedded["version"] == 2
+    assert embedded["policy"] == {"overlap": "reject", "unassigned": "confirm_population"}
     assert [item["id"] for item in embedded["groups"]] == ["2" * 32, "1" * 32]
     assert set(embedded["groups"][0]) == {"id", "label", "color", "expression", "filter"}
     assert embedded["groups"][0]["filter"]["expression"]["values"] == ["001"]
     assert str(database) not in json.dumps(embedded)
+
+    # Older workspaces embedded v1 definitions. Opening one must never rewrite it.
+    embedded["version"] = 1
+    del embedded["policy"]
+    legacy = json.dumps(wire).encode()
+    output.write_bytes(legacy)
+    assert read_workspace(output).report_grouping_draft == draft
+    assert output.read_bytes() == legacy
 
 
 @pytest.mark.parametrize("version", [2, 3])

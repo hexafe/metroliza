@@ -11,7 +11,7 @@ from xml.etree import ElementTree
 from openpyxl import load_workbook
 from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QFileDialog, QPushButton
+from PyQt6.QtWidgets import QApplication, QFileDialog, QPushButton
 import pytest
 
 from metroliza.analytics import group_analysis_service
@@ -20,7 +20,7 @@ from metroliza.exporting import report_group_analysis
 from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 from metroliza.exporting.export_data_thread import ExportDataThread
 from metroliza.reports import report_grouping_rules as rules
-from metroliza.reports.db import sqlite_file_identity
+from metroliza.reports.db import sqlite_file_identity, sqlite_readonly_connection_scope
 from metroliza.reports.report_identity import ImportedReportBatch
 from metroliza.reports.report_query_service import build_measurement_filter_query
 from metroliza.reports.report_repository import ReportRepository
@@ -28,6 +28,7 @@ from metroliza.reports.report_schema import ensure_report_schema
 from metroliza.ui.report_grouping_rules_dialog import ReportGroupingRulesDialog
 from tests.test_1089_acceptance_analytics import _persist_report
 from tests.test_export_dialog_behavior import _build_dialog
+from tests.test_report_planner_integration import wait_until
 
 
 @pytest.fixture
@@ -192,8 +193,39 @@ def test_foreground_rule_work_stops_when_budget_is_exhausted(database, selection
 
 
 def _click(editor, label):
-    next(button for button in editor.findChildren(QPushButton) if button.text() == label).click()
+    button = next(button for button in editor.findChildren(QPushButton) if button.text() == label)
+    button.click()
+    if label == "Preview":
+        wait_until(QApplication.instance(), button.isEnabled)
 
+
+def test_preview_start_failure_releases_worker_and_allows_retry(qapplication_session, database, monkeypatch):
+    from PyQt6 import sip
+    from PyQt6.QtCore import QEvent
+    from metroliza.ui import detached_threads
+    from metroliza.ui.local_file_task import LocalFileTask
+
+    workers = []
+
+    def refuse(task):
+        workers.append(task)
+        raise RuntimeError("simulated start failure")
+
+    preset = rules.ReportGroupingPreset("Suppliers", (_rule(1, "First", 'Reference = "001"'),))
+    editor = ReportGroupingRulesDialog(None, str(database), None, (), draft=preset)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(LocalFileTask, "start", refuse)
+            _click(editor, "Preview")
+        worker, = workers
+        assert "Could not start" in editor.feedback.text()
+        assert not editor.apply_button.isEnabled() and not detached_threads.is_registered(worker)
+        qapplication_session.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert sip.isdeleted(worker)
+        _click(editor, "Preview")
+        assert "First · 3 reports" in editor.preview_output.toPlainText()
+    finally:
+        editor.close()
 
 
 def test_rule_grouping_feedback_explains_the_current_population_choice(qapplication_session, database, selection):
@@ -228,6 +260,16 @@ def test_rule_grouping_feedback_explains_the_current_population_choice(qapplicat
 
 
 def test_report_grouping_rules_save_reopen_and_export_real_outputs(database, selection, tmp_path, monkeypatch):
+    def source_rows():
+        # A committed WAL change need not have reached the main database file yet.
+        with sqlite_readonly_connection_scope(str(database)) as connection:
+            return (
+                connection.execute("SELECT * FROM parsed_reports ORDER BY id").fetchall(),
+                connection.execute("SELECT * FROM report_metadata ORDER BY report_id").fetchall(),
+                connection.execute("SELECT * FROM report_measurements ORDER BY id").fetchall(),
+            )
+
+    original_rows = source_rows()
     # Use the normal Grouping button and opened rule editor with offscreen file choosers.
     export = _build_dialog(monkeypatch, tmp_path, db_file=str(database))
     export.excel_file = str(tmp_path / "report-with-groups.xlsx")
@@ -272,6 +314,7 @@ def test_report_grouping_rules_save_reopen_and_export_real_outputs(database, sel
         assert grouping.grouping_rules_button.isEnabled()
         grouping.grouping_rules_button.click()
         preview, = edit_results
+        assert source_rows() == original_rows
         assert [(assignment.report_id, assignment.group) for assignment in preview.assignments] == [
             (1, "Reference 001"), (2, "POPULATION"),
         ]
@@ -319,6 +362,7 @@ def test_report_grouping_rules_save_reopen_and_export_real_outputs(database, sel
         worker.run()
         assert not failures
         assert database.read_bytes() == source_bytes
+        assert source_rows() == original_rows
         assert analyzed_groups == [{(1, "Reference 001"), (2, "POPULATION")}]
         workbook = load_workbook(export.excel_file, read_only=True)
         try:
