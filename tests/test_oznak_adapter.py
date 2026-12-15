@@ -5,8 +5,8 @@ import types
 
 import pytest
 
-from modules import oznak_adapter
-from modules.industrial_workflow_state import IndustrialQueryFilter
+from metroliza.industrial import oznak_adapter
+from metroliza.industrial.industrial_workflow_state import IndustrialQueryFilter
 from metroliza.industrial.oznak_adapter import map_oznak_rows_to_industrial_records
 
 

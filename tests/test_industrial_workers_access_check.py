@@ -3,13 +3,13 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from modules import industrial_workers
+from metroliza.industrial import industrial_workers
 from metroliza.reports.db import sqlite_connection_scope
-from modules.industrial_data_repository import IndustrialDataRepository
-from modules.industrial_source_config import build_source_profile
-from modules.industrial_workers import IndustrialOznakAccessCheckThread, IndustrialOznakSyncThread
-from modules.industrial_workflow_state import IndustrialFetchState, IndustrialQueryFilter
-from modules.oznak_adapter import OznakAdapterFetchResult, OznakAdapterStatus
+from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
+from metroliza.industrial.industrial_source_config import build_source_profile
+from metroliza.industrial.industrial_workers import IndustrialOznakAccessCheckThread, IndustrialOznakSyncThread
+from metroliza.industrial.industrial_workflow_state import IndustrialFetchState, IndustrialQueryFilter
+from metroliza.industrial.oznak_adapter import OznakAdapterFetchResult, OznakAdapterStatus
 
 
 def _capture_signal(signal, values: list[object]) -> None:

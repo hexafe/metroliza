@@ -2,7 +2,7 @@ from contextlib import closing
 import json
 import sqlite3
 
-from modules.metadata_enrichment_thread import (
+from metroliza.parsing.metadata_enrichment_thread import (
     MetadataEnrichmentWorkItem,
     discover_metadata_enrichment_work,
     enrich_existing_report_metadata,
@@ -359,7 +359,7 @@ def test_metadata_enrichment_batch_continues_after_per_report_failure(tmp_path):
         parser_factory(work_item.source_path, _db_file, connection=connection)
         return True
 
-    import modules.metadata_enrichment_thread as metadata_module
+    import metroliza.parsing.metadata_enrichment_thread as metadata_module
 
     original_enrich = metadata_module.enrich_existing_report_metadata
     try:

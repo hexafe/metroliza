@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-import metroliza.shared.bom_manager as bom_manager_module
-from modules.bom_manager import BOMManager  # noqa: E402
+import metroliza.ui.bom_manager as bom_manager_module
+from metroliza.ui.bom_manager import BOMManager  # noqa: E402
 
 
 class _MessageBox:

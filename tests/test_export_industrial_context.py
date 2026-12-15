@@ -1,6 +1,6 @@
 import pandas as pd
 
-from modules.export_data_thread import ExportDataThread
+from metroliza.exporting.export_data_thread import ExportDataThread
 
 
 def test_export_industrial_context_writes_context_and_diagnostics_sheets():

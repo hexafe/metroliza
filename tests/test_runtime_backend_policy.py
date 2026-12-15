@@ -6,7 +6,7 @@ from metroliza.native_bridges import (
     distribution_fit_candidate_native,
     group_stats_native,
 )
-from modules.runtime_backend_policy import should_prefer_python_backend_in_auto_mode
+from metroliza.shared.runtime_backend_policy import should_prefer_python_backend_in_auto_mode
 
 
 def test_runtime_policy_prefers_python_in_frozen_auto_mode(monkeypatch):

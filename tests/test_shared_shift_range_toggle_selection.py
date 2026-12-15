@@ -1,8 +1,9 @@
-import importlib
 import sys
 import types
 import unittest
 from unittest.mock import Mock, patch
+
+from tests.stubbed_imports import fresh_module
 
 
 class _FakeSignal:
@@ -229,10 +230,7 @@ class TestSharedShiftRangeToggleSelection(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            sys.modules.pop("modules.list_selection_utils", None)
-            sys.modules.pop("metroliza.shared.list_selection_utils", None)
-            utils_module = importlib.import_module("modules.list_selection_utils")
+        ), fresh_module("metroliza.shared.list_selection_utils") as utils_module:
             self._run_shared_behavior_test(utils_module.ListSelectionUtils)
 
     def test_list_selection_utils_preserves_selection_while_filtering(self):
@@ -246,10 +244,7 @@ class TestSharedShiftRangeToggleSelection(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            sys.modules.pop("modules.list_selection_utils", None)
-            sys.modules.pop("metroliza.shared.list_selection_utils", None)
-            utils_module = importlib.import_module("modules.list_selection_utils")
+        ), fresh_module("metroliza.shared.list_selection_utils") as utils_module:
             self._run_filter_preserve_selection_test(utils_module.ListSelectionUtils, canonical=False)
             self._run_filter_preserve_selection_test(utils_module.ListSelectionUtils, canonical=True)
             self._run_filter_uses_explicit_search_key_test(utils_module.ListSelectionUtils)
@@ -265,10 +260,7 @@ class TestSharedShiftRangeToggleSelection(unittest.TestCase):
                 "PyQt6.QtGui": qtgui,
             },
             clear=False,
-        ):
-            sys.modules.pop("modules.list_selection_utils", None)
-            sys.modules.pop("metroliza.shared.list_selection_utils", None)
-            utils_module = importlib.import_module("modules.list_selection_utils")
+        ), fresh_module("metroliza.shared.list_selection_utils") as utils_module:
             helper = utils_module.ListSelectionUtils()
             list_widget = _FakeClickedListWidget()
 
@@ -294,10 +286,7 @@ class TestSharedShiftRangeToggleSelection(unittest.TestCase):
                 "pandas": fake_pandas,
             },
             clear=False,
-        ):
-            sys.modules.pop("modules.filter_dialog", None)
-            sys.modules.pop("metroliza.ui.filter_dialog", None)
-            filter_dialog_module = importlib.import_module("modules.filter_dialog")
+        ), fresh_module("metroliza.ui.filter_dialog") as filter_dialog_module:
             dialog = filter_dialog_module.FilterDialog.__new__(filter_dialog_module.FilterDialog)
             dialog._list_selection_utils = Mock()
 
@@ -325,12 +314,7 @@ class TestSharedShiftRangeToggleSelection(unittest.TestCase):
                 "pandas": fake_pandas,
             },
             clear=False,
-        ):
-            sys.modules.pop("modules.data_grouping", None)
-            sys.modules.pop("metroliza.ui.data_grouping", None)
-            sys.modules.pop("modules.data_grouping_service", None)
-            sys.modules.pop("metroliza.tabular.data_grouping_service", None)
-            data_grouping_module = importlib.import_module("modules.data_grouping")
+        ), fresh_module("metroliza.ui.data_grouping", "metroliza.tabular.data_grouping_service") as data_grouping_module:
             dialog = data_grouping_module.DataGrouping.__new__(data_grouping_module.DataGrouping)
             dialog._list_selection_utils = Mock()
 

@@ -172,7 +172,7 @@ def test_date_filter_parses_source_series_vectorized(monkeypatch) -> None:
         calls.append(type(arg).__name__)
         return original_to_datetime(arg, *args, **kwargs)
 
-    monkeypatch.setattr("modules.grouping_filter_core.pd.to_datetime", spy_to_datetime)
+    monkeypatch.setattr("metroliza.shared.grouping_filter_core.pd.to_datetime", spy_to_datetime)
 
     mask = DateFilterSpec("created_at", "on_or_after", "2026-05-03").mask(frame)
 

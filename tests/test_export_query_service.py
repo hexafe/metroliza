@@ -1,6 +1,6 @@
 import unittest
 
-from modules.export_query_service import (
+from metroliza.exporting.export_query_service import (
     RowTable,
     build_export_dataframe,
     build_measurement_export_dataframe,
@@ -83,7 +83,7 @@ class TestExportQueryService(unittest.TestCase):
             self.assertIsNone(connection)
             return RowTable(rows=(('REF_A', 2),), columns=('partition_value', 'header_count'))
 
-        from modules import export_query_service as service
+        from metroliza.exporting import export_query_service as service
 
         previous_reader = service._read_sql_query
         try:
@@ -125,7 +125,7 @@ class TestExportQueryService(unittest.TestCase):
                 ),
             )
 
-        from modules import export_query_service as service
+        from metroliza.exporting import export_query_service as service
 
         previous_reader = service._read_sql_query
         try:

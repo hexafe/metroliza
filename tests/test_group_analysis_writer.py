@@ -10,7 +10,7 @@ from metroliza.app.version import VERSION_LABEL
 from metroliza.shared.docs_links import DEFAULT_RELEASE_DOCS_REF
 from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
 
-from modules.group_analysis_writer import (
+from metroliza.exporting.group_analysis_writer import (
     GROUP_ANALYSIS_MANUAL_GITHUB_URL,
     GROUP_ANALYSIS_MANUAL_PDF_GITHUB_URL,
     _build_metric_priority_reason,

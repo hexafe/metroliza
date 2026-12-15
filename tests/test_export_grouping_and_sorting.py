@@ -10,14 +10,14 @@ import pytest
 from metroliza.analytics.row_table import RowTable
 from metroliza.exporting import export_data_thread as export_module
 
-from modules.export_data_thread import ExportDataThread  # noqa: E402
-from modules.contracts import AppPaths, ExportOptions, ExportRequest  # noqa: E402
-from modules.export_grouping_utils import (  # noqa: E402
+from metroliza.exporting.export_data_thread import ExportDataThread  # noqa: E402
+from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest  # noqa: E402
+from metroliza.exporting.export_grouping_utils import (  # noqa: E402
     apply_group_assignments,
     prepare_grouping_dataframe,
     set_default_group_label,
 )
-from modules.chart_render_service import build_violin_payload_vectorized  # noqa: E402
+from metroliza.charts.chart_render_service import build_violin_payload_vectorized  # noqa: E402
 
 
 def _sort_table(table, mode):
@@ -766,7 +766,7 @@ class TestExportSortingAndGrouping(unittest.TestCase):
         )
         grouping_df = thread._add_group_key(grouping_df)
 
-        with patch('modules.export_data_thread.logger.warning') as warning_mock:
+        with patch('metroliza.exporting.export_data_thread.logger.warning') as warning_mock:
             merged, applied = thread._apply_group_assignments(header_group, grouping_df)
 
         self.assertTrue(applied)

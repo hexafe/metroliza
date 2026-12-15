@@ -11,17 +11,17 @@ try:
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication, QComboBox, QMessageBox, QWidget  # noqa: F401
 
-    from modules import industrial_data_dialog
-    from modules import industrial_source_profiles_dialog
-    from modules import industrial_workers
-    from modules.industrial_data_dialog import (
+    from metroliza.ui import industrial_data_dialog
+    from metroliza.ui import industrial_source_profiles_dialog
+    from metroliza.industrial import industrial_workers
+    from metroliza.ui.industrial_data_dialog import (
         IndustrialDataDialog,
     )
-    from modules.industrial_export_dialog import IndustrialExportDialog
-    from modules.industrial_source_profiles_dialog import IndustrialSourceProfilesDialog
-    from modules.industrial_sync_dialog import IndustrialSyncDialog
-    from modules.industrial_workers import IndustrialOznakSyncThread
-    from modules.industrial_workflow_state import (
+    from metroliza.ui.industrial_export_dialog import IndustrialExportDialog
+    from metroliza.ui.industrial_source_profiles_dialog import IndustrialSourceProfilesDialog
+    from metroliza.ui.industrial_sync_dialog import IndustrialSyncDialog
+    from metroliza.industrial.industrial_workers import IndustrialOznakSyncThread
+    from metroliza.industrial.industrial_workflow_state import (
         IndustrialFilterState,
         IndustrialGroupingState,
         parse_reference_values,
@@ -42,10 +42,10 @@ except Exception as exc:  # pragma: no cover - depends on local Qt runtime avail
     PYQT_IMPORT_ERROR = exc
 else:
     PYQT_IMPORT_ERROR = None
-from modules.industrial_data_repository import IndustrialDataRepository
+from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
 from metroliza.reports.db import sqlite_connection_scope
-from modules.industrial_source_config import build_source_profile, upsert_source_profile_in_config
-from modules.oznak_adapter import OznakAdapterFetchResult, OznakAdapterStatus
+from metroliza.industrial.industrial_source_config import build_source_profile, upsert_source_profile_in_config
+from metroliza.industrial.oznak_adapter import OznakAdapterFetchResult, OznakAdapterStatus
 
 
 pytestmark = pytest.mark.skipif(

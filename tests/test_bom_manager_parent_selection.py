@@ -6,7 +6,7 @@ from pathlib import Path
 try:
     from PyQt6.QtCore import Qt
     from PyQt6.QtWidgets import QApplication
-    from modules.bom_manager import BOMManager
+    from metroliza.ui.bom_manager import BOMManager
 except ImportError as exc:  # pragma: no cover - environment-dependent import
     Qt = None
     QApplication = None

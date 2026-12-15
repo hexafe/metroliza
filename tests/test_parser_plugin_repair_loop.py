@@ -1,5 +1,5 @@
-from modules.parser_plugin_repair_loop import build_repair_context, render_repair_prompt
-from modules.parser_plugin_validation import ValidationCheck, ValidationReport
+from metroliza.parsing.parser_plugin_repair_loop import build_repair_context, render_repair_prompt
+from metroliza.parsing.parser_plugin_validation import ValidationCheck, ValidationReport
 
 
 def test_build_repair_context_keeps_only_failed_checks():

@@ -105,7 +105,7 @@ def test_modifydb_loads_legacy_database_without_report_metadata(tmp_path):
         f"""
         import json
         from PyQt6.QtWidgets import QApplication
-        from modules.modify_db import ModifyDB
+        from metroliza.ui.modify_db import ModifyDB
 
         app = QApplication.instance() or QApplication([])
         dialog = ModifyDB(parent=None, db_file={json.dumps(str(db_path))})
@@ -156,7 +156,7 @@ def test_modifydb_applies_normalization_to_legacy_database(tmp_path):
         from PyQt6.QtCore import QEvent
         from contextlib import closing
         from PyQt6.QtWidgets import QApplication, QMessageBox
-        from modules.modify_db import ModifyDB
+        from metroliza.ui.modify_db import ModifyDB
 
         app = QApplication.instance() or QApplication([])
         QMessageBox.information = lambda *args, **kwargs: None
@@ -189,7 +189,11 @@ def test_modifydb_applies_normalization_to_legacy_database(tmp_path):
                 "headers": headers,
             }}, sort_keys=True))
         finally:
-            dialog.close()
+            # Release the worker-owning dialog before SIP finalizes the interpreter.
+            if dialog.close():
+                dialog.deleteLater()
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                assert sip.isdeleted(dialog)
             app.processEvents()
         """
     )
@@ -205,7 +209,7 @@ def test_modifydb_loads_current_database_after_schema_bootstrap(tmp_path):
         f"""
         import json
         from PyQt6.QtWidgets import QApplication
-        from modules.modify_db import ModifyDB
+        from metroliza.ui.modify_db import ModifyDB
 
         app = QApplication.instance() or QApplication([])
         dialog = ModifyDB(parent=None, db_file={json.dumps(str(db_path))})

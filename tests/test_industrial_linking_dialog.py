@@ -7,8 +7,8 @@ from metroliza.reports.db import sqlite_connection_scope
 try:
     from PyQt6.QtWidgets import QApplication
 
-    from modules import industrial_linking_dialog
-    from modules.industrial_linking_dialog import IndustrialLinkingDialog
+    from metroliza.ui import industrial_linking_dialog
+    from metroliza.ui.industrial_linking_dialog import IndustrialLinkingDialog
 except Exception as exc:  # pragma: no cover - depends on local Qt runtime availability.
     QApplication = None
     industrial_linking_dialog = None
@@ -17,7 +17,7 @@ except Exception as exc:  # pragma: no cover - depends on local Qt runtime avail
 else:
     PYQT_IMPORT_ERROR = None
 
-from modules.industrial_data_repository import IndustrialDataRepository
+from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
 from metroliza.reports.report_repository import ReportRepository
 
 

@@ -1,4 +1,4 @@
-from modules.xlsx_chart_utils import apply_chart_options, create_workbook_chart, insert_chart
+from metroliza.charts.xlsx_chart_utils import apply_chart_options, create_workbook_chart, insert_chart
 
 
 class _Chart:

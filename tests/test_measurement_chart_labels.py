@@ -11,7 +11,7 @@ from xlsxwriter.utility import quote_sheetname, xl_col_to_name
 from metroliza.charts.export_chart_writer import insert_measurement_chart
 from metroliza.exporting.execution import ExportOutcomeKind
 from metroliza.exporting.export_outcomes import ExportRunStatus
-from modules.contracts import AppPaths, ExportOptions, ExportRequest
+from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 from metroliza.reports.report_repository import ReportRepository
 from metroliza.reports.report_schema import ensure_report_schema
 from tests.test_export_workbook_output import _load_export_thread_type

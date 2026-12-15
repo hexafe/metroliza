@@ -23,18 +23,18 @@ from metroliza.shared.grouping_filter_core import (
     apply_filter_specs,
     parse_filter_expression,
 )
-from modules.industrial_analytics_dashboard import build_production_dashboard_manifest
-from modules.industrial_analytics_service import (
+from metroliza.industrial.industrial_analytics_dashboard import build_production_dashboard_manifest
+from metroliza.industrial.industrial_analytics_service import (
     ProductionGroupstatsResult,
     aggregate_production_frame,
     analyze_production_groupstats,
 )
-from modules.industrial_analytics_state import (
+from metroliza.industrial.industrial_analytics_state import (
     ProductionAggregationState,
     ProductionChartSelection,
     ProductionMetricSelection,
 )
-from modules.tabular_analytics_service import (
+from metroliza.tabular.tabular_analytics_service import (
     TABULAR_DEFAULT_GROUP,
     TABULAR_GROUP_COLUMN,
     TabularAnalyticsLoadResult,
@@ -756,7 +756,7 @@ def test_sqlite_csv_loading_can_cancel_between_chunks(tmp_path, monkeypatch) -> 
     ).to_csv(input_file, index=False)
     progress_events: list[dict[str, object]] = []
     monkeypatch.setattr(
-        "modules.tabular_analytics_service.TABULAR_SQLITE_CHUNK_ROWS",
+        "metroliza.tabular.tabular_analytics_service.TABULAR_SQLITE_CHUNK_ROWS",
         2,
     )
 
@@ -1040,7 +1040,7 @@ def test_sqlite_value_preview_uses_window_total_without_extra_group_count(
             connection.close()
 
     monkeypatch.setattr(
-        "modules.tabular_analytics_service.sqlite_connection_scope",
+        "metroliza.tabular.tabular_analytics_service.sqlite_connection_scope",
         counting_scope,
     )
     try:
@@ -1969,7 +1969,7 @@ def test_sqlite_metric_detection_preserves_chunked_numeric_candidates(
             "Comment": ["ok", "ok", "review", "ok", "hold"],
         }
     ).to_csv(input_file, index=False)
-    monkeypatch.setattr("modules.tabular_analytics_service.TABULAR_SQLITE_CHUNK_ROWS", 2)
+    monkeypatch.setattr("metroliza.tabular.tabular_analytics_service.TABULAR_SQLITE_CHUNK_ROWS", 2)
 
     loaded = load_tabular_analytics_file(input_file, force_sqlite=True)
     try:
@@ -2000,7 +2000,7 @@ def test_sqlite_metric_detection_preserves_counts_warnings_and_samples(
             "Sample mm": [10, 11, 12, 13, 14, 15, 16, 17],
         }
     ).to_csv(input_file, index=False)
-    monkeypatch.setattr("modules.tabular_analytics_service.TABULAR_SQLITE_CHUNK_ROWS", 3)
+    monkeypatch.setattr("metroliza.tabular.tabular_analytics_service.TABULAR_SQLITE_CHUNK_ROWS", 3)
 
     loaded = load_tabular_analytics_file(input_file, force_sqlite=True)
     try:

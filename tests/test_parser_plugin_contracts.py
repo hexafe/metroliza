@@ -5,14 +5,14 @@ import pytest
 
 from metroliza.shared.docs_links import GITHUB_REPOSITORY_BASE_URL, current_release_docs_ref
 
-CMMReportParser = importlib.import_module("modules.cmm_report_parser").CMMReportParser
-llm_plugin_factory = importlib.import_module("modules.llm_plugin_factory")
+CMMReportParser = importlib.import_module("metroliza.parsing.cmm_report_parser").CMMReportParser
+llm_plugin_factory = importlib.import_module("metroliza.parsing.llm_plugin_factory")
 build_plugin_scaffold = llm_plugin_factory.build_plugin_scaffold
 build_plugin_workspace_bundle = llm_plugin_factory.build_plugin_workspace_bundle
 write_plugin_workspace = llm_plugin_factory.write_plugin_workspace
 parser_profile_handoff = importlib.import_module("metroliza.parsing.parser_profile_handoff")
 default_external_plugin_dir_display = importlib.import_module(
-    "modules.parser_plugin_paths"
+    "metroliza.parsing.parser_plugin_paths"
 ).default_external_plugin_dir_display
 
 

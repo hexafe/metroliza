@@ -328,7 +328,6 @@ def test_build_nuitka_script_defaults_to_release_onefile_and_includes_runtime_pa
 
     assert "$modeLabel = if ($Mode -eq 'standalone')" in script
     assert "Nuitka packaging mode: $Mode" in script
-    assert "'--include-package=modules'" in script
     assert "'--include-package=metroliza'" in script
     assert "'--include-module=metroliza.parsing.cmm_report_parser'" in script
     assert "'--include-module=metroliza.parsing.report_parser_factory'" in script
@@ -345,17 +344,11 @@ def test_build_nuitka_script_defaults_to_release_onefile_and_includes_runtime_pa
     assert "$commonArgs += '--include-distribution-metadata=oznak'" in script
     assert "$oznakPackageAvailable" in script
     assert "$oznakGateLabel" in script
-    assert "'--include-module=modules.cmm_report_parser'" in script
-    assert "'--include-module=modules.header_ocr_backend'" in script
-    assert "'--include-module=modules.header_ocr_geometry'" in script
-    assert "'--include-module=modules.header_ocr_corrections'" in script
     assert "'--include-module=_metroliza_cmm_native'" in script
     assert "'--include-module=_metroliza_chart_native'" in script
     assert "'--include-module=_metroliza_group_stats_native'" in script
     assert "'--include-module=_metroliza_comparison_stats_native'" in script
     assert "'--include-module=_metroliza_distribution_fit_native'" in script
-    assert "'--include-module=modules.report_parser_factory'" in script
-    assert "'--include-module=modules.pdf_backend'" in script
     assert "'--include-package-data=pymupdf'" in script
     assert "'--include-package-data=fitz'" in script
     assert "'--include-package=rapidocr'" in script
@@ -435,8 +428,6 @@ def test_pyinstaller_spec_collects_windows_runtime_and_pdf_parser_dependencies()
     assert 'hiddenimports=COLLECTION["hiddenimports"]' in spec
     assert '"metroliza.parsing.cmm_report_parser"' in common
     assert '"metroliza.charts.native_chart_compositor"' in common
-    assert '"modules.cmm_report_parser"' in common
-    assert '"modules.native_chart_compositor"' in common
     assert '"rapidocr"' in common
     assert '"onnxruntime"' in common
     assert '*openvino_module_names' in common

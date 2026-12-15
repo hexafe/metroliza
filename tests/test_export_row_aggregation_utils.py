@@ -1,4 +1,4 @@
-from modules.export_row_aggregation_utils import (
+from metroliza.exporting.export_row_aggregation_utils import (
     all_measurements_within_limits,
     build_violin_group_stats_rows,
 )

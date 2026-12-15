@@ -11,7 +11,7 @@ import zipfile
 import pytest
 from openpyxl import load_workbook
 
-from modules.export_backends import ExcelExportBackend, HtmlDashboardExportBackend
+from metroliza.exporting.export_backends import ExcelExportBackend, HtmlDashboardExportBackend
 from metroliza.exporting.execution import ExportOutcomeKind, ExportStageOutcome
 from metroliza.exporting.output_publication import OutputConsent
 from metroliza.exporting.xlsx_writer_policy import XlsxWorksheetCapacityError
@@ -39,7 +39,7 @@ class TestExcelExportBackend(unittest.TestCase):
     def test_create_writer_enables_safe_imported_string_policy(self):
         backend = ExcelExportBackend()
 
-        with patch('modules.export_backends.xlsxwriter.Workbook') as mock_writer:
+        with patch('metroliza.exporting.export_backends.xlsxwriter.Workbook') as mock_writer:
             backend.create_writer('out.xlsx')
 
         mock_writer.assert_called_once_with(

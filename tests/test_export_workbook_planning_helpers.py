@@ -1,9 +1,9 @@
-from modules.export_workbook_planning_helpers import (
+from metroliza.exporting.export_workbook_planning_helpers import (
     compute_histogram_font_sizes,
     compute_histogram_three_region_layout,
     compute_histogram_table_layout,
 )
-from modules.export_histogram_layout import compute_histogram_panel_layout
+from metroliza.charts.export_histogram_layout import compute_histogram_panel_layout
 
 
 def _rectangles_intersect(rect_a, rect_b, *, epsilon=1e-9):

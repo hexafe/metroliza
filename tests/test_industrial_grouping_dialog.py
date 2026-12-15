@@ -8,8 +8,8 @@ try:
     from PyQt6.QtWidgets import QApplication, QDialog
 
     import metroliza.ui.industrial_grouping_dialog as industrial_grouping_dialog
-    from modules.industrial_grouping_dialog import IndustrialGroupingDialog
-    from modules.industrial_workflow_state import IndustrialGroupingState
+    from metroliza.ui.industrial_grouping_dialog import IndustrialGroupingDialog
+    from metroliza.industrial.industrial_workflow_state import IndustrialGroupingState
 except Exception as exc:  # pragma: no cover - depends on local Qt runtime availability.
     QApplication = None
     QDialog = None

@@ -250,8 +250,8 @@ class TestParseHelpers(unittest.TestCase):
     def test_get_list_of_reports_supports_zip_source(self):
         import zipfile
 
-        from modules.parse_reports_thread import ParseReportsThread
-        from modules.contracts import ParseRequest
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
+        from metroliza.shared.parse_contracts import ParseRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             zip_path = os.path.join(tmpdir, 'reports.zip')
@@ -273,8 +273,8 @@ class TestParseHelpers(unittest.TestCase):
     def test_get_list_of_reports_supports_tar_source(self):
         import tarfile
 
-        from modules.parse_reports_thread import ParseReportsThread
-        from modules.contracts import ParseRequest
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
+        from metroliza.shared.parse_contracts import ParseRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tar_path = os.path.join(tmpdir, 'reports.tar')
@@ -300,9 +300,9 @@ class TestParseHelpers(unittest.TestCase):
 
     def test_get_list_of_reports_supports_registered_csv_and_excel_formats(self):
         from metroliza.parsing.parser_plugin_contracts import PluginManifest
-        from modules.parse_reports_thread import ParseReportsThread
-        from modules.contracts import ParseRequest
-        import modules.parse_reports_thread as parse_thread_module
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
+        from metroliza.shared.parse_contracts import ParseRequest
+        import metroliza.parsing.parse_reports_thread as parse_thread_module
 
         factory = parse_thread_module.report_parser_factory
         original_get_registry_snapshot = factory.get_registry_snapshot
@@ -341,9 +341,9 @@ class TestParseHelpers(unittest.TestCase):
 
 
     def test_get_report_fingerprints_loads_source_hashes(self):
-        from modules.parse_reports_thread import ParseReportsThread
-        from modules.contracts import ParseRequest
-        import modules.parse_reports_thread as parse_thread_module
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
+        from metroliza.shared.parse_contracts import ParseRequest
+        import metroliza.parsing.parse_reports_thread as parse_thread_module
 
         thread = ParseReportsThread(ParseRequest(source_directory='.', db_file='test.db'))
 
@@ -372,8 +372,8 @@ class TestParseHelpers(unittest.TestCase):
 
 
     def test_get_report_fingerprints_excludes_stale_cmm_metadata_versions(self):
-        from modules.parse_reports_thread import ParseReportsThread
-        from modules.contracts import ParseRequest
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
+        from metroliza.shared.parse_contracts import ParseRequest
         from metroliza.reports.report_schema import ensure_report_schema, upsert_report_parse_state
 
         def _insert_report(conn, *, sha256, parser_id, parser_version, metadata_json):
@@ -454,8 +454,8 @@ class TestParseHelpers(unittest.TestCase):
 
 
     def test_get_report_fingerprints_light_mode_accepts_current_light_metadata(self):
-        from modules.parse_reports_thread import ParseReportsThread
-        from modules.contracts import ParseRequest
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
+        from metroliza.shared.parse_contracts import ParseRequest
         from metroliza.reports.report_schema import ensure_report_schema, upsert_report_parse_state
 
         def _insert_report(conn, *, sha256, parser_id, parser_version, metadata_json):
@@ -538,9 +538,9 @@ class TestParseHelpers(unittest.TestCase):
 
 
     def test_get_report_fingerprints_stops_loading_batches_on_cancel(self):
-        from modules.parse_reports_thread import ParseReportsThread
-        from modules.contracts import ParseRequest
-        import modules.parse_reports_thread as parse_thread_module
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
+        from metroliza.shared.parse_contracts import ParseRequest
+        import metroliza.parsing.parse_reports_thread as parse_thread_module
 
         thread = ParseReportsThread(ParseRequest(source_directory='.', db_file='test.db'))
         thread.LOOKUP_BATCH_SIZE = 1
@@ -1611,8 +1611,8 @@ class TestParseHelpers(unittest.TestCase):
             self.assertEqual(fingerprints_two_stage, fingerprints_sequential)
 
     def test_parse_label_includes_multiline_progress_details(self):
-        from modules.parse_reports_thread import ParseReportsThread
-        from modules.contracts import ParseRequest
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
+        from metroliza.shared.parse_contracts import ParseRequest
 
         thread = ParseReportsThread(ParseRequest(source_directory='.', db_file='test.db'))
 
@@ -1623,8 +1623,8 @@ class TestParseHelpers(unittest.TestCase):
         self.assertIn('ETA --', label)
 
     def test_parse_progress_clamps_and_stays_monotonic(self):
-        from modules.parse_reports_thread import ParseReportsThread
-        from modules.contracts import ParseRequest
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
+        from metroliza.shared.parse_contracts import ParseRequest
 
         captured_values = []
 
@@ -1771,9 +1771,9 @@ class TestParseHelpers(unittest.TestCase):
         self.assertIn("manual_overrides", merged.metadata_json)
 
     def test_background_metadata_enrichment_uses_metadata_only_persistence(self):
-        import modules.parse_reports_thread as parse_module
-        from modules.contracts import ParseRequest
-        from modules.parse_reports_thread import ParseReportsThread
+        import metroliza.parsing.parse_reports_thread as parse_module
+        from metroliza.shared.parse_contracts import ParseRequest
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
         from metroliza.reports.report_metadata_models import CanonicalReportMetadata, MetadataCandidate, MetadataSelectionResult
         from metroliza.reports.report_repository import ReportRepository
 
@@ -1942,9 +1942,9 @@ class TestParseHelpers(unittest.TestCase):
             self.assertTrue(raw_payload["metadata_enrichment"]["measurement_rows_preserved"])
 
     def test_background_metadata_enrichment_continues_after_report_failure(self):
-        import modules.parse_reports_thread as parse_module
-        from modules.contracts import ParseRequest
-        from modules.parse_reports_thread import ParseReportsThread
+        import metroliza.parsing.parse_reports_thread as parse_module
+        from metroliza.shared.parse_contracts import ParseRequest
+        from metroliza.parsing.parse_reports_thread import ParseReportsThread
         from metroliza.reports.report_metadata_models import CanonicalReportMetadata, MetadataCandidate, MetadataSelectionResult
         from metroliza.reports.report_repository import ReportRepository
 
@@ -2512,7 +2512,7 @@ class TestExportHelpers(unittest.TestCase):
         self.assertEqual(kwargs['extra']['outcome'], 'fallback')
 
     def test_thread_log_helpers_delegate_to_export_logging_service(self):
-        request = __import__('modules.contracts', fromlist=['ExportRequest', 'AppPaths', 'ExportOptions'])
+        request = __import__('metroliza.exporting.contracts', fromlist=['ExportRequest', 'AppPaths', 'ExportOptions'])
         thread = ExportDataThread(
             request.ExportRequest(
                 paths=request.AppPaths(db_file=':memory:', excel_file='dummy.xlsx'),
@@ -2520,8 +2520,8 @@ class TestExportHelpers(unittest.TestCase):
             )
         )
 
-        with mock.patch('modules.export_data_thread._log_export_stage_message') as stage_logger, mock.patch(
-            'modules.export_data_thread._log_google_issue_message'
+        with mock.patch('metroliza.exporting.export_data_thread._log_export_stage_message') as stage_logger, mock.patch(
+            'metroliza.exporting.export_data_thread._log_google_issue_message'
         ) as issue_logger:
             thread._log_export_stage('Export started', stage='started')
             thread._log_google_issue('conversion warning', fallback_message='local fallback', warnings=['warn'])
@@ -2546,7 +2546,7 @@ class TestExportHelpers(unittest.TestCase):
         )
 
     def test_check_canceled_emits_cancel_signal_once(self):
-        request = __import__('modules.contracts', fromlist=['ExportRequest', 'AppPaths', 'ExportOptions'])
+        request = __import__('metroliza.exporting.contracts', fromlist=['ExportRequest', 'AppPaths', 'ExportOptions'])
         thread = ExportDataThread(
             request.ExportRequest(
                 paths=request.AppPaths(db_file=':memory:', excel_file='dummy.xlsx'),
@@ -2700,9 +2700,9 @@ class TestExportBackendSmoke(unittest.TestCase):
         self.assertIsNone(thread._html_group_analysis_plot_assets)
 
     def test_export_run_emits_monotonic_progress_from_zero_to_hundred_for_multi_header_data(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
-        module = __import__('modules.export_data_thread', fromlist=['read_sql_dataframe'])
+        module = __import__('metroliza.exporting.export_data_thread', fromlist=['read_sql_dataframe'])
         previous_reader = module.read_sql_dataframe
         previous_builder = module.build_measurement_export_dataframe
         previous_formats = module.create_measurement_formats
@@ -2769,9 +2769,9 @@ class TestExportBackendSmoke(unittest.TestCase):
         self.assertGreater(len(progress_values), 3)
 
     def test_add_measurements_stops_emitting_progress_when_canceled(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
-        module = __import__('modules.export_data_thread', fromlist=['read_sql_dataframe'])
+        module = __import__('metroliza.exporting.export_data_thread', fromlist=['read_sql_dataframe'])
         previous_reader = module.read_sql_dataframe
         previous_builder = module.build_measurement_export_dataframe
         previous_formats = module.create_measurement_formats
@@ -2836,9 +2836,9 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertLess(progress_values[-1], 95)
 
     def test_add_measurements_emits_reference_and_header_label_details(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
-        module = __import__('modules.export_data_thread', fromlist=['read_sql_dataframe'])
+        module = __import__('metroliza.exporting.export_data_thread', fromlist=['read_sql_dataframe'])
         previous_reader = module.read_sql_dataframe
         previous_builder = module.build_measurement_export_dataframe
         previous_formats = module.create_measurement_formats
@@ -2903,9 +2903,9 @@ class TestExportBackendSmoke(unittest.TestCase):
         self.assertTrue(all(text.count('\n') >= 2 for text in detailed_labels))
 
     def test_add_measurements_creates_summary_tab_immediately_after_each_reference_tab(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
-        module = __import__('modules.export_data_thread', fromlist=['read_sql_dataframe'])
+        module = __import__('metroliza.exporting.export_data_thread', fromlist=['read_sql_dataframe'])
         previous_reader = module.read_sql_dataframe
         previous_builder = module.build_measurement_export_dataframe
         previous_formats = module.create_measurement_formats
@@ -2986,9 +2986,9 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_add_measurements_applies_default_column_formatting_through_last_generated_block_column(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
-        module = __import__('modules.export_data_thread', fromlist=['read_sql_dataframe'])
+        module = __import__('metroliza.exporting.export_data_thread', fromlist=['read_sql_dataframe'])
         previous_formats = module.create_measurement_formats
         previous_write_block = module.write_measurement_block
         previous_insert_chart = module.insert_measurement_chart
@@ -3076,7 +3076,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_fill_populates_iqr_slot_for_each_header_when_deferred_charts_enabled(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -3135,7 +3135,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_fill_includes_histogram_and_trend_slots_without_palette_key_errors(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -3176,7 +3176,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_fill_scales_distribution_slot_when_distribution_span_grows(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -3224,8 +3224,8 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_fill_iqr_finalizes_layout_after_scaled_ylim_applied(self):
         import pandas as pd
 
-        import modules.export_data_thread as export_thread_module
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -3263,7 +3263,7 @@ class TestExportBackendSmoke(unittest.TestCase):
                 }
             )
 
-            with mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
+            with mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
                 thread.summary_sheet_fill(_FakeSummaryWorksheet(), 'H1', header_group, col=5)
         finally:
             export_thread_module.finalize_extended_chart_layout = previous_finalize
@@ -3272,7 +3272,7 @@ class TestExportBackendSmoke(unittest.TestCase):
         self.assertIn((123.0, 456.0), observed_ylims)
 
     def test_apply_bottleneck_optimizations_preserves_trend_for_normal_runs(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         request = ExportRequest(
             paths=AppPaths(db_file='test.db', excel_file='out.xlsx'),
@@ -3298,7 +3298,7 @@ class TestExportBackendSmoke(unittest.TestCase):
         self.assertTrue(thread._summary_chart_required('trend'))
 
     def test_apply_bottleneck_optimizations_can_skip_trend_when_opted_in(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         request = ExportRequest(
             paths=AppPaths(db_file='test.db', excel_file='out.xlsx'),
@@ -3323,7 +3323,7 @@ class TestExportBackendSmoke(unittest.TestCase):
         self.assertFalse(thread._summary_chart_required('trend'))
 
     def test_export_observability_summary_preserves_payload_shape_and_keys(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         request = ExportRequest(
             paths=AppPaths(db_file='test.db', excel_file='out.xlsx'),
@@ -3340,7 +3340,7 @@ class TestExportBackendSmoke(unittest.TestCase):
         thread._record_chart_render_timing('distribution', 0.4, backend='matplotlib')
         thread._record_chart_render_timing('histogram', 0.2, backend='native')
 
-        with mock.patch('modules.export_data_thread.fetch_partition_header_counts', return_value={'REF-A': 80}):
+        with mock.patch('metroliza.exporting.export_data_thread.fetch_partition_header_counts', return_value={'REF-A': 80}):
             summary = thread.build_export_observability_summary(high_header_threshold=64)
 
         self.assertIn('stage_timings_s', summary)
@@ -3360,7 +3360,7 @@ class TestExportBackendSmoke(unittest.TestCase):
         self.assertEqual(summary['high_header_cardinality_scenario']['max_headers_per_partition'], 80)
 
     def test_html_dashboard_write_timings_are_recorded_in_export_metadata(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             dashboard_file = Path(tmpdir) / 'out_dashboard.html'
@@ -3380,7 +3380,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             }
 
             with mock.patch(
-                'modules.export_data_thread.write_dashboard_safely',
+                'metroliza.exporting.export_data_thread.write_dashboard_safely',
                 return_value={
                     'html_dashboard_path': str(dashboard_file),
                     'html_dashboard_assets_path': str(Path(tmpdir) / 'out_dashboard_assets'),
@@ -3414,7 +3414,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertLess(max(progress_values), 100)
 
     def test_html_only_dashboard_write_failure_aborts_without_completed_signal(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             dashboard_file = Path(tmpdir) / 'dashboard.html'
@@ -3439,7 +3439,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.completed.connect(lambda: finished.append('finished'))
 
             with mock.patch(
-                'modules.export_data_thread._write_export_html_dashboard',
+                'metroliza.exporting.export_data_thread._write_export_html_dashboard',
                 side_effect=RuntimeError('renderer exploded'),
             ):
                 thread.run()
@@ -3452,7 +3452,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             )
 
     def test_excel_backend_records_workbook_close_timing_and_status(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _Backend(ExcelExportBackend):
             def create_temporary_workbook_path(self, _excel_file):
@@ -3496,7 +3496,7 @@ class TestExportBackendSmoke(unittest.TestCase):
         self.assertLess(max(progress_values), 100)
 
     def test_export_observability_summary_handles_header_count_lookup_failures(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         request = ExportRequest(
             paths=AppPaths(db_file='test.db', excel_file='out.xlsx'),
@@ -3504,7 +3504,7 @@ class TestExportBackendSmoke(unittest.TestCase):
         )
         thread = ExportDataThread(request)
 
-        with mock.patch('modules.export_data_thread.fetch_partition_header_counts', side_effect=RuntimeError('db unavailable')):
+        with mock.patch('metroliza.exporting.export_data_thread.fetch_partition_header_counts', side_effect=RuntimeError('db unavailable')):
             summary = thread.build_export_observability_summary(high_header_threshold=32)
 
         high_header = summary['high_header_cardinality_scenario']
@@ -3515,7 +3515,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_fill_deferred_mode_still_renders_trend_by_default(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -3563,7 +3563,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
 
     def test_run_initializes_and_shuts_down_shared_chart_executor_once_when_enabled(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         request = ExportRequest(
             paths=AppPaths(db_file='test.db', excel_file='out.xlsx'),
@@ -3581,7 +3581,7 @@ class TestExportBackendSmoke(unittest.TestCase):
         thread.update_progress.connect(lambda *_: None)
         thread.completed.connect(lambda: None)
 
-        module = __import__('modules.export_data_thread', fromlist=['ProcessPoolExecutor'])
+        module = __import__('metroliza.exporting.export_data_thread', fromlist=['ProcessPoolExecutor'])
         previous_executor = module.ProcessPoolExecutor
 
         calls = {'init': 0, 'shutdown': 0}
@@ -3606,7 +3606,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_fill_uses_executor_precompute_for_large_original_groups_in_non_native_mode(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -3655,8 +3655,8 @@ class TestExportBackendSmoke(unittest.TestCase):
         )
 
         with (
-            mock.patch('modules.export_data_thread.native_chart_backend_available', return_value=False),
-            mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'),
+            mock.patch('metroliza.exporting.export_data_thread.native_chart_backend_available', return_value=False),
+            mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'),
         ):
             thread.summary_sheet_fill(worksheet, 'H1', header_group, col=5)
 
@@ -3668,7 +3668,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_fill_precomputes_distribution_fit_when_native_backend_is_selected_for_histogram(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -3717,8 +3717,8 @@ class TestExportBackendSmoke(unittest.TestCase):
         )
 
         with (
-            mock.patch('modules.export_data_thread.native_chart_backend_available', return_value=True),
-            mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='native'),
+            mock.patch('metroliza.exporting.export_data_thread.native_chart_backend_available', return_value=True),
+            mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='native'),
         ):
             thread.summary_sheet_fill(worksheet, 'H1', header_group, col=5)
 
@@ -3729,7 +3729,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_fill_falls_back_to_in_process_when_executor_submit_fails(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -3775,7 +3775,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_build_iqr_plot_payload_rebuilds_safe_fallback_on_length_mismatch(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         request = ExportRequest(
             paths=AppPaths(db_file='test.db', excel_file='out.xlsx'),
@@ -3795,7 +3795,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_build_iqr_plot_payload_aggregates_ungrouped_samples_into_single_box(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         request = ExportRequest(
             paths=AppPaths(db_file='test.db', excel_file='out.xlsx'),
@@ -3861,7 +3861,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_build_iqr_plot_payload_keeps_group_labels_dense_when_grouping_active(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         request = ExportRequest(
             paths=AppPaths(db_file='test.db', excel_file='out.xlsx'),
@@ -3907,7 +3907,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_render_iqr_boxplot_normalizes_mismatched_inputs_without_raising(self):
         import matplotlib.pyplot as plt
 
-        module = __import__('modules.export_data_thread', fromlist=['render_iqr_boxplot'])
+        module = __import__('metroliza.exporting.export_data_thread', fromlist=['render_iqr_boxplot'])
         fig, ax = plt.subplots(figsize=(4, 3))
         try:
             module.render_iqr_boxplot(ax, values=[[1, 2, 3], [4, 5, 6]], labels=['One'])
@@ -3928,7 +3928,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_fill_can_render_violin_false_completes_without_raising(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -4227,8 +4227,8 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_distribution_scatter_fallback_uses_sample_numbers_when_grouped(self):
         import pandas as pd
 
-        import modules.export_data_thread as export_thread_module
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -4272,7 +4272,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
             export_thread_module.apply_shared_x_axis_label_strategy = _capture_labels
 
-            with mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
+            with mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
                 thread.summary_sheet_fill(_FakeSummaryWorksheet(), 'H1', header_group, col=5)
         finally:
             export_thread_module.apply_shared_x_axis_label_strategy = original_apply_labels
@@ -4283,8 +4283,8 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_distribution_scatter_fallback_non_grouped_sample_number_labels(self):
         import pandas as pd
 
-        import modules.export_data_thread as export_thread_module
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -4323,7 +4323,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
             export_thread_module.apply_shared_x_axis_label_strategy = _capture_labels
 
-            with mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
+            with mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
                 thread.summary_sheet_fill(_FakeSummaryWorksheet(), 'H1', header_group, col=5)
         finally:
             export_thread_module.apply_shared_x_axis_label_strategy = original_apply_labels
@@ -4334,7 +4334,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_distribution_ungrouped_high_n_renders_single_violin_series(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -4373,7 +4373,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             }
         )
 
-        with mock.patch('modules.export_data_thread.resolve_distribution_renderer_backend', return_value='native'):
+        with mock.patch('metroliza.exporting.export_data_thread.resolve_distribution_renderer_backend', return_value='native'):
             thread.summary_sheet_fill(_FakeSummaryWorksheet(), 'Diameter / X', header_group, col=5)
 
         self.assertEqual(len(captured_payloads), 1)
@@ -4392,7 +4392,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_html_sections_keep_characteristic_sample_sizes_separate(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -4431,7 +4431,7 @@ class TestExportBackendSmoke(unittest.TestCase):
                 }
             )
 
-        with mock.patch('modules.export_data_thread.resolve_distribution_renderer_backend', return_value='native'):
+        with mock.patch('metroliza.exporting.export_data_thread.resolve_distribution_renderer_backend', return_value='native'):
             thread.summary_sheet_fill(
                 _FakeSummaryWorksheet(),
                 'Diameter / X',
@@ -4457,7 +4457,7 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_trend_axis_title_uses_sample_number_when_grouped(self):
         import pandas as pd
 
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -4505,7 +4505,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
                 with (
                     mock.patch('matplotlib.axes.Axes.set_xlabel', new=_capture_set_xlabel),
-                    mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'),
+                    mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'),
                 ):
                     thread.summary_sheet_fill(_FakeSummaryWorksheet(), 'H1', header_group, col=5)
 
@@ -4514,8 +4514,8 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_trend_uses_dense_labels_without_thinning(self):
         import pandas as pd
 
-        import modules.export_data_thread as export_thread_module
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -4553,7 +4553,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
             export_thread_module.apply_shared_x_axis_label_strategy = _capture_labels
 
-            with mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
+            with mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
                 thread.summary_sheet_fill(_FakeSummaryWorksheet(), 'H1', header_group, col=5)
         finally:
             export_thread_module.apply_shared_x_axis_label_strategy = original_apply_labels
@@ -4564,8 +4564,8 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_trend_allows_thinning_for_large_label_sets(self):
         import pandas as pd
 
-        import modules.export_data_thread as export_thread_module
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -4604,7 +4604,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
             export_thread_module.apply_shared_x_axis_label_strategy = _capture_labels
 
-            with mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
+            with mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
                 thread.summary_sheet_fill(_FakeSummaryWorksheet(), 'H1', header_group, col=5)
         finally:
             export_thread_module.apply_shared_x_axis_label_strategy = original_apply_labels
@@ -4616,8 +4616,8 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_distribution_scatter_fallback_draws_only_lsl_usl_reference_lines(self):
         import pandas as pd
 
-        import modules.export_data_thread as export_thread_module
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -4654,7 +4654,7 @@ class TestExportBackendSmoke(unittest.TestCase):
                 return []
 
             export_thread_module.render_spec_reference_lines = _capture_spec_lines
-            with mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
+            with mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
                 thread.summary_sheet_fill(_FakeSummaryWorksheet(), 'H1', header_group, col=5)
         finally:
             export_thread_module.render_spec_reference_lines = original_render_spec_lines
@@ -4666,7 +4666,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
 
     def test_default_export_target_uses_excel_backend(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -4681,7 +4681,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
 
     def test_google_drive_target_reuses_excel_backend_until_upload_phase(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -4696,7 +4696,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertIsInstance(thread.get_export_backend(), ExcelExportBackend)
 
     def test_html_dashboard_target_uses_dashboard_backend(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'dashboard.html')
@@ -4713,7 +4713,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertIsInstance(thread.get_export_backend(), HtmlDashboardExportBackend)
 
     def test_backend_target_metadata_defaults_to_excel(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -4727,7 +4727,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
 
     def test_export_filtered_data_loads_dataframe_and_passes_it_to_writer(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
         import pandas as pd
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -4746,7 +4746,7 @@ class TestExportBackendSmoke(unittest.TestCase):
                 captured['writer_type'] = type(excel_writer).__name__
 
             thread.write_data_to_excel = fake_writer
-            module = __import__('modules.export_data_thread', fromlist=['read_sql_dataframe'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['read_sql_dataframe'])
             previous_reader = module.read_sql_dataframe
             module.read_sql_dataframe = lambda *_args, **_kwargs: pd.DataFrame({'ID': [1], 'LABEL': ['A']})
             try:
@@ -4758,7 +4758,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertEqual(captured['table'], 'MEASUREMENTS')
 
     def test_excel_backend_preserves_existing_export_flow(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         calls = []
 
@@ -4783,7 +4783,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.export_filtered_data = fake_export_filtered_data
             thread.add_measurements_horizontal_sheet = fake_add_measurements
 
-            module = __import__('modules.export_data_thread', fromlist=['read_sql_dataframe'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['read_sql_dataframe'])
             previous_reader = module.read_sql_dataframe
             module.read_sql_dataframe = lambda *_args, **_kwargs: __import__('pandas').DataFrame()
             try:
@@ -4797,7 +4797,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
 
     def test_run_aborts_pipeline_on_fatal_local_measurement_export_error(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -4823,7 +4823,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.completed.connect(lambda: calls.append('finished'))
             thread.error_occurred.connect(lambda message: errors.append(message))
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
             previous_partition_counts = module.fetch_partition_header_counts
             upload_called = {'value': False}
@@ -4849,7 +4849,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertTrue(all('add_measurements_horizontal_sheet' not in message for message in errors))
 
     def test_google_target_emits_canonical_stage_sequence_on_success(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -4867,7 +4867,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.update_progress.connect(lambda *_: None)
             thread.completed.connect(lambda: None)
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
 
             captured = {}
@@ -4905,7 +4905,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertEqual(captured['expected_sheet_names'], ['MEASUREMENTS'])
 
     def test_google_target_passes_expected_sheet_names_in_export_order(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -4923,7 +4923,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.update_progress.connect(lambda *_: None)
             thread.completed.connect(lambda: None)
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
 
             def _fake_upload(*_args, **kwargs):
@@ -4948,7 +4948,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             )
 
     def test_google_target_emits_retry_stage_message_before_completion(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -4965,7 +4965,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.update_progress.connect(lambda *_: None)
             thread.completed.connect(lambda: None)
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
 
             def _fake_upload(*_args, **kwargs):
@@ -4995,7 +4995,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
 
     def test_google_target_cancellation_error_treated_as_user_cancel(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -5014,7 +5014,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.canceled.connect(lambda: canceled_calls.append('canceled'))
             thread.completed.connect(lambda: finished_calls.append('finished'))
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
 
             def _raise_canceled(*_args, **_kwargs):
@@ -5031,7 +5031,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertEqual(thread.completion_metadata.get('fallback_message', ''), '')
 
     def test_google_target_auth_fallback_skips_error_logging(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -5051,7 +5051,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.completed.connect(lambda: finished_calls.append('finished'))
             thread.log_and_exit = lambda exc: logger_calls.append(str(exc))
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
 
             def _raise_auth_error(*_args, **_kwargs):
@@ -5072,7 +5072,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertIn(f'Google export failed; using local .xlsx fallback: {out_file}', stages[-1])
 
     def test_google_target_final_fallback_is_non_crashing_and_emits_fallback_stage(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -5092,7 +5092,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.completed.connect(lambda: finished_calls.append('finished'))
             thread.log_and_exit = lambda exc: logger_calls.append(str(exc))
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
 
             def _raise_transient(*_args, **_kwargs):
@@ -5113,7 +5113,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertIn(f'Google export failed; using local .xlsx fallback: {out_file}', stages[-1])
 
     def test_google_target_run_keeps_xlsx_fallback_and_conversion_warnings(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -5131,7 +5131,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.update_progress.connect(lambda *_: None)
             thread.completed.connect(lambda: None)
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
             module.upload_and_convert_workbook = lambda *_args, **_kwargs: GoogleDriveConversionResult(
                 file_id='sheet-id',
@@ -5157,7 +5157,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
 
     def test_google_conversion_stage_logging_is_deterministic_on_success(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -5172,7 +5172,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.update_progress.connect(lambda *_: None)
             thread.completed.connect(lambda: None)
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
 
             def _fake_upload(*_args, **kwargs):
@@ -5222,7 +5222,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             )
 
     def test_google_conversion_stage_logging_includes_retry_attempt_context(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -5237,7 +5237,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.update_progress.connect(lambda *_: None)
             thread.completed.connect(lambda: None)
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
 
             def _fake_upload(*_args, **kwargs):
@@ -5296,7 +5296,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertEqual(retry_warning_messages, ['Google conversion upload retry'])
 
     def test_google_target_warning_logs_issue_details(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -5312,7 +5312,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.update_progress.connect(lambda *_: None)
             thread.completed.connect(lambda: None)
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
             module.upload_and_convert_workbook = lambda *_args, **_kwargs: GoogleDriveConversionResult(
                 file_id='sheet-id',
@@ -5346,7 +5346,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertTrue(any('warnings=chart patch skipped for one chart' in msg for msg in warning_messages))
 
     def test_google_target_success_metadata_contains_expected_keys(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -5362,7 +5362,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.update_progress.connect(lambda *_: None)
             thread.completed.connect(lambda: None)
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
             module.upload_and_convert_workbook = lambda *_args, **_kwargs: GoogleDriveConversionResult(
                 file_id='sheet-id',
@@ -5382,7 +5382,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             self.assertEqual(metadata['conversion_warnings'], [])
 
     def test_google_target_exception_fallback_metadata_contains_expected_keys(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -5398,7 +5398,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             thread.completed.connect(lambda: None)
             thread.log_and_exit = lambda *_: None
 
-            module = __import__('modules.export_data_thread', fromlist=['upload_and_convert_workbook'])
+            module = __import__('metroliza.exporting.export_data_thread', fromlist=['upload_and_convert_workbook'])
             previous_upload = module.upload_and_convert_workbook
 
             def _raise_export_error(*_args, **_kwargs):
@@ -5420,8 +5420,8 @@ class TestExportBackendSmoke(unittest.TestCase):
     def test_summary_sheet_grouped_violin_and_iqr_labels_include_sample_counts(self):
         import pandas as pd
 
-        import modules.export_data_thread as export_thread_module
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -5470,7 +5470,7 @@ class TestExportBackendSmoke(unittest.TestCase):
             export_thread_module.render_violin = _capture_violin
             export_thread_module.render_iqr_boxplot = _capture_iqr
 
-            with mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
+            with mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'):
                 thread.summary_sheet_fill(_FakeSummaryWorksheet(), 'H1', header_group, col=5)
         finally:
             export_thread_module.render_violin = original_render_violin
@@ -5481,8 +5481,8 @@ class TestExportBackendSmoke(unittest.TestCase):
 
     def test_summary_sheet_fill_histogram_uses_native_path_for_extended_dashboard_when_native_backend_is_selected(self):
         import pandas as pd
-        import modules.export_data_thread as export_thread_module
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -5537,9 +5537,9 @@ class TestExportBackendSmoke(unittest.TestCase):
             return original_render_histogram(*args, **kwargs)
 
         with (
-            mock.patch('modules.export_data_thread.native_histogram_backend_available', return_value=True),
-            mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='native'),
-            mock.patch('modules.export_data_thread.render_histogram', side_effect=_count_render),
+            mock.patch('metroliza.exporting.export_data_thread.native_histogram_backend_available', return_value=True),
+            mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='native'),
+            mock.patch('metroliza.exporting.export_data_thread.render_histogram', side_effect=_count_render),
         ):
             thread.summary_sheet_fill(worksheet, 'H1', header_group, col=5)
 
@@ -5552,8 +5552,8 @@ class TestExportBackendSmoke(unittest.TestCase):
 
     def test_summary_sheet_fill_histogram_uses_matplotlib_fallback_when_native_unavailable(self):
         import pandas as pd
-        import modules.export_data_thread as export_thread_module
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -5593,9 +5593,9 @@ class TestExportBackendSmoke(unittest.TestCase):
             return original_render_histogram(*args, **kwargs)
 
         with (
-            mock.patch('modules.export_data_thread.native_histogram_backend_available', return_value=False),
-            mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'),
-            mock.patch('modules.export_data_thread.render_histogram', side_effect=_count_render),
+            mock.patch('metroliza.exporting.export_data_thread.native_histogram_backend_available', return_value=False),
+            mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'),
+            mock.patch('metroliza.exporting.export_data_thread.render_histogram', side_effect=_count_render),
         ):
             thread.summary_sheet_fill(worksheet, 'H1', header_group, col=5)
 
@@ -5604,8 +5604,8 @@ class TestExportBackendSmoke(unittest.TestCase):
 
     def test_summary_sheet_fill_histogram_uses_population_view_even_when_grouping_applied(self):
         import pandas as pd
-        import modules.export_data_thread as export_thread_module
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -5650,7 +5650,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
         thread._apply_group_assignments = _fake_apply_group_assignments
 
-        with mock.patch('modules.export_data_thread.render_histogram', side_effect=_capture_render_histogram):
+        with mock.patch('metroliza.exporting.export_data_thread.render_histogram', side_effect=_capture_render_histogram):
             thread.summary_sheet_fill(worksheet, 'H1', header_group, col=5)
 
         assert worksheet.insert_calls
@@ -5659,7 +5659,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
     def test_summary_sheet_fill_histogram_native_and_matplotlib_paths_keep_same_worksheet_slot(self):
         import pandas as pd
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def __init__(self):
@@ -5711,16 +5711,16 @@ class TestExportBackendSmoke(unittest.TestCase):
         matplotlib_worksheet = _FakeSummaryWorksheet()
 
         with (
-            mock.patch('modules.export_data_thread.native_histogram_backend_available', return_value=True),
-            mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='native'),
-            mock.patch('modules.export_data_thread.plt.figure') as native_slot_figure,
+            mock.patch('metroliza.exporting.export_data_thread.native_histogram_backend_available', return_value=True),
+            mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='native'),
+            mock.patch('metroliza.exporting.export_data_thread.plt.figure') as native_slot_figure,
         ):
             native_thread.summary_sheet_fill(native_worksheet, 'H1', header_group.copy(), col=5)
         native_slot_figure.assert_not_called()
 
         with (
-            mock.patch('modules.export_data_thread.native_histogram_backend_available', return_value=False),
-            mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'),
+            mock.patch('metroliza.exporting.export_data_thread.native_histogram_backend_available', return_value=False),
+            mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='matplotlib'),
         ):
             matplotlib_thread.summary_sheet_fill(matplotlib_worksheet, 'H1', header_group.copy(), col=5)
 
@@ -5738,7 +5738,7 @@ class TestExportBackendSmoke(unittest.TestCase):
 
     def test_summary_sheet_fill_collects_html_dashboard_section_for_histogram(self):
         import pandas as pd
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
         class _FakeSummaryWorksheet:
             def write(self, *_args, **_kwargs):
@@ -5775,8 +5775,8 @@ class TestExportBackendSmoke(unittest.TestCase):
         )
 
         with (
-            mock.patch('modules.export_data_thread.native_histogram_backend_available', return_value=True),
-            mock.patch('modules.export_data_thread.resolve_chart_renderer_backend', return_value='native'),
+            mock.patch('metroliza.exporting.export_data_thread.native_histogram_backend_available', return_value=True),
+            mock.patch('metroliza.exporting.export_data_thread.resolve_chart_renderer_backend', return_value='native'),
         ):
             thread.summary_sheet_fill(_FakeSummaryWorksheet(), 'H1', header_group, col=5)
 
@@ -5788,8 +5788,8 @@ class TestExportBackendSmoke(unittest.TestCase):
         self.assertEqual(section['charts'][0]['backend'], 'native')
 
     def test_google_retry_parse_error_logs_warning(self):
-        from modules.contracts import AppPaths, ExportOptions, ExportRequest
-        import modules.export_data_thread as export_thread_module
+        from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
+        import metroliza.exporting.export_data_thread as export_thread_module
 
         with tempfile.TemporaryDirectory() as tmpdir:
             out_file = os.path.join(tmpdir, 'out.xlsx')
@@ -5826,7 +5826,7 @@ class TestExportBackendSmoke(unittest.TestCase):
                     )
 
                 export_thread_module.upload_and_convert_workbook = _fake_upload
-                with mock.patch('modules.export_data_thread.re.match', return_value=_FakeMatch()):
+                with mock.patch('metroliza.exporting.export_data_thread.re.match', return_value=_FakeMatch()):
                     thread.run()
             finally:
                 export_thread_module.upload_and_convert_workbook = previous_upload

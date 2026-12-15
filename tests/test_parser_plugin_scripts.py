@@ -297,8 +297,8 @@ def test_validate_parser_plugins_script_accepts_explicit_plugin_file(tmp_path):
     plugin_file = tmp_path / "demo_external_plugin.py"
     plugin_file.write_text(
         """
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeContext, ProbeResult
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest, ProbeContext, ProbeResult
 
 class DemoExternalParser(BaseReportParser, BaseReportParserPlugin):
     manifest = PluginManifest(
@@ -347,8 +347,8 @@ def test_validate_parser_plugins_script_accepts_expected_results_csv(tmp_path):
     plugin_file = tmp_path / "demo_semantic_plugin.py"
     plugin_file.write_text(
         """
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import (
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import (
     BaseReportParserPlugin,
     MeasurementBlockV2,
     MeasurementV2,
@@ -463,8 +463,8 @@ def test_build_parser_plugin_repair_prompt_script_writes_artifact_for_failed_val
     plugin_file = tmp_path / "bad_external_plugin.py"
     plugin_file.write_text(
         """
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import BaseReportParserPlugin, PluginManifest
 
 class BadExternalParser(BaseReportParser, BaseReportParserPlugin):
     manifest = PluginManifest(
@@ -525,8 +525,8 @@ def test_build_parser_plugin_repair_prompt_script_includes_semantic_mismatch_che
     plugin_file = tmp_path / "semantic_mismatch_plugin.py"
     plugin_file.write_text(
         """
-from modules.base_report_parser import BaseReportParser
-from modules.parser_plugin_contracts import (
+from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.parsing.parser_plugin_contracts import (
     BaseReportParserPlugin,
     MeasurementBlockV2,
     MeasurementV2,

@@ -1,4 +1,4 @@
-from modules.filter_state import FilterState, summarize_filter_state
+from metroliza.shared.filter_state import FilterState, summarize_filter_state
 from datetime import date
 
 

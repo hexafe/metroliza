@@ -6,7 +6,7 @@ from collections import namedtuple
 import pandas as pd
 
 
-from modules.data_grouping import DataGrouping  # noqa: E402
+from metroliza.ui.data_grouping import DataGrouping  # noqa: E402
 
 
 _DataGroupingHarness = type(
@@ -39,7 +39,7 @@ class TestDataGroupingFilterQuery(unittest.TestCase):
         self.assertIn('"REPORT_ID" AS REPORT_ID', query)
 
     def test_initial_grouping_scope_uses_full_measurement_filter_state_when_needed(self):
-        from modules.filter_state import FilterState
+        from metroliza.shared.filter_state import FilterState
 
         class _Parent:
             filter_state = FilterState(
@@ -165,7 +165,7 @@ class TestDataGroupingScopeFilterAliases(unittest.TestCase):
         self.assertEqual(aliases['Status'], display_columns['Status'])
 
     def test_scope_filter_aliases_are_rewritten_for_current_parser(self):
-        from modules.grouping_filter_core import apply_filter_specs
+        from metroliza.shared.grouping_filter_core import apply_filter_specs
 
         frame = pd.DataFrame(
             {
@@ -194,7 +194,7 @@ class TestDataGroupingScopeFilterAliases(unittest.TestCase):
         )
 
     def test_scope_filter_aliases_support_membership_and_wildcards(self):
-        from modules.grouping_filter_core import apply_filter_specs
+        from metroliza.shared.grouping_filter_core import apply_filter_specs
 
         frame = pd.DataFrame(
             {
@@ -212,7 +212,7 @@ class TestDataGroupingScopeFilterAliases(unittest.TestCase):
         self.assertEqual(filtered.index.tolist(), [0, 1])
 
     def test_suggested_scope_group_name_uses_single_reference_and_header(self):
-        from modules.filter_state import FilterState
+        from metroliza.shared.filter_state import FilterState
 
         class _Parent:
             filter_state = FilterState(reference_values=('REF1',), header_values=('VAL1',))
@@ -223,7 +223,7 @@ class TestDataGroupingScopeFilterAliases(unittest.TestCase):
         self.assertEqual(dialog._suggested_scope_group_name('REF1'), 'REF1-VAL1')
 
     def test_suggested_scope_group_name_falls_back_to_reference_for_multiple_headers(self):
-        from modules.filter_state import FilterState
+        from metroliza.shared.filter_state import FilterState
 
         class _Parent:
             filter_state = FilterState(reference_values=('REF1',), header_values=('VAL1', 'VAL2'))
@@ -234,7 +234,7 @@ class TestDataGroupingScopeFilterAliases(unittest.TestCase):
         self.assertEqual(dialog._suggested_scope_group_name('REF1'), 'REF1')
 
     def test_scope_filter_supports_quoted_commas_in_membership_values(self):
-        from modules.grouping_filter_core import apply_filter_specs
+        from metroliza.shared.grouping_filter_core import apply_filter_specs
 
         frame = pd.DataFrame(
             {
@@ -739,7 +739,7 @@ class TestDataGroupingGroupLabels(unittest.TestCase):
         self.assertFalse(dialog.remove_from_group_button.disabled)
 
     def test_group_search_matches_canonical_name(self):
-        from modules.list_selection_utils import ListSelectionUtils
+        from metroliza.shared.list_selection_utils import ListSelectionUtils
 
         dialog = _DataGroupingHarness()
         dialog._list_selection_utils = ListSelectionUtils()
@@ -750,7 +750,7 @@ class TestDataGroupingGroupLabels(unittest.TestCase):
         self.assertFalse(dialog.groups_list.item(0).hidden)
 
     def test_group_search_ignores_display_counts_and_indexes(self):
-        from modules.list_selection_utils import ListSelectionUtils
+        from metroliza.shared.list_selection_utils import ListSelectionUtils
 
         dialog = _DataGroupingHarness()
         dialog._list_selection_utils = ListSelectionUtils()
@@ -765,7 +765,7 @@ class TestDataGroupingGroupLabels(unittest.TestCase):
         self.assertFalse(dialog.groups_list.item(0).hidden)
 
     def test_part_search_matches_part_name_not_row_metadata_or_group_key(self):
-        from modules.list_selection_utils import ListSelectionUtils
+        from metroliza.shared.list_selection_utils import ListSelectionUtils
 
         user_role = DataGrouping.search_list_widgets.__globals__['Qt'].ItemDataRole.UserRole
         search_role = DataGrouping.search_list_widgets.__globals__['_GROUPING_SEARCH_ROLE']
@@ -1378,7 +1378,7 @@ class TestDataGroupingSelectionRetention(unittest.TestCase):
         self.assertIn('Fields: Sample, Date, Part', dialog.scope_filter_summary_label.value)
 
     def test_populate_list_widgets_reuses_cached_row_indexes_without_filter_or_data_change(self):
-        from modules.data_grouping_service import build_grouping_row_index as real_build_grouping_row_index
+        from metroliza.tabular.data_grouping_service import build_grouping_row_index as real_build_grouping_row_index
         from unittest.mock import patch
 
         dialog = _DataGroupingHarness()

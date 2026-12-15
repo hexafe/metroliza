@@ -1,6 +1,6 @@
 import unittest
 
-from modules.summary_plot_palette import SUMMARY_PLOT_PALETTE, STATUS_ICON_PREFIX_BY_PALETTE
+from metroliza.charts.summary_plot_palette import SUMMARY_PLOT_PALETTE, STATUS_ICON_PREFIX_BY_PALETTE
 
 
 def _relative_luminance(color_hex):

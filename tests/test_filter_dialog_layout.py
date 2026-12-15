@@ -47,7 +47,7 @@ class TestFilterDialogLayout(unittest.TestCase):
             """
             import json
             from PyQt6.QtWidgets import QApplication
-            from modules.filter_dialog import FilterDialog
+            from metroliza.ui.filter_dialog import FilterDialog
 
             FilterDialog.populate_list_widgets = lambda self: None
 

@@ -31,8 +31,8 @@ class _FakeQItemSelectionModel:
     SelectionFlag = _FakeSelectionFlags
 
 
-from modules.modify_db import ModifyDB  # noqa: E402
-import modules.modify_db as modify_db_module  # noqa: E402
+from metroliza.ui.modify_db import ModifyDB  # noqa: E402
+import metroliza.ui.modify_db as modify_db_module  # noqa: E402
 
 
 class _FakeSelectionModel:

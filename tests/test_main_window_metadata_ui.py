@@ -16,7 +16,7 @@ try:
     from PyQt6.QtCore import QCoreApplication, QEvent, QSettings, pyqtSignal
     from PyQt6.QtGui import QCloseEvent
     from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton
-    from modules.main_window import FEATURE_IMPORT_WARMUP_MODULES, MainWindow, warm_feature_imports
+    from metroliza.ui.main_window import FEATURE_IMPORT_WARMUP_MODULES, MainWindow, warm_feature_imports
     from metroliza.ui.ui_preferences import UiPreferences
 except ImportError as exc:  # pragma: no cover - environment-dependent import
     QApplication = None

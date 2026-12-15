@@ -1,6 +1,6 @@
 import unittest
 
-from modules.export_chart_writer import (
+from metroliza.charts.export_chart_writer import (
     CHART_HEIGHT_CM,
     CHART_WIDTH_CM,
     DEFAULT_CHART_ANCHOR_ROW,

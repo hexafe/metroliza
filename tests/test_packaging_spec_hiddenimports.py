@@ -536,3 +536,22 @@ def test_onefile_spec_enables_windows_bootloader_splash_only():
     assert "splash.binaries" in spec_text
     assert "Splash(" not in onedir_text
     assert "metroliza_bootloader_splash.png" not in onedir_text
+
+
+def test_nuitka_preserves_legacy_hidden_imports():
+    script = Path('packaging/build_nuitka.ps1').read_text(encoding='utf-8')
+
+    assert "'--include-package=modules'" in script
+    assert "'--include-module=modules.cmm_report_parser'" in script
+    assert "'--include-module=modules.header_ocr_backend'" in script
+    assert "'--include-module=modules.header_ocr_geometry'" in script
+    assert "'--include-module=modules.header_ocr_corrections'" in script
+    assert "'--include-module=modules.report_parser_factory'" in script
+    assert "'--include-module=modules.pdf_backend'" in script
+
+
+def test_pyinstaller_preserves_legacy_hidden_imports():
+    common = Path('packaging/pyinstaller_common.py').read_text(encoding='utf-8')
+
+    assert '"modules.cmm_report_parser"' in common
+    assert '"modules.native_chart_compositor"' in common
