@@ -1,7 +1,9 @@
 """Plotstats qualification failures must survive the closed child/host protocol."""
+from importlib import import_module
 from io import BytesIO
 import json
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 from PIL import Image
@@ -9,8 +11,14 @@ import pytest
 
 from metroliza.app import windows_candidate_main_html as candidate
 from metroliza.app import windows_candidate_qualification as core
-from metroliza.charts import hexafe_plotstats_adapter as adapter
 from scripts import qualify_windows_candidate_core as driver
+
+
+@pytest.fixture
+def adapter():
+    # The pandas-free import test can replace this module after collection.
+    # Resolve the same module the probe imports at call time.
+    return import_module("metroliza.charts.hexafe_plotstats_adapter")
 
 
 def _spec(values):
@@ -22,9 +30,11 @@ def _spec(values):
     [0.4000000001, 0.1999999999, 0.4],
     np.array([0.4, 0.2, 0.4], dtype=np.float32),
 ])
-def test_probe_accepts_equivalent_numeric_bins(monkeypatch, values):
-    monkeypatch.setattr(adapter, "build_plotstats_dashboard_spec", lambda *a, **kw: _spec(values))
+def test_probe_accepts_equivalent_numeric_bins(monkeypatch, adapter, values):
+    dashboard = Mock(return_value=_spec(values))
+    monkeypatch.setattr(adapter, "build_plotstats_dashboard_spec", dashboard)
     candidate._require_plotstats_artifacts()
+    dashboard.assert_called_once()
 
 
 @pytest.mark.parametrize(("fault", "expected"), [
@@ -35,7 +45,7 @@ def test_probe_accepts_equivalent_numeric_bins(monkeypatch, values):
     ("corrupt", "main_html_plotstats_png"),
     ("unexpected", "main_html_checks_failed"),
 ])
-def test_plotstats_failure_round_trips_through_real_slice(tmp_path, monkeypatch, fault, expected):
+def test_plotstats_failure_round_trips_through_real_slice(tmp_path, monkeypatch, adapter, fault, expected):
     sha = "1" * 40
     receipt = dict(schema="metroliza-windows-candidate-core-v1", schema_version=1, scenario="core",
                    source_sha=sha, status="failed", packaged=False, artifacts={}, facets={})
@@ -57,10 +67,12 @@ def test_plotstats_failure_round_trips_through_real_slice(tmp_path, monkeypatch,
         data = b"PRIVATE_SYNTHETIC_DETAIL" if fault == "corrupt" else buffer.getvalue()
         return SimpleNamespace(backend="hexafe-plotstats:matplotlib", png_bytes=data)
 
-    monkeypatch.setattr(adapter, "build_plotstats_dashboard_spec", dashboard)
+    dashboard_probe = Mock(side_effect=dashboard)
+    monkeypatch.setattr(adapter, "build_plotstats_dashboard_spec", dashboard_probe)
     monkeypatch.setattr(adapter, "render_chart_artifact_png", workbook)
     with pytest.raises(core.ScenarioFailure) as caught:
         core._run_main_html_slice(tmp_path, receipt)
+    dashboard_probe.assert_called_once()
     assert not receipt["artifacts"] and not receipt["facets"]
     failed = core._failed_core_receipt(receipt, str(caught.value))
     assert failed["failure"] == expected
@@ -87,7 +99,7 @@ def test_plotstats_failure_round_trips_through_real_slice(tmp_path, monkeypatch,
     [0.4, float("inf"), 0.4], ["0.4", "0.2", "0.4"], [[0.4], [0.2], [0.4]],
     [0.4, 0.2000001, 0.4], [0.4, 0.4, 0.2], None,
 ])
-def test_probe_rejects_malformed_or_changed_bins(monkeypatch, values):
+def test_probe_rejects_malformed_or_changed_bins(monkeypatch, adapter, values):
     monkeypatch.setattr(adapter, "build_plotstats_dashboard_spec", lambda *a, **kw: _spec(values))
     with pytest.raises(ValueError, match="^main_html_plotstats_bins$"):
         candidate._require_plotstats_artifacts()
