@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+from numbers import Real
 from pathlib import Path
 import shutil
 import zipfile
@@ -19,6 +21,18 @@ CASES = ("normal_html", "normal_xlsx_html", "long_html", "long_xlsx_html",
 FACETS = ("main_html_both_presets", "main_html_long_header", "main_html_offline_assets", "main_html_workbook_numeric_parity")
 LONG_HEADER = "L" * 240
 LONG_TARGET_STEM = "t" * 245
+PLOTSTATS_FAILURES = frozenset({
+    "main_html_plotstats_dashboard", "main_html_plotstats_bins",
+    "main_html_plotstats_workbook", "main_html_plotstats_dimensions", "main_html_plotstats_png",
+})
+
+
+class PlotstatsFailure(ValueError):
+    """A fixed qualification code, independent of renderer exception text."""
+
+
+class PlotstatsPngError(OSError):
+    """A bundled PNG could not be decoded."""
 
 
 def _sha(path):
@@ -76,12 +90,33 @@ def _run_case(database, directory, case):
     return paths
 
 
-def _require_plotstats_artifacts() -> None:
-    """Exercise both bundled targets directly before the fallback-capable exports."""
+def _matches_histogram_bins(values) -> bool:
+    expected = (0.4, 0.2, 0.4)
+    try:
+        return len(values) == len(expected) and all(
+            isinstance(value, Real) and math.isclose(value, target, rel_tol=0, abs_tol=1e-8)
+            for value, target in zip(values, expected, strict=True)
+        )
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def _check_plotstats_png(data: bytes) -> None:
     from io import BytesIO
 
     from PIL import Image
 
+    try:
+        with Image.open(BytesIO(data), formats=["PNG"]) as image:
+            if image.size != (1350, 780):
+                raise PlotstatsFailure("main_html_plotstats_dimensions")
+            image.load()
+    except (OSError, SyntaxError):
+        raise PlotstatsPngError("main_html_plotstats_png") from None
+
+
+def _require_plotstats_artifacts() -> None:
+    """Exercise both bundled targets directly before the fallback-capable exports."""
     from metroliza.charts.hexafe_plotstats_adapter import (
         build_plotstats_dashboard_spec, render_chart_artifact_png,
     )
@@ -93,18 +128,15 @@ def _require_plotstats_artifacts() -> None:
     }
     spec = build_plotstats_dashboard_spec(payload, title=payload["title"], static=False)
     if not spec or spec.get("metadata", {}).get("backend") != "plotly":
-        raise ValueError("main_html_plotstats_dashboard")
-    bars = [trace["y"] for trace in spec["data"] if trace["type"] == "bar"]
-    if bars != [[0.4, 0.2, 0.4]]:
-        raise ValueError("main_html_plotstats_bins")
+        raise PlotstatsFailure("main_html_plotstats_dashboard")
+    bars = [trace.get("y") for trace in spec["data"] if trace.get("type") == "bar"]
+    if len(bars) != 1 or not _matches_histogram_bins(bars[0]):
+        raise PlotstatsFailure("main_html_plotstats_bins")
 
     result = render_chart_artifact_png(payload)
     if result is None or result.backend != "hexafe-plotstats:matplotlib":
-        raise ValueError("main_html_plotstats_workbook")
-    with Image.open(BytesIO(result.png_bytes), formats=["PNG"]) as image:
-        if image.size != (1350, 780):
-            raise ValueError("main_html_plotstats_dimensions")
-        image.load()
+        raise PlotstatsFailure("main_html_plotstats_workbook")
+    _check_plotstats_png(result.png_bytes)
 
 
 def run_main_html_checks(child: Path, database: Path, *, source_sha, packaged: bool) -> dict:

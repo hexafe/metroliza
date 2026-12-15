@@ -235,27 +235,78 @@ Compare the same inputs through the adapter and the local dashboard builder with
 primary attempt disabled. Trace counts describe the serialized output. Equal counts
 alone cannot establish visual parity.
 
-| Chart family | Measured result | Decision |
-| --- | --- | --- |
-| Histogram | The [trace geometry gate](../tests/test_histogram_visual_parity.py) checks bins, heights, limits, group means and all six overall statistic traces against the local fallback, including their legend visibility. The [image fixture](../tests/test_hexafe_plotstats_adapter.py) checks a 1350 × 780 PNG and figure cleanup. | **Go** for existing image and dashboard routes. |
-| Grouped histogram (Group Analysis and Industrial) | Two bar series and editable data agree on shares across three bins with totals 3, 1, 2. The grouped request returns no PNG. | **Go** for existing interactive output. **Defer** static replacement and editable chart migration until image and [workbook share](../tests/test_industrial_analytics_workbook_charts.py) parity hold together. |
-| Distribution/violin | Two groups of three give 20 package traces versus 14 local traces on the same 0.5–2.5 axis. The first label changes from `A (n=3)` to `A`. | **Go** for current images and existing Group Analysis and Industrial calls. **Defer** replacing the summary builder until group sizes, legend controls and annotations agree. |
-| IQR/box | The same groups give 16 versus 14 traces. One package box trace labeled `IQR` replaces two individually named boxes. | **Go** for current images and existing Industrial calls. **Defer** the summary switch until per-group labels and visibility agree. |
-| Distribution scatter | All three coordinate pairs match, with two traces versus one and zero of three sample IDs in the package point trace. | **Go** for current images. **Defer** replacing the specialized dashboard builder until IDs and hover precision survive. |
-| Trend and measurement scatter | Trend retains three of three points and three traces, but zero of three sample IDs. The editable x/y series alone cannot verify worksheet references. | **Go** for current trend calls with axis and reference normalization. **Defer** further transfer until sample identity and editable series references pass. |
-| Industrial time series and raw/aggregate | One raw trace and both raw/mean traces respectively retain names and coordinates in Plotly and editable data. Neither trace-based request yields a PNG. | **Go** for existing trace transport. **Defer** snapshot, sampling, hybrid overlays and workbook migration pending matching axes, highlights and image coverage. |
-| Ranked effects | Two locally ranked rows yield no editable series for `ranked_effects` (unsupported kind). | **Defer** until the package reproduces ranking, tie order and the top-eight limit. |
-| Effect vs adjusted p | Two local pairs yield no editable series for `effect_vs_p` (unsupported kind). | **Defer** until the package preserves pair identity and the [writer's](../src/metroliza/exporting/export_group_comparison_writer.py) adjusted-p transform and floor. |
+**Inventory and decision basis.** Each row names an output and the part that may move.
+Unless a row cites a measured cost, its decision is **parity-based**. A missing output or
+an unverified label, reference, or interaction is sufficient to defer migration. Timings
+below are historical, with different fixtures. They cannot be added or attributed to a
+single kind when the benchmark measured a complete export.
+
+**Reports and Group Analysis.** The [summary dispatcher](../src/metroliza/charts/export_html_dashboard.py)
+(`_build_plotly_chart_spec`) handles histogram, distribution, IQR and trend. Distribution
+has two render modes. The [workbook renderer](../src/metroliza/charts/chart_renderer.py)
+uses those same four families. The separate `_build_group_analysis_plotly_spec` and
+[static asset loop](../src/metroliza/exporting/export_data_thread.py) select violin and histogram.
+
+| Output | Decision and evidence |
+| --- | --- |
+| Summary histogram | **Go** for existing dashboard and workbook calls. The [image fixture](../tests/test_hexafe_plotstats_adapter.py) checks 1350 × 780 and figure cleanup. In [STEP3 PoC1](engineering/performance-boost-step3-audit.md), removing redundant histogram table measurements reduced the 216-group Extended run by 13%. |
+| Distribution, violin | **Go** for existing workbook images. **Defer** replacing the summary dashboard builder. Two groups of three yield 20 package traces versus 14 local traces on the same 0.5–2.5 axis. The first label loses the sample count, changing from `A (n=3)` to `A`. |
+| Distribution, scatter | **Go** for existing images. **Defer** dashboard replacement. All three coordinate pairs match, but two traces replace one and none of the three sample IDs survive. Preserve hover precision and IDs. |
+| IQR, also called box | **Go** for existing images. **Defer** the summary dashboard switch. The same groups give 16 versus 14 traces. One package box labeled `IQR` replaces two individually named boxes with independent visibility. |
+| Trend | **Go** for current calls with local axis and reference normalization. **Defer** further transfer. Three traces and all three points survive, but the point trace loses all three sample IDs. |
+| Group Analysis violin | **Go** for the existing interactive attempt. **Defer** static replacement until group ticks, sample counts, median markers, annotations and [eligible image placement](../tests/test_group_analysis_writer.py) agree. |
+| Group Analysis grouped histogram | **Go** for interactive output. The [geometry gate](../tests/test_histogram_visual_parity.py) checks heights, limits, group means and six overall statistic traces with their visibility. **Defer** the static path because the grouped target yields no PNG. |
+| Group Analysis pairwise highlighting | **Defer**. The [worksheet writer](../src/metroliza/exporting/group_analysis_writer.py) formats adjusted p, effect and caution cells while skipping interleaved evidence rows. The square heatmaps belong to the comparison writer below. |
 
 The four summary variants (violin, IQR, scatter and trend) each returned a 1140 × 720 PNG.
-The [summary export tests](../tests/test_thread_flow_helpers.py) check literal PNGs, placement,
-serialized HTML and assets on success and forced failure. Successful primary calls avoid
-constructing a second figure in all six tested summary configurations. The historical
-[T02 measurements](engineering/performance-boost-step3.md#rejestr-pakietów) recorded cumulative
-time reductions of 33.61% for Extended and 32.87% for HTML across the changes up to T02.
-They do not isolate a speedup for any single chart. Before widening any route, repeat
-the numerical, label, axis, annotation, image and offline dashboard comparisons for that
-kind with the fallback available. Keep Metroliza responsible for layout and publication.
+The [summary export tests](../tests/test_thread_flow_helpers.py) check PNGs, placement,
+serialized HTML and assets on success and forced failure. All six successful configurations
+avoid a second figure. [PoC2](engineering/performance-boost-step3-audit.md) measured the
+Plotstats-first call order on top of PoC1 at 48.9/49.3 s versus 65.1/64.6 s with 864
+identical PNGs. [T02](engineering/performance-boost-step3.md#rejestr-pakietów) recorded
+cumulative reductions of 33.61% for Extended and 32.87% for HTML. [Per-family native
+timings](roadmaps/rust_acceleration_scope.md) remain unmeasured. The separate [Group
+Analysis run](engineering/performance-boost-step3.md#scenariusze-dodatkowe-poza-sumą-14)
+produced 15,984 PNGs per export and about 1.23 GB of total files per version (one run
+each). It does not isolate a violin or histogram speedup.
+
+**Industrial and CSV.** The [selection](../src/metroliza/industrial/industrial_analytics_state.py)
+and [manifest builder](../src/metroliza/industrial/industrial_analytics_dashboard.py)
+cover four chart choices plus a group statistics table. The [analytics workbook](../src/metroliza/industrial/industrial_analytics_workbook_charts.py)
+has its own image and editable chart paths. The [#1028 profile](perf_csv_pipeline_1028.json)
+uses the same Plotstats pin. Its inclusive times overlap and describe costs, not savings.
+
+| Output | Decision and evidence |
+| --- | --- |
+| Single histogram | **Go** for current Plotstats specs and eligible PNGs. **Defer** replacing the count-column fallback and local styling. [#1028](perf_csv_pipeline_1028.md#ranked-small-workload-diagnosis-and-scope) measured 48 histogram payloads across the workload at 10.22 s, including 10.02 s of fitting. |
+| Grouped histogram | **Go** for interactive bars. **Defer** replacing editable share columns and tables. Two groups agree on shares across three bins with totals 3, 1, 2. Eight grouped artifact calls cost 5.08 s in the profile. The unavailable PNG path would repeat work without providing an image. |
+| Violin (`distribution`) | **Go** for existing interactive and worksheet calls. **Defer** snapshot reuse until group color, sampling and extrema match. The [profile](perf_csv_pipeline_1028.md#ranked-small-workload-diagnosis-and-scope) measured 6.02 s for 12 distribution image renders across kinds. |
+| Box (`iqr`) | **Go** for existing interactive and worksheet calls. **Defer** replacing local snapshots until outliers, group labels and [worksheet slot fit](../tests/test_industrial_analytics_workbook_charts.py) agree. No separate box timing was recorded. |
+| Raw or bucketed `time_series` | **Go** for trace transport. The one-series probe preserves names and coordinates in Plotly and editable data. **Defer** moving sampling and static images because the trace request returns no PNG. |
+| `time_series_raw_aggregate` | **Go** for existing overlay transport. Both raw and mean coordinates survive. **Defer** moving hybrid image layers until [time axes, markers and highlights](../tests/test_industrial_analytics_dashboard.py) agree. This request also returns no PNG. |
+| Static group and population layers | **Defer**. `scatter` and `point_series` are also accepted by `_supports_static_population_layer`. Preserve group colors, density, bounds and legend toggles. These aliases do not add selectable chart families. |
+| Workbook time-series scatter | **Defer**. Preserve local per-group x/y ranges, unconnected markers and selected-cohort diamonds. A trace list cannot prove those worksheet references. |
+| Record count by group, column | **Defer**. The [cached Industrial export](../src/metroliza/industrial/industrial_export_service.py) references group and count cells in Industrial Summary and handles the empty result separately. |
+| `groupstats` | **Defer** to Metroliza. `_render_groupstats` renders ordered omnibus and pairwise tables outside the Plotly chart list. |
+
+**Editable Reports, comparison charts and overlays.** The [export contract](../src/metroliza/exporting/contracts.py)
+permits `line` and `scatter` for [measurement series](../src/metroliza/charts/export_chart_writer.py).
+The [legacy comparison writer](../src/metroliza/exporting/export_group_comparison_writer.py)
+builds two charts and two conditionally formatted matrices. All decisions here are parity-based.
+
+| Output | Decision and evidence |
+| --- | --- |
+| Measurement line | **Defer**. Keep the literal header cell and cache, category ranges, connected series and separate USL/LSL columns. |
+| Measurement scatter | **Defer**. Keep numeric x/y references and limit endpoints. The [range tests](../tests/test_export_chart_writer.py) cover local cells and anchors. Package x/y values alone cannot verify them. |
+| Ranked effects, bar | **Defer**. Two local rows yield no editable series for unsupported `ranked_effects`. Preserve absolute-effect ranking, tie order and the top-eight limit. |
+| Effect vs adjusted p, scatter | **Defer**. Two pairs yield no editable series for unsupported `effect_vs_p`. Preserve metric grouping, markers and `-log10(max(adjusted p, 1e-12))`. |
+| Significance heatmap | **Defer**. Preserve adjusted-p bands at 0.01 and 0.05, symmetric group ordering and blank self-comparisons. |
+| Effect magnitude heatmap | **Defer**. Preserve absolute effects, effect-specific bands and legends, and [blank diagonals and conditional formats](../tests/test_export_group_comparison_sheet.py). |
+| Dashboard scatter traces and line shapes | **Defer** moving annotations. Sample markers, fit curves, reference lines and statistic traces inherit their parent chart decision. Keep extent, precision, colors and legend behavior in the dashboard adapters. |
+| [Visual previews](../src/metroliza/charts/dashboard_visual_options.py) | **Go** for existing histogram, violin and IQR adapter previews. **Defer** the local scatter preview until marker and group settings match. |
+
+Before widening any route, compare numerical values, labels, axes, annotations, images
+and offline dashboards for that kind with fallback available. Keep layout and publication local.
 
 ##### Qualifying the pinned package
 
@@ -271,12 +322,22 @@ kind with the fallback available. Keep Metroliza responsible for layout and publ
    and 150% in default mode and 100% in unavailable-native mode. Retain the source, launcher
    and package hashes, native observations and verified `main-html.zip` from each run.
    The [qualification step](../src/metroliza/app/windows_candidate_main_html.py) directly
-   requests a Plotstats dashboard (three bin shares 0.4, 0.2, 0.4) and decodes its
+   requires one Plotstats bar trace with three ordered shares (0.4, 0.2, 0.4, absolute
+   tolerance `1e-8` per share) and decodes its
    1350 × 780 workbook PNG before the six fallback-capable exports. A missing or invalid
    target fails the main HTML step even if local fallback works. This checks package
    availability in both modes. Normal exports retain fallback. The [archive verifier](../scripts/verify_windows_candidate_main_html.py)
    independently checks the exported measurements and offline assets. The archive alone
    cannot prove which renderer produced each export.
+
+For the `main_html` stage, the existing v1 child `failure` and host `allowlisted_failure`
+fields retain one of five codes. `main_html_plotstats_dashboard` means the Plotly result
+was unavailable or had the wrong backend. `main_html_plotstats_bins` means the trace count
+or shares differed. `main_html_plotstats_workbook` means the image result was missing or
+had the wrong backend. `main_html_plotstats_dimensions` means the size differed, and
+`main_html_plotstats_png` means decoding failed. Other exceptions retain
+`main_html_checks_failed`. The [receipt tests](../tests/test_plotstats_receipts.py) verify
+that raw exception details stay private. The field set and the archive schema are unchanged.
 
 ### Distribution fit (`src/metroliza/native_bridges/distribution_fit_candidate_native.py`)
 
