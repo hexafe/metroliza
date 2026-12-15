@@ -78,9 +78,9 @@ def test_zip_cli_binds_the_actual_smoked_windows_launcher(tmp_path):
 
 def test_bounded_failure_tail_contains_no_raw_output(tmp_path, capsys):
     program = (
-        "import sys; print('private-token=' + 'x'*100000, flush=True); "
+        "import sys; print('private-marker=' + 'x'*100000, flush=True); "
         "print('ValueError: unexpected release smoke export outcome', file=sys.stderr); "
-        "print('RuntimeError: secret-password', file=sys.stderr); sys.exit(7)"
+        "print('RuntimeError: confidential-marker', file=sys.stderr); sys.exit(7)"
     )
     with pytest.raises(subprocess.CalledProcessError) as failure:
         driver._run_smoke_child([sys.executable, "-c", program], cwd=tmp_path,
@@ -91,7 +91,7 @@ def test_bounded_failure_tail_contains_no_raw_output(tmp_path, capsys):
     assert 0 < len(log) <= 8192 and 0 < len(tail) <= 2048
     for text in (log.decode(), tail):
         assert "unexpected release smoke export outcome" in text
-        assert "private-token" not in text and "secret-password" not in text
+        assert "private-marker" not in text and "confidential-marker" not in text
 
 
 @pytest.mark.parametrize("failed", [True, False])
