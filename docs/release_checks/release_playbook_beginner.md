@@ -27,7 +27,8 @@ Example target release: `v0.8.0`, prepared as `0.8.0-dev.N` and `0.8.0-rc.N` und
 
 2. **Prepare `rc` from approved `dev` scope**
    - Branch name: `rc`; prepare the approved scope through a reviewed release PR.
-   - This branch now holds only stabilization work (bug fixes, release blockers, docs/tests updates tied to release readiness).
+   - Only reviewed stabilization work belongs here. Follow the [candidate lifecycle](branching_strategy.md#candidate-lifecycle)
+     to verify protections, obtain authorization and qualify the immutable `v0.8.0-rc.1` tag.
 
 3. **Open testing readiness (before broad RC testing)**
    - Complete the checklist's
@@ -51,8 +52,8 @@ Example target release: `v0.8.0`, prepared as `0.8.0-dev.N` and `0.8.0-rc.N` und
    - Product/Release Manager tracks blocker status and go/no-go criteria.
 
 5. **If issues are found, qualify the next `rc.N` identity**
-   - Minor/isolated fixes: keep patching `rc`.
-   - Significant churn or reset of test confidence: advance the same `rc` with reviewed fixes, assign a new candidate tag/evidence and retest.
+   - For every change or rebuild, retire the previous iteration, assign a new authorized tag
+     and repeat qualification. Preserve the earlier tag and receipts.
 
 6. **Promotion decision and rollback readiness**
    - Complete the checklist's
@@ -117,7 +118,7 @@ Do not create another candidate branch or reuse the previous candidate evidence.
 ```bash
 git checkout main
 git pull --ff-only origin main
-git merge --no-ff rc -m "merge: finalize v0.8.0 from rc"
+git merge --no-ff "$APPROVED_SOURCE_SHA" -m "merge: finalize v0.8.0 from rc"
 git push origin main
 ```
 
@@ -129,7 +130,8 @@ git tag -a v0.8.0 -m "Release v0.8.0"
 git push origin v0.8.0
 ```
 
-Then reconcile the tagged production result into `dev` through a reviewed PR.
+Use the exact source SHA from the promotion decision. Reconcile the tagged production
+result into `dev` through a reviewed PR, then close stabilization and retire temporary fix heads.
 
 ---
 

@@ -16,6 +16,8 @@ hosted-blob redirect compatibility, with the former `release/2026.09-rc1` reconc
 reviewed history-preserving migration. Branch names and governance/configuration do not qualify artifacts.
 Original branch names, source SHA/tree, build identities and receipts below retain their historical
 bindings; do not interpret a current ref tip as the frozen build's source.
+Under [#920](branching_strategy.md#candidate-lifecycle), new RC qualification uses
+the immutable version tag. The historical `rc` ref supports reviewed stabilization and redirects.
 
 ## Current development build and exact delivery evidence
 

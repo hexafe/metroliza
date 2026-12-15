@@ -4,7 +4,7 @@ Status: Active release policy and decision record
 
 Owner: Product Owner / release maintainer
 
-Last reviewed: 2026-12-07 (platform scope and release process)
+Last reviewed: 2026-12-15 (candidate identity and artifact smoke)
 
 Decisions: [#920 platform and release policy](https://github.com/hexafe/metroliza/issues/920),
 [#1228 version identity](https://github.com/hexafe/metroliza/issues/1228), and
@@ -106,10 +106,21 @@ or archived acceptance state.
 
 The [branching strategy](../release_checks/branching_strategy.md) and the
 [adopted #960 decision](https://github.com/hexafe/metroliza/issues/960#issuecomment-6849585716)
-use `dev` for integration, one `rc` line for approved frozen-candidate work, and `main`
-for separately approved production promotion and history. Each `rc.N` identifies an exact
-candidate by source, artifact and, when authorized, immutable tag. The historical #920
-wording about RC branches is applied through this decision. The former
+keep `dev` for integration and `main` for approved promotion and history.
+
+**Decision for #920.** Every new RC uses an immutable `vX.Y.Z-rc.N` tag on the exact
+reviewed commit. For example, qualify `0.8.0-rc.2` from `refs/tags/v0.8.0-rc.2`.
+Reserve the tag through the existing release-owner authorization before qualification.
+Until then the source is preparation only. A failed or withdrawn candidate keeps its tag
+and adverse receipts. Advance the counter for any replacement, including a rebuild.
+
+The existing `rc` ref supports reviewed integration during a freeze and preserves #1187
+redirects between freezes. Its moving tip can never identify or qualify an RC. Use only
+short-lived PR heads for stabilization fixes. On promotion, withdrawal or supersession,
+[close stabilization](../release_checks/branching_strategy.md#candidate-lifecycle)
+and record the disposition of every temporary ref. No permanent candidate branches.
+
+The former
 `release/2026.09-rc1` history was reconciled into `rc`.
 The closed 2026.06 RC2 source is recoverable from `archive/2026.06-rc2/final`
 at `1eeeab27352ed2c6bcbdca2af81f3fdd7c1f8cac`. Follow the
@@ -132,8 +143,9 @@ retain their disposition; a version bump neither closes them nor introduces a ne
    checks. The [canonical source baseline](https://github.com/hexafe/metroliza/issues/912)
    supplies source-level regression evidence.
 2. Use the existing [Combined qualification job](../release_checks/windows_candidate_acceptance.md#combined-workflow-and-immutable-receipt-gate)
-   to pack the same qualified onedir into the native launcher, smoke that launcher and verify
-   the downloaded user ZIP. The distribution is `Metroliza-<version>-windows-x64.zip` with
+   to pack the same qualified onedir into the native launcher, run the
+   [canonical Reports smoke](../release_checks/windows_candidate_acceptance.md#canonical-reports-smoke)
+   through that exact EXE and verify the downloaded user ZIP. The distribution is `Metroliza-<version>-windows-x64.zip` with
    `Metroliza-<version>-windows-x64.exe`, provenance, the notices and inventory sidecar, and
    instructions. Extract the full ZIP to a directory, keep the files together and launch the
    EXE there. No separate Python or Rust installation is needed for the ZIP. Keep onedir,

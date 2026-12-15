@@ -1506,7 +1506,8 @@
         "src/metroliza/app/local_job_files.py",
         "src/metroliza/app/local_job_reports.py",
         "src/metroliza/app/local_jobs.py",
-        "src/metroliza/app/qt_teardown.py"
+        "src/metroliza/app/qt_teardown.py",
+        "src/metroliza/app/release_smoke.py"
       ],
       "exclude": [
         "src/metroliza/app/build_provenance.py",
@@ -2484,6 +2485,7 @@
         "scripts/qualify_windows_cache_filesystems.ps1",
         "scripts/release_only_google_conversion_smoke.py",
         "scripts/release_zip.py",
+        "scripts/run_release_smoke.py",
         "scripts/stage_release_notices.py",
         "scripts/vendored_plotly.py",
         "scripts/summarize_startup_profile.py",
@@ -2743,6 +2745,7 @@
         "tests/industrial_approval.py",
         "tests/test_918_native_contracts.py",
         "tests/test_918_performance_evidence.py",
+        "tests/test_920_release_process.py",
         "tests/test_939_bounded_analysis.py",
         "tests/test_939_review.py",
         "tests/test_export_dialog_shortcuts.py",

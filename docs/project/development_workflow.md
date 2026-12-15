@@ -63,8 +63,9 @@ Follow the [cleanup gate](../release_checks/branching_strategy.md#cleanup-gate) 
 
 ### Current release candidate
 
-- `rc` (formerly `release/2026.09-rc1`) is the current source candidate/evidence line under
-  [#1153](https://github.com/hexafe/metroliza/issues/1153), cut from accepted dev after the ordered integrations.
+- `rc` (formerly `release/2026.09-rc1` under [#1153](https://github.com/hexafe/metroliza/issues/1153))
+  supports reviewed stabilization. The immutable [candidate tag](../release_checks/branching_strategy.md#candidate-lifecycle)
+  identifies the exact source for qualification.
 - Final candidate build identity and packaged Windows acceptance are pending; qualify the exact artifact before RC distribution.
 - The 2026.06 RC2 cycle closed without a release (#901); `release/2026.06-rc2` was retired (recovery tag `archive/2026.06-rc2/final`). The old `rc2` hosted-blob links are preserved by the rename to `rc`; see branching strategy §0.
 - Only release-blocking fixes, packaging/evidence work, release metadata/notes, and narrowly
@@ -492,10 +493,10 @@ Current versioned release flow (older September RC1 receipts remain historical):
 1. develop features/refactors on Issue branches from `dev`;
 2. prepare `rc` from the approved `dev` scope when it freezes, through a reviewed release decision;
 3. allow only fixes, evidence, version metadata, and release documentation on the release branch;
-4. validate exact head automatically and manually;
+4. after authorization, qualify the exact `vX.Y.Z-rc.N` tag automatically and manually;
 5. merge the approved release into `main` and tag its exact stable public version, such as `v0.8.0`;
 6. sync the production result back to `dev`;
-7. archive completed release plans/evidence appropriately.
+7. close stabilization, retire temporary fix heads through the cleanup gate and preserve the evidence.
 
 ## 9. AI-assisted development rules
 

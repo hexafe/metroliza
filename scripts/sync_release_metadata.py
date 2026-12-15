@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import pathlib
 import re
 import sys
@@ -124,6 +125,23 @@ def run_sync(apply: bool) -> int:
     return 0
 
 
+def check_release_ref(version: str, *, candidate: bool) -> None:
+    """Check real GitHub refs, including both sides hidden behind a PR merge ref."""
+    identity = ReleaseIdentity.parse(version)
+    ref = os.environ.get("GITHUB_REF", "")
+    branches = [os.getenv("GITHUB_HEAD_REF", ""), os.getenv("GITHUB_BASE_REF", "")]
+    if ref.startswith("refs/heads/"):
+        branches.append(ref.removeprefix("refs/heads/"))
+    # Keep the protected #960 integration ref and ordinary Issue branches usable.
+    for branch in branches:
+        if re.search(r"(?:^|[./_0-9-])rc[./_-]?[0-9]+(?:$|[./_-])", branch, re.IGNORECASE):
+            raise ValueError("Numbered RC branches are retired. Use an immutable candidate tag.")
+    expected = f"refs/tags/v{identity.label}"
+    if ref.startswith("refs/tags/") or (candidate and identity.channel == "rc"):
+        if ref != expected:
+            raise ValueError(f"Release qualification requires {expected} for this version.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -131,9 +149,13 @@ def main() -> int:
         action="store_true",
         help="Check consistency without writing files (fails if drift is detected).",
     )
+    parser.add_argument("--candidate", action="store_true", help="Require a matching tag for RC qualification.")
     args = parser.parse_args()
+    if args.candidate and not args.check:
+        parser.error("--candidate requires --check")
     if args.check:
         try:
+            check_release_ref(load_metadata().release_version, candidate=args.candidate)
             validate_inventory(REPO_ROOT / INVENTORY_PATH, REPO_ROOT)
         except (OSError, ValueError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
