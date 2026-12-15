@@ -424,8 +424,9 @@ class _Journey:
                  and self.window.export_button.isEnabled() and self.window.export_button.property('buttonRole') == 'secondary'
                  and plain_text(self.window.export_button.text()) == 'Eksportuj całą bazę')
         if case == 'A':
-            _require(plain_text(self.window.home_next_action.text()) == 'Export Workbook [Ctrl+E]'
-                     and self.window.home_next_action.accessibleName() == 'Export Workbook')
+            export_caption = 'Export Workbook [Ctrl+E]'
+            _require(plain_text(self.window.home_next_action.text()) == export_caption
+                     and self.window.home_next_action.accessibleName() == export_caption)
             frozen = tuple(self.workspace.report_planner.model.execution_rows)
             self.window.navigation_combo.setCurrentIndex(self.window.navigation_combo.findData('home'))
             _require(self.window.launch_parsing_dialog() is self.workspace)

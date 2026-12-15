@@ -33,7 +33,7 @@ def render_section_nav(items: list[dict[str, str]]) -> str:
         chips.append(
             f'<a class="section-chip" href="#{html.escape(section_id)}">{html.escape(label)}</a>'
         )
-    return f'<nav class="section-nav">{"".join(chips)}</nav>' if chips else ""
+    return f'<nav class="section-nav" aria-label="Dashboard sections">{"".join(chips)}</nav>' if chips else ""
 
 
 def render_back_to_section(section_id: str, label: str) -> str:
@@ -42,7 +42,7 @@ def render_back_to_section(section_id: str, label: str) -> str:
     target = str(section_id or "dashboard-start").strip().lstrip("#") or "dashboard-start"
     text = str(label or "Back").strip() or "Back"
     return (
-        f'<a class="section-chip section-chip--back" href="#{html.escape(target)}" role="button">'
+        f'<a class="section-chip section-chip--back" href="#{html.escape(target)}">'
         f"{html.escape(text)}</a>"
     )
 

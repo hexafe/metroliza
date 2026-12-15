@@ -123,7 +123,7 @@ class TestParsingDialogSelectionFlow(unittest.TestCase):
 
         self.assertEqual(dialog.directory_button.text(), 'Browse folder')
         self.assertEqual(dialog.archive_button.text(), 'Browse archive')
-        self.assertEqual(dialog.archive_button.accessibleName(), 'Browse parse archive source')
+        self.assertEqual(dialog.archive_button.accessibleName(), 'Browse archive for reports')
         self.assertEqual(dialog.directory, '/tmp/source.zip')
         self.assertEqual(dialog.directory_text_label.text(), '/tmp/source.zip')
         get_open_file_name.assert_called_once()

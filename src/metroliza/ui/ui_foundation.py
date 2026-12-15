@@ -142,7 +142,7 @@ QLabel[linkLabel="true"] {{
     color: {palette["ACCENT_INFO"]};
     text-decoration: underline;
 }}
-QLabel[linkLabel="true"]:focus {{
+QLabel:focus {{
     border: 2px solid {palette["FOCUS_RING"]};
     border-radius: {tokens.RADIUS_SM}px;
 }}
@@ -244,7 +244,7 @@ QLineEdit:read-only, QPlainTextEdit:read-only, QTextEdit:read-only {{
 QLineEdit:focus, QComboBox:focus, QDateEdit:focus, QDateTimeEdit:focus, QTimeEdit:focus,
 QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus,
 QTextBrowser:focus, QListView:focus, QListWidget:focus, QTreeView:focus,
-QTreeWidget:focus, QTableView:focus, QTableWidget:focus {{
+QTreeWidget:focus, QTableView:focus, QTableWidget:focus, QScrollArea:focus {{
     border: 2px solid {palette["FOCUS_RING"]};
 }}
 QTableWidget::item:selected, QListWidget::item:selected {{

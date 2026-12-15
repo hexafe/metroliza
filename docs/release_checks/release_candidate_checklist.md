@@ -111,6 +111,11 @@ on hosted runners.
 
 ## 6. Product and data-integrity smoke
 
+- [ ] For affected desktop and dashboard workflows, attach a completed
+  [accessibility smoke record](accessibility_smoke_template.md) for the exact Windows artifact.
+  Include independent keyboard-only and mouse-plus-left-hand passes, physical Polish input,
+  DPI and text scaling, screen reader and offline browser observations, and the product owner's decision.
+
 - [ ] CMM parser native/Python parity and mutation detection pass on representative fixtures.
 - [ ] CSV Summary remains dashboard-first; workbook output is explicit opt-in.
 - [ ] No eager/direct pandas startup coupling is introduced. Packaging may still include pandas through pinned runtime dependencies.

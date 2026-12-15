@@ -511,7 +511,7 @@ def test_write_production_dashboard_writes_offline_plotly_html(tmp_path) -> None
     assert ".chart-stats th" in html_text
     assert "background: #0f172a" in html_text
     assert '<header class="hero" id="dashboard-start">' in html_text
-    assert '<nav class="section-nav">' in html_text
+    assert '<nav class="section-nav" aria-label="Dashboard sections">' in html_text
     assert '<a class="section-chip" href="#groupstats">Group comparison</a>' in html_text
     assert 'Back to dashboard start</a>' in html_text
     assert 'id="chart-time-series-cycle-time-s-aggregated"' in html_text

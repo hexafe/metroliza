@@ -571,13 +571,12 @@ class _ReportOperations:
 
         self.setLayout(self.layout)
         self._sync_readiness_state()
-        configure_accessibility(self.directory_button, name="Browse parse source")
-        configure_accessibility(self.archive_button, name="Browse parse archive source")
+        configure_accessibility(self.directory_text_label, name="Reports directory or archive path")
+        configure_accessibility(self.database_text_label, name="Report database path")
+        configure_accessibility(self.directory_button, name="Browse folder for reports")
+        configure_accessibility(self.archive_button, name="Browse archive for reports")
         configure_accessibility(self.database_button, name="Browse parse database")
         configure_accessibility(self.metadata_mode_combo, name="Metadata detail")
-        configure_accessibility(self.scan_button, name="Review reports")
-        configure_accessibility(self.review_scan_button, name="Report details")
-        configure_accessibility(self.parse_button, name="Import selected reports")
         self.readiness_label.setAccessibleName("Report review status")
         focus_order = (
             self.directory_button, self.archive_button, self.database_button,
@@ -905,7 +904,10 @@ class _ReportOperations:
     def select_directory(self):
         """Choose a report folder without changing input when the picker is dismissed."""
         try:
+            from metroliza.ui.workflow_accessibility import restore_focus
+
             self._set_parse_source(QFileDialog.getExistingDirectory(self, "Choose report folder"))
+            restore_focus(self.directory_button)
         except Exception as e:
             self.log_and_exit(e)
 
@@ -913,7 +915,10 @@ class _ReportOperations:
     def select_archive(self):
         """Choose an archive parse source directly without first opening folder selection."""
         try:
+            from metroliza.ui.workflow_accessibility import restore_focus
+
             self._set_parse_source(choose_report_archive(self))
+            restore_focus(self.archive_button)
         except Exception as e:
             self.log_and_exit(e)
 
@@ -921,6 +926,7 @@ class _ReportOperations:
     def select_database(self):
         """Select or create the destination database and update parent state."""
         from metroliza.shared.sqlite_paths import SQLITE_FILE_FILTER, sqlite_database_path
+        from metroliza.ui.workflow_accessibility import restore_focus
 
         try:
             # Open a dialog to select a database file
@@ -930,6 +936,7 @@ class _ReportOperations:
             default_name = sqlite_database_path(default_name, creating=True)
             filename, _ = QFileDialog.getSaveFileName(self, "Select database", f"{default_name}",
                                                     SQLITE_FILE_FILTER)
+            restore_focus(getattr(self, "database_button", None))
             if filename:
                 filename = sqlite_database_path(filename, creating=True)
                 if self._external_context:
@@ -1866,6 +1873,11 @@ class ReportsWorkspace(_ReportOperations, QWidget):
         super().__init__(parent)
         self._initialize_report_operations(external_context=True)
         self.layout.setContentsMargins(0, 0, 0, 0)
+        # Let the grid measure the wrapped status at the available width. Its
+        # preferred height at a narrow width would force the whole page to scroll.
+        policy = self.readiness_label.sizePolicy()
+        policy.setVerticalPolicy(policy.Policy.Preferred)
+        self.readiness_label.setSizePolicy(policy)
 
 
 class ParsingDialog(_ReportOperations, QDialog):

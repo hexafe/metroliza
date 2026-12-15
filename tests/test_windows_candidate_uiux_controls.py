@@ -59,10 +59,12 @@ def test_capture_states_match_frozen_producers_and_literal_tenth_name():
         'surface': 'csv-metrics', 'owner': 'csv-summary', 'selected_metrics': 1,
         'parent_no_start': True, 'modal': True,
     }
-    assert len(checks.TAB_IDS) == 24 and len(set(checks.TAB_IDS)) == 24
+    assert len(checks.TAB_IDS) == 25 and len(set(checks.TAB_IDS)) == 25
     assert checks.TAB_IDS[:7] == ('directory_path', 'directory', 'archive', 'database_path',
                                  'database', 'metadata_mode', 'review')
-    assert checks.TAB_IDS[-3:] == ('modify', 'mapping', 'export')
+    assert checks.TAB_IDS[-4:] == ('modify', 'mapping', 'batch', 'export')
+    assert checks.TAB_CHAINS['result'][-4:] == ('modify', 'mapping', 'batch', 'export')
+    assert all('batch' not in checks.TAB_CHAINS[stage] for stage in ('initial', 'ready', 'busy', 'review'))
 
 
 def test_fractional_capture_dimensions_follow_qt_tie_rounding():
@@ -216,6 +218,31 @@ def test_post_owner_admission_failure_closes_real_owner_and_joins_worker(
     assert result['facets']['controls_cleanup'] == 'passed'
     assert result['evidence']['cleanup'] == dict(joined=True, closed=True, temporary_data_removed=True, sources_unchanged=True, observer_errors=[])
     assert not (root / 'controls-uiux').exists() and not capture.metadata
+
+
+def test_real_reports_tab_stages_match_independent_oracle(qapplication_session, tmp_path, monkeypatch):
+    """Exercise the actual Tab walks independently of native modal focus return."""
+    from scripts import verify_windows_candidate_uiux as verifier
+
+    _gates(monkeypatch)
+    dpr = qapplication_session.primaryScreen().devicePixelRatio()
+    session = checks.make_capture(tmp_path, expected_dpr=dpr)
+    journey = checks._Journey(tmp_path, _stage(tmp_path), dpr, session, dict(evidence={}, facets={}))
+    try:
+        journey.start()
+        journey.reports()
+        tabs = journey.evidence['report_tab']
+        for stage, expected in verifier.TAB_ORACLE.items():
+            assert tabs[stage]['forward'] == expected['forward']
+            assert tabs[stage]['reverse'] == expected['reverse']
+            assert tabs[stage]['worker_running'] == (stage == 'busy')
+            assert tabs[stage]['controls'] == [
+                dict(id=name, visible=visible, enabled=enabled)
+                for name, visible, enabled in zip(verifier.TAB_IDS, expected['visible'], expected['enabled'], strict=True)
+            ]
+    finally:
+        journey.cleanup()
+    assert not journey.child.exists()
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='Natural modal focus return requires native Windows')
