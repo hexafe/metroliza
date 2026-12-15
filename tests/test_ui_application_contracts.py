@@ -173,7 +173,7 @@ def test_ui_outcomes_are_typed_and_require_failed_issue(tmp_path) -> None:
         UiArtifact(kind="workbook", label="Workbook")
 
 
-def test_safe_qt_presenter_never_interpolates_exception_copy(monkeypatch, caplog) -> None:
+def test_safe_qt_presenter_never_interpolates_exception_copy(qapplication_session, monkeypatch, caplog) -> None:
     raw_exception_copy = "database password TOP-SECRET-RAW"
     issue = UiIssue.unexpected(
         RuntimeError(raw_exception_copy),
@@ -181,11 +181,15 @@ def test_safe_qt_presenter_never_interpolates_exception_copy(monkeypatch, caplog
         message="Export could not be completed safely.",
     )
     presented: list[tuple[object, str, str]] = []
-    monkeypatch.setattr(
-        QMessageBox,
-        "critical",
-        lambda parent, title, message: presented.append((parent, title, message)),
-    )
+
+    def capture(box):
+        from PyQt6.QtWidgets import QLabel
+
+        assert box.findChild(QLabel, "troubleshootingLink")
+        presented.append((box.parent(), box.windowTitle(), box.text()))
+        return QMessageBox.StandardButton.Ok
+
+    monkeypatch.setattr(QMessageBox, "exec", capture)
 
     SafeQtOutcomePresenter().present_issue(issue)
 

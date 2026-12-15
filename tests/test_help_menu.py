@@ -1,10 +1,12 @@
-import importlib
+import importlib.util
 import os
 import sys
 import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+from metroliza.app.version import VERSION_LABEL
 
 
 class _FakeAction:
@@ -53,9 +55,16 @@ class _FakeMessageBox:
         return None
 
 
+def _isolated_help_menu():
+    # Keep Qt doubles out of sys.modules and the package attribute used by
+    # dialogs that import their Help menu later, inside a Qt slot.
+    spec = importlib.util.find_spec("metroliza.ui.help_menu")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _import_help_menu_with_stubs():
-    sys.modules.pop('modules.help_menu', None)
-    sys.modules.pop('metroliza.ui.help_menu', None)
     qtcore = types.ModuleType('PyQt6.QtCore')
     qtcore.QUrl = _FakeQUrl
     qtgui = types.ModuleType('PyQt6.QtGui')
@@ -65,13 +74,31 @@ def _import_help_menu_with_stubs():
     qtwidgets.QMenuBar = _FakeMenuBar
     qtwidgets.QMessageBox = _FakeMessageBox
     with patch.dict(sys.modules, {'PyQt6.QtCore': qtcore, 'PyQt6.QtGui': qtgui, 'PyQt6.QtWidgets': qtwidgets}):
-        return importlib.import_module('modules.help_menu')
+        return _isolated_help_menu()
+
+
+def _import_help_menu_without_qt():
+    real_import = __import__
+
+    def _raise_for_pyqt(name, *args, **kwargs):
+        if name.startswith('PyQt6'):
+            raise ImportError('simulated missing Qt runtime')
+        return real_import(name, *args, **kwargs)
+
+    with patch('builtins.__import__', side_effect=_raise_for_pyqt):
+        return _isolated_help_menu()
 
 
 class TestHelpMenu(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.help_menu = _import_help_menu_with_stubs()
+
+    def setUp(self):
+        # Exercise only the fallback here, even when another Qt test owns an application.
+        manual = patch.object(self.help_menu, "local_manual", return_value=None)
+        manual.start()
+        self.addCleanup(manual.stop)
 
     def test_manual_path_keys_point_to_existing_manuals(self):
         self.assertIn('help_startup_and_license', self.help_menu.MANUAL_RELATIVE_PATHS)
@@ -84,7 +111,8 @@ class TestHelpMenu(unittest.TestCase):
         for key, relative_path in self.help_menu.MANUAL_RELATIVE_PATHS.items():
             with self.subTest(key=key):
                 expected = self.help_menu.github_blob_url(relative_path)
-                self.assertEqual(self.help_menu.manual_url(key), expected)
+                section = self.help_menu.PINNED_SECTION_FALLBACKS.get(key, self.help_menu.MANUAL_ANCHORS[key])
+                self.assertEqual(self.help_menu.manual_url(key), expected + "#" + section)
                 self.assertTrue(expected.startswith('https://github.com/hexafe/metroliza/blob/'))
                 self.assertNotIn('file://', expected)
                 self.assertNotIn(str(self.help_menu.REPO_ROOT), expected)
@@ -120,42 +148,20 @@ class TestHelpMenu(unittest.TestCase):
             )
 
     def test_docs_ref_can_be_overridden_by_environment(self):
-        sys.modules.pop('modules.help_menu', None)
-        sys.modules.pop('metroliza.ui.help_menu', None)
-        qtcore = types.ModuleType('PyQt6.QtCore')
-        qtcore.QUrl = _FakeQUrl
-        qtgui = types.ModuleType('PyQt6.QtGui')
-        qtgui.QAction = _FakeAction
-        qtgui.QDesktopServices = types.SimpleNamespace(openUrl=lambda *_args, **_kwargs: True)
-        qtwidgets = types.ModuleType('PyQt6.QtWidgets')
-        qtwidgets.QMenuBar = _FakeMenuBar
-        qtwidgets.QMessageBox = _FakeMessageBox
-
         with patch.dict(os.environ, {'METROLIZA_RELEASE_DOCS_REF': 'release/2026.05-rc1'}, clear=False):
-            with patch.dict(sys.modules, {'PyQt6.QtCore': qtcore, 'PyQt6.QtGui': qtgui, 'PyQt6.QtWidgets': qtwidgets}):
-                overridden_module = importlib.import_module('modules.help_menu')
+            overridden_module = _import_help_menu_with_stubs()
 
         self.assertEqual(overridden_module.GITHUB_RENDERED_DOCS_REF, 'release/2026.05-rc1')
         self.assertIn('/blob/release/2026.05-rc1/', overridden_module.manual_url('parsing'))
 
     def test_github_url_helper_imports_without_pyqt_runtime(self):
-        sys.modules.pop('modules.help_menu', None)
-        sys.modules.pop('metroliza.ui.help_menu', None)
-        real_import = __import__
-
-        def _raise_for_pyqt(name, *args, **kwargs):
-            if name.startswith('PyQt6'):
-                raise ImportError('simulated missing Qt runtime')
-            return real_import(name, *args, **kwargs)
-
-        with patch('builtins.__import__', side_effect=_raise_for_pyqt):
-            fallback_module = importlib.import_module('modules.help_menu')
+        fallback_module = _import_help_menu_without_qt()
 
         self.assertEqual(
             fallback_module.github_blob_url('docs/user_manual/main_window.md'),
             (
                 'https://github.com/hexafe/metroliza/blob/'
-                f'{fallback_module.DEFAULT_RELEASE_DOCS_REF}/docs/user_manual/main_window.md'
+                f'{fallback_module.DEFAULT_RELEASE_DOCS_REF}/docs/user_manual/main_window.md?version={VERSION_LABEL}'
             ),
         )
         self.assertFalse(fallback_module.open_manual(None, 'main_window'))

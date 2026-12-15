@@ -12,7 +12,8 @@ database, such as an MES table with assembly results, station results, torque
 values, operator names, work orders, or line status.
 
 In **Production analytics**, press **F1** or choose **Help > Industrial Data manual**
-to open this guide. Choose **Help > Export manual** for workbook and dashboard options.
+to open this guide. **F1** goes directly to [analyzing cached rows](#open-cached-rows-in-csv-summary).
+Choose **Help > Export manual** for workbook and dashboard options.
 
 ## The Simple Mental Model
 
@@ -341,6 +342,13 @@ not query the production line database while the workbook is being created.
 Use filters when you want a smaller workbook. Use grouping when reviewers need separate
 views by fields such as source, station, line, work order, batch, operator, or process
 status. Include plots when the workbook should contain chart output as well as tables.
+
+## Filter cached rows
+
+In Production analytics filters, enter numeric source profile IDs and check the
+time range. Use one field, operator and value per line in advanced expressions.
+Correct the displayed validation error before applying. This narrows the rows
+used for analysis and leaves the cached records intact.
 
 ## Open Cached Rows In CSV Summary
 

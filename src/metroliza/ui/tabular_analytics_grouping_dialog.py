@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from metroliza.ui.control_state import set_available
 from metroliza.ui import ui_theme_tokens
 from metroliza.analytics.row_table import RowTable
 from metroliza.shared.grouping_filter_core import (
@@ -283,8 +284,8 @@ def _run_csv_scope_query(parent, operation, stage):
 
     timer.timeout.connect(finish_if_joined)
     was_enabled = parent.isEnabled()
-    parent.setEnabled(False)
-    progress.setEnabled(True)
+    set_available(parent, False, "Wait for the grouping preview to finish.")
+    set_available(progress, True)
     parent._scope_query_running = getattr(parent, "_scope_query_running", 0) + 1
     try:
         thread.start()
@@ -298,7 +299,7 @@ def _run_csv_scope_query(parent, operation, stage):
         return thread.result
     finally:
         parent._scope_query_running -= 1
-        parent.setEnabled(was_enabled)
+        set_available(parent, was_enabled, "Wait for the grouping preview to finish.")
         thread.deleteLater()
 
 
@@ -419,7 +420,7 @@ class TabularAnalyticsGroupingDialog(QDialog):
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(14, 14, 14, 14)
         outer_layout.setSpacing(10)
-        attach_help_menu_to_layout(outer_layout, self, [("CSV Summary manual", "csv_summary")])
+        attach_help_menu_to_layout(outer_layout, self, [("CSV Summary manual", "csv_grouping")])
         self.grouping_body_scroll = QScrollArea()
         self.grouping_body_scroll.setWidgetResizable(True)
         self.grouping_body_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -1687,14 +1688,20 @@ class TabularAnalyticsGroupingDialog(QDialog):
     def _sync_column_actions(self, *_args) -> None:
         available = self.available_columns_list.currentItem()
         selected = self.selected_columns_list.currentItem()
-        self.add_column_button.setEnabled(bool(
+        set_available(
+            self.add_column_button, bool(
             available is not None and not available.isHidden()
             and available.data(Qt.ItemDataRole.UserRole) not in self.selector_columns
-        ))
-        self.remove_column_button.setEnabled(bool(
+        ),
+            "Select an unused visible column.",
+        )
+        set_available(
+            self.remove_column_button, bool(
             selected is not None and not selected.isHidden()
             and selected.data(Qt.ItemDataRole.UserRole) in self.selector_columns
-        ))
+        ),
+            "Select a visible column in Selected columns.",
+        )
 
     def add_selector_column(self) -> None:
         item = self.available_columns_list.currentItem()
@@ -1862,7 +1869,7 @@ class TabularAnalyticsGroupingDialog(QDialog):
         if not self._selector_preview_threads and self._selector_preview_close_action is not None:
             action = self._selector_preview_close_action
             self._selector_preview_close_action = None
-            self.setEnabled(True)
+            set_available(self, True)
             getattr(self, action)()
 
     def _invalidate_sqlite_selector_preview(self) -> None:
@@ -1877,7 +1884,7 @@ class TabularAnalyticsGroupingDialog(QDialog):
         if self._selector_preview_close_action is None:
             self._selector_preview_close_action = action
             self._cancel_sqlite_selector_preview()
-            self.setEnabled(False)
+            set_available(self, False, "Wait for the grouping preview to finish.")
         self._selector_preview_join_timer.start()
         return True
 
@@ -2327,9 +2334,13 @@ class TabularAnalyticsGroupingDialog(QDialog):
             text = f"Not applied — press Enter ({', '.join(pending)}). {text}"
         self.search_scope_label.setText(text)
         set_status_variant(self.search_scope_label, "warning" if pending or state.mode == "invalid" else "info")
-        self.assign_filtered_rows_button.setEnabled(not row_pending and state.mode != "invalid" and count is not None and count > 0)
-        self.create_group_button.setEnabled(
-            not row_pending and bool(self.selector_columns and self.selected_selector_keys) and state.mode != "invalid"
+        set_available(
+            self.assign_filtered_rows_button, not row_pending and state.mode != "invalid" and count is not None and count > 0,
+            "Apply a valid search that matches at least one row.",
+        )
+        set_available(
+            self.create_group_button, not row_pending and bool(self.selector_columns and self.selected_selector_keys) and state.mode != "invalid",
+            "Choose selector columns and matching values with a valid filter.",
         )
 
     def _cached_selector_preview_rows(
@@ -2417,11 +2428,14 @@ class TabularAnalyticsGroupingDialog(QDialog):
 
     def _sync_member_action(self) -> None:
         selected_group = self._selected_group_name()
-        self.remove_from_group_button.setEnabled(bool(
+        set_available(
+            self.remove_from_group_button, bool(
             selected_group and selected_group != self.default_group
             and any(item.data(Qt.ItemDataRole.UserRole) is not None
                     for item in self.group_members_list.selectedItems())
-        ))
+        ),
+            "Select members of a non-default group.",
+        )
 
     def remove_selected_group_members(self) -> None:
         selected_group = self._selected_group_name()
@@ -2475,19 +2489,29 @@ class TabularAnalyticsGroupingDialog(QDialog):
                 self.selector_status_label,
                 "warning" if filter_state.mode == "invalid" else "success",
             )
-        self.create_group_button.setEnabled(
-            bool(self.selector_columns and self.selected_selector_keys and filter_state.mode != "invalid")
+        set_available(
+            self.create_group_button, bool(self.selector_columns and self.selected_selector_keys and filter_state.mode != "invalid"),
+            "Choose selector columns and matching values with a valid filter.",
         )
         if recompute_scope:
             self._applied_scope_count = self._assignment_scope_count()
         self._sync_search_scope_state()
         selected_group = self._selected_group_name()
-        self.rename_group_button.setEnabled(bool(selected_group))
-        self.delete_group_button.setEnabled(bool(selected_group and selected_group != self.default_group))
-        self.clear_selection_button.setEnabled(bool(self.selected_selector_keys))
+        set_available(self.rename_group_button, bool(selected_group), "Select a group to rename.")
+        set_available(
+            self.delete_group_button, bool(selected_group and selected_group != self.default_group),
+            "Select a non-default group to delete.",
+        )
+        set_available(
+            self.clear_selection_button, bool(self.selected_selector_keys),
+            "Select a matching row first.",
+        )
         self._sync_member_action()
         self._sync_column_actions()
-        self.use_grouping_button.setEnabled(filter_state.mode != "invalid")
+        set_available(
+            self.use_grouping_button, filter_state.mode != "invalid",
+            "Correct the filter before applying grouping.",
+        )
 
     def _refresh_selectors(self) -> None:
         if self._selector_preview_close_action is not None:
@@ -2578,12 +2602,18 @@ class TabularAnalyticsGroupingDialog(QDialog):
         total_pages = ((total_rows - 1) // _SELECTOR_PAGE_SIZE + 1) if total_rows else 0
         self.selector_page_label.setText(f"Page {current_page} of {total_pages}")
         set_status_variant(self.selector_page_label, "neutral")
-        self.first_page_button.setEnabled(self._selector_page_offset > 0)
-        self.previous_page_button.setEnabled(self._selector_page_offset > 0)
-        self.next_page_button.setEnabled(self._selector_page_offset + len(preview_rows) < total_rows)
-        self.last_page_button.setEnabled(bool(total_rows) and (self._selector_page_offset + len(preview_rows) < total_rows))
-        self.page_jump_input.setEnabled(bool(total_pages))
-        self.jump_page_button.setEnabled(bool(total_pages))
+        set_available(self.first_page_button, self._selector_page_offset > 0, "Already on the first page.")
+        set_available(self.previous_page_button, self._selector_page_offset > 0, "Already on the first page.")
+        set_available(
+            self.next_page_button, self._selector_page_offset + len(preview_rows) < total_rows,
+            "No further rows match the search.",
+        )
+        set_available(
+            self.last_page_button, bool(total_rows) and (self._selector_page_offset + len(preview_rows) < total_rows),
+            "No further rows match the search.",
+        )
+        set_available(self.page_jump_input, bool(total_pages), "Choose a column with matching rows.")
+        set_available(self.jump_page_button, bool(total_pages), "Choose a column with matching rows.")
 
     def _refresh_selected_columns(self) -> None:
         populate_column_list(

@@ -197,8 +197,9 @@ alias_name,canonical_name,scope_type,scope_value
 Use **Import matches** to load either a saved Metroliza JSON file or an existing CSV.
 
 Before saving, review the Added / Replaced / Unchanged counts and the old → new names
-for replacements. **Import only new** is the default; **Import and replace N** explicitly
-allows replacements. Cancel saves nothing. If affected rules change after preview, the
+for replacements. **Cancel** is the default and saves nothing. Choose **Import only new**
+to keep existing matches or **Import and replace N** to allow replacements.
+If affected rules change after preview, the
 import aborts without saving. Preview the file again.
 Export the current rules first if you may need to restore a rule that the import
 replaces.

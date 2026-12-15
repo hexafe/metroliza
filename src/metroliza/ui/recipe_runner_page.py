@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QProgressBar, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from metroliza.ui.control_state import set_available
 from metroliza.recipes.contracts import ParameterKey, ParameterMode, ParameterType, RecipeError, StepKind
 from metroliza.recipes.run_state import RunState
 from metroliza.recipes.ports import PreparationPhase, ResultCode
@@ -468,6 +469,7 @@ class RecipeRunnerPage(QWidget):
         summary = [*result.summary]
         conflicts = getattr(review, "conflicts", ())
         if conflicts:
+            summary.append("Zastąpienie nadpisze istniejące wyniki. Zapisz kopię, aby zachować poprzednie pliki.")
             summary.extend(("Ścieżki z kolizją przy zapisie", *(str(path) for path in conflicts)))
         if self._review_rows:
             summary.append(f"Uwaga: {len(self._attention_rows)} raportów · Brakujące pola: {missing}")
@@ -623,25 +625,34 @@ class RecipeRunnerPage(QWidget):
         record = self.controller.last_record
         busy = self.controller.busy
         decision = bool(record and record.state is RunState.REQUIRES_DECISION)
-        self.start_button.setEnabled(not busy and self.controller.definition is not None)
+        set_available(
+            self.start_button, not busy and self.controller.definition is not None,
+            "Wybierz recepturę i poczekaj na zakończenie bieżącego zadania.",
+        )
         self.continue_button.setVisible(decision)
         self.copy_button.setVisible(decision and record.decision != "copy_ready")
-        self.continue_button.setEnabled(self.controller._task is None and bool(record)
-                                        and record.decision != "collision")
-        self.copy_button.setEnabled(self.controller._task is None)
-        self.cancel_button.setEnabled(busy)
+        set_available(
+            self.continue_button, self.controller._task is None and bool(record)
+                                        and record.decision != "collision",
+            "Poczekaj na zakończenie kroku. W razie kolizji wybierz kopię.",
+        )
+        set_available(self.copy_button, self.controller._task is None, "Poczekaj na zakończenie bieżącego kroku.")
+        set_available(self.cancel_button, busy, "Nie ma aktywnego zadania.")
         show_restart = self.controller.draft_edited and not busy
         self.restart_button.setVisible(show_restart)
         self.repeat_button.setVisible(not show_restart)
-        self.repeat_button.setEnabled(self.controller.can_repeat)
+        set_available(
+            self.repeat_button, self.controller.can_repeat,
+            "Zakończ poprzednie uruchomienie i sprawdź ustawienia.",
+        )
         plan = self.controller.plan
         verified = bool(record and plan and record.run_id == plan.run_id
                         and record.state in {RunState.COMPLETED, RunState.COMPLETED_WITH_WARNINGS, RunState.PARTIAL}
                         and any(s.result.artifact_verified for s in record.steps))
-        self.open_button.setEnabled(verified)
-        self.mode_combo.setEnabled(not busy)
+        set_available(self.open_button, verified, "Brak zweryfikowanego wyniku do otwarcia.")
+        set_available(self.mode_combo, not busy, "Poczekaj na zakończenie bieżącego kroku.")
         for editor, _spec in self.fields.values():
-            editor.setEnabled(not busy)
+            set_available(editor, not busy, "Poczekaj na zakończenie bieżącego kroku.")
 
     def _open(self):
         plan = self.controller.plan

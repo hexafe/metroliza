@@ -38,6 +38,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from metroliza.ui.confirmations import confirm_output_replacement
+from metroliza.ui.control_state import set_available
 from metroliza.industrial.anomaly.contracts import ANOMALY_SEVERITIES
 from metroliza.industrial.anomaly.event_repository import AnomalyEventStatusConflictError
 from metroliza.industrial.industrial_data_repository import (
@@ -413,7 +415,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         self.monitor_content.setVisible(not first_setup)
         self.configure_source_button.setVisible(control is not self.configure_source_button)
         self.next_button.setText(control.text())
-        self.next_button.setEnabled(control.isEnabled())
+        set_available(self.next_button, control.isEnabled(), message)
         self.next_action_label.setText(message)
         self.freshness_label.setText(observed_freshness(
             self.last_poll_results, scheduled=self.poll_timer.isActive(),
@@ -800,10 +802,10 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         return row
 
     def _queue_event_search(self):
-        self.event_review_table.setEnabled(False)
+        set_available(self.event_review_table, False, "Wait for the saved events to load.")
         self._invalidate_event_selection()
-        self.event_newer_button.setEnabled(False)
-        self.event_older_button.setEnabled(False)
+        set_available(self.event_newer_button, False, "No newer page of events is available.")
+        set_available(self.event_older_button, False, "No older page of events is available.")
         self.event_page_label.setText("Searching…")
         self._event_search_timer.start()
 
@@ -852,8 +854,11 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         self._review_database = None
         self._invalidate_event_selection()
         self._next_event_page = None
-        self.event_older_button.setEnabled(False)
-        self.event_newer_button.setEnabled(len(self._event_page_starts) > 1)
+        set_available(self.event_older_button, False, "No older page of events is available.")
+        set_available(
+            self.event_newer_button, len(self._event_page_starts) > 1,
+            "No newer page of events is available.",
+        )
         try:
             binding = self._database_source_binding or SQLiteFileBinding.capture(self.db_file)
             binding.require(self.db_file)
@@ -877,9 +882,9 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         if len(events) > _EVENT_PAGE_SIZE:
             last = visible_events[-1]
             self._next_event_page = (last.event_time, last.id)
-            self.event_older_button.setEnabled(True)
+            set_available(self.event_older_button, True)
         self._populate_event_review(visible_events)
-        self.event_review_table.setEnabled(True)
+        set_available(self.event_review_table, True)
         suffix = " · More older events" if self._next_event_page else ""
         self.event_page_label.setText(f"Showing {len(visible_events)}{suffix}")
         self.event_review_status_label.setText(f"Open events on this page: {len(visible_events)}")
@@ -912,7 +917,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         selected = event_id is not None
         details = getattr(self, "event_details_button", None)
         if details is not None:
-            details.setEnabled(event_id in self._review_events)
+            set_available(details, event_id in self._review_events, "Load this event before opening its details.")
         for button_name in (
             "acknowledge_event_button",
             "resolve_event_button",
@@ -920,7 +925,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         ):
             button = getattr(self, button_name, None)
             if button is not None:
-                button.setEnabled(selected)
+                set_available(button, selected, "Select a saved event to review it.")
 
     def _show_selected_event_details(self):
         event_id = self._selected_event_id()
@@ -1540,7 +1545,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         self._next_poll_due_by_profile_id = {}
         if self.poll_thread is not None:
             self._sync_running_state(True)
-            self.stop_button.setEnabled(False)
+            set_available(self.stop_button, False, "Stopping after the active poll.")
             self._set_monitor_status("Monitor: stopping after the active poll", "warning")
             self._set_status("Stopping realtime monitoring...", "warning")
             return
@@ -1734,9 +1739,9 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
             self,
             "Realtime monitoring dashboard",
             initial_path,
-            "HTML files (*.html);;All files (*)",
+            "HTML files (*.html);;All files (*)", options=QFileDialog.Option.DontConfirmOverwrite,
         )
-        if selected:
+        if selected and confirm_output_replacement(self, selected):
             update_path_field(self.dashboard_path_field, selected, empty_text="Default temp dashboard")
 
     def open_dashboard(self) -> None:
@@ -1869,14 +1874,20 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         return output_dir / "realtime_industrial_monitoring.html"
 
     def _sync_running_state(self, running: bool) -> None:
-        self.start_button.setEnabled(not running)
-        self.stop_button.setEnabled(running)
-        self.poll_once_button.setEnabled(not running)
-        self.reload_button.setEnabled(not running)
-        self.reload_config_button.setEnabled(not running)
-        self.browse_config_button.setEnabled(not running)
-        self.edit_sources_button.setEnabled(not running)
-        self.source_list.setEnabled(not running)
+        set_available(
+            self.start_button, not running,
+            "Stop the active monitor first." if running else "Select sources and save a configuration for each.",
+        )
+        set_available(self.stop_button, running, "There is no active monitor to stop.")
+        set_available(
+            self.poll_once_button, not running,
+            "Stop the active monitor first." if running else "Select sources and save a configuration for each.",
+        )
+        set_available(self.reload_button, not running, "Stop monitoring before changing sources.")
+        set_available(self.reload_config_button, not running, "Stop monitoring before changing sources.")
+        set_available(self.browse_config_button, not running, "Stop monitoring before changing sources.")
+        set_available(self.edit_sources_button, not running, "Stop monitoring before changing sources.")
+        set_available(self.source_list, not running, "Stop monitoring before changing sources.")
         self.monitor_state_label.setText("Monitor: running" if running else "Monitor: stopped")
         set_status_variant(self.monitor_state_label, "success" if running else "neutral")
         self._sync_buttons()
@@ -1892,15 +1903,39 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         selected_are_configured = bool(selected_profiles) and all(
             profile.id in self.configs_by_profile_id for profile in selected_profiles
         )
-        self.save_button.setEnabled(current_is_enabled and not running)
-        self.apply_checked_button.setEnabled(has_sources and current_is_enabled and not running)
-        self.start_button.setEnabled(selected_are_configured and not running)
-        self.poll_once_button.setEnabled(selected_are_configured and not running)
-        self.stop_button.setEnabled(running and not self._stop_requested)
-        self.select_all_sources_button.setEnabled(has_enabled_sources and not running)
-        self.clear_sources_button.setEnabled(has_sources and not running)
+        set_available(
+            self.save_button, current_is_enabled and not running,
+            "Stop monitoring first." if running else "Select an enabled source and check the target sources.",
+        )
+        set_available(
+            self.apply_checked_button, has_sources and current_is_enabled and not running,
+            "Stop monitoring first." if running else "Select an enabled source and check the target sources.",
+        )
+        set_available(
+            self.start_button, selected_are_configured and not running,
+            "Stop the active monitor first." if running else "Select sources and save a configuration for each.",
+        )
+        set_available(
+            self.poll_once_button, selected_are_configured and not running,
+            "Stop the active monitor first." if running else "Select sources and save a configuration for each.",
+        )
+        set_available(
+            self.stop_button, running and not self._stop_requested,
+            "Stopping after the active poll." if self._stop_requested else "There is no active monitor to stop.",
+        )
+        set_available(
+            self.select_all_sources_button, has_enabled_sources and not running,
+            "Stop monitoring first." if running else "Choose an enabled source first.",
+        )
+        set_available(
+            self.clear_sources_button, has_sources and not running,
+            "Stop monitoring first." if running else "Choose an enabled source first.",
+        )
         has_dashboard_context = bool(self.last_poll_results or self.configs_by_profile_id or has_sources)
-        self.open_dashboard_button.setEnabled(has_dashboard_context)
+        set_available(
+            self.open_dashboard_button, has_dashboard_context,
+            "Select a source or load a monitoring configuration.",
+        )
         self._sync_workflow_presentation()
 
     def _set_status(self, text: str, variant: str) -> None:

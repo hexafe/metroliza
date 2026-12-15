@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from metroliza.ui.confirmations import confirm_change
+from metroliza.ui.control_state import set_available
+from metroliza.ui.help_menu import attach_help_menu_to_layout
 from pathlib import Path
 
 from PyQt6 import sip
@@ -105,6 +108,7 @@ class SafeBugReportDialog(QDialog):
         buttons.addWidget(close_button)
 
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Save a diagnostic ZIP", "diagnostic_zip")])
         layout.addWidget(guidance)
         layout.addWidget(QLabel(self.tr("Problem category"), self))
         layout.addWidget(self.category_combo)
@@ -179,7 +183,7 @@ class SafeBugReportDialog(QDialog):
             return
         if clear_state == "pending":
             self._set_preview(None)
-            self.clear_button.setEnabled(False)
+            set_available(self.clear_button, False, "Wait for the local history deletion to finish.")
             self.status_label.setText(self.tr("Clearing local history…"))
             if not self._clear_polling:
                 self._clear_polling = True
@@ -196,8 +200,14 @@ class SafeBugReportDialog(QDialog):
     def _set_preview(self, report: str | None) -> None:
         self._preview_report = report
         self.preview.setPlainText(report or "")
-        self.copy_button.setEnabled(report is not None)
-        self.save_button.setEnabled(report is not None)
+        set_available(
+            self.copy_button, report is not None,
+            "Refresh and review a valid preview after local history is available.",
+        )
+        set_available(
+            self.save_button, report is not None,
+            "Refresh and review a valid preview after local history is available.",
+        )
 
     def _checked_preview(self) -> str | None:
         report = self._preview_report
@@ -268,13 +278,18 @@ class SafeBugReportDialog(QDialog):
             if recorder.snapshot().clear_state == "pending":
                 self._refresh_preview()
                 return
+            if not confirm_change(
+                self, self.tr("Clear local history?"),
+                self.tr("Delete the recorded local activity? Previously saved diagnostic ZIPs stay on disk."),
+            ):
+                return
             accepted = recorder.clear_history()
         except Exception:
             accepted = False
         if not accepted:
             self.status_label.setText(self.tr("Local history could not be cleared."))
             return
-        self.clear_button.setEnabled(False)
+        set_available(self.clear_button, False, "Wait for the local history deletion to finish.")
         self._clear_polling = True
         self._refresh_preview()
         QTimer.singleShot(100, lambda: self._poll_history_clear(0))
@@ -288,7 +303,7 @@ class SafeBugReportDialog(QDialog):
                 QTimer.singleShot(100, lambda: self._poll_history_clear(attempts + 1))
                 return
             self._clear_polling = False
-            self.clear_button.setEnabled(state != "pending")
+            set_available(self.clear_button, state != "pending", "Wait for the local history deletion to finish.")
             self._capture_activity()
             self._refresh_preview()
             if state == "complete":

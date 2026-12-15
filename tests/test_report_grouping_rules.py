@@ -55,11 +55,13 @@ def _rule(number, label, expression):
 
 
 def test_rule_grouping_dialog_f1_explains_preview_and_population(qapplication_session, tmp_path, monkeypatch):
-    from PyQt6.QtWidgets import QMessageBox
+    from metroliza.ui.offline_manual_dialog import OfflineManualDialog
     from tests.qt_key_input import press_key
 
     opened = []
-    monkeypatch.setattr(QMessageBox, "information", lambda *args: opened.append(args))
+    monkeypatch.setattr(OfflineManualDialog, "exec", lambda guide: opened.append((
+        guide.parent(), guide.browser.textCursor().block().text(), guide.browser.toPlainText(),
+    )))
     dialog = ReportGroupingRulesDialog(None, str(tmp_path / "synthetic.sqlite"), None, ())
     try:
         menu_bar = dialog.layout().menuBar()
@@ -71,12 +73,12 @@ def test_rule_grouping_dialog_f1_explains_preview_and_population(qapplication_se
         dialog.show()
         press_key(qapplication_session, dialog, "F1")
         (parent, title, guide), = opened
-        assert parent is dialog and title == "Grouping rules"
-        assert 'Reference="001" AND Date>=2026-01-01' in guide
-        assert "Resolve overlaps before applying" in guide
-        assert "unassigned reports join POPULATION" in guide
-        assert "report must match a rule before applying" in guide
-        assert "replaces the grouping for this export" in guide
+        assert parent is dialog and title == "Reusing grouping rules"
+        assert 'Reference = "001" AND Date >= 2026-01-01' in guide
+        assert "Edit overlapping rules" in guide
+        assert "Assign remaining reports to POPULATION" in guide
+        assert "If any report matches no rule" in guide
+        assert "replaces the current grouping" in guide
     finally:
         dialog.close()
 

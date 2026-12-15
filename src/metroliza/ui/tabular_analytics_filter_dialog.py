@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from metroliza.ui.control_state import set_available
 from metroliza.ui.worker_progress_dialog import dismiss_worker_progress_dialog
 
 from PyQt6.QtCore import QDate, Qt, QThread, QTimer, pyqtSignal
@@ -205,7 +206,7 @@ class TabularAnalyticsFilterDialog(QDialog):
 
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(10, 10, 10, 10)
-        attach_help_menu_to_layout(outer_layout, self, [("CSV Summary manual", "csv_summary")])
+        attach_help_menu_to_layout(outer_layout, self, [("CSV Summary manual", "csv_filter")])
         self.filter_body_scroll = QScrollArea()
         self.filter_body_scroll.setWidgetResizable(True)
         self.filter_body_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -230,7 +231,10 @@ class TabularAnalyticsFilterDialog(QDialog):
         expression_title.addWidget(QLabel("Advanced expression (optional)"))
         if typed_filter_blocker is not None:
             self.typed_filter_button = QPushButton("Typed expression…")
-            self.typed_filter_button.setEnabled(not typed_filter_blocker)
+            set_available(
+                self.typed_filter_button, not typed_filter_blocker,
+                typed_filter_blocker or "Clear incompatible filters first.",
+            )
             self.typed_filter_button.setToolTip(typed_filter_blocker or "Preview a typed rule before applying it.")
             self.typed_filter_button.clicked.connect(self._open_typed_filter)
             expression_title.addWidget(self.typed_filter_button)
@@ -515,7 +519,10 @@ class TabularAnalyticsFilterDialog(QDialog):
             search_text=self.column_search.text(),
             fallback="first",
         )
-        self.add_column_button.setEnabled(self.column_list.count() > 0)
+        set_available(
+            self.add_column_button, self.column_list.count() > 0,
+            "Choose an available column or clear the search.",
+        )
 
     def _refresh_selected_columns(self, *, select_fallback=True) -> None:
         current_column = self._current_filter_column()
@@ -542,9 +549,15 @@ class TabularAnalyticsFilterDialog(QDialog):
         if current != previous:
             self._refresh_values()
             self._sync_date_controls()
-        self.remove_column_button.setEnabled(bool(current))
-        self.clear_selection_button.setEnabled(bool(current and self._filter_for_column(current).is_active))
-        self.clear_values_only_button.setEnabled(bool(current and self.value_filters.get(current)))
+        set_available(self.remove_column_button, bool(current), "Select a filter column first.")
+        set_available(
+            self.clear_selection_button, bool(current and self._filter_for_column(current).is_active),
+            "Select a column with an active filter.",
+        )
+        set_available(
+            self.clear_values_only_button, bool(current and self.value_filters.get(current)),
+            "Select a column with chosen values.",
+        )
 
     def _selected_column_label(self, column: str) -> str:
         column_filter = self._filter_for_column(column)
@@ -1195,17 +1208,28 @@ class TabularAnalyticsFilterDialog(QDialog):
         *,
         expression_valid: bool = True,
     ) -> None:
-        self.remove_column_button.setEnabled(bool(self._current_filter_column()))
-        self.clear_columns_button.setEnabled(bool(self.filter_columns))
+        set_available(
+            self.remove_column_button, bool(self._current_filter_column()),
+            "Select a filter column first.",
+        )
+        set_available(self.clear_columns_button, bool(self.filter_columns), "Add a filter column first.")
         current_column = self._current_filter_column()
-        self.clear_selection_button.setEnabled(
-            bool(current_column and self._filter_for_column(current_column).is_active)
+        set_available(
+            self.clear_selection_button, bool(current_column and self._filter_for_column(current_column).is_active),
+            "Select a column with an active filter.",
         )
-        self.clear_filter_button.setEnabled(
-            bool(self.filter_columns or active_filters or self._filter_expression_text())
+        set_available(
+            self.clear_filter_button, bool(self.filter_columns or active_filters or self._filter_expression_text()),
+            "There are no filters to clear.",
         )
-        self.clear_values_only_button.setEnabled(bool(current_column and self.value_filters.get(current_column)))
-        self.apply_button.setEnabled(expression_valid and not self._date_range_error())
+        set_available(
+            self.clear_values_only_button, bool(current_column and self.value_filters.get(current_column)),
+            "Select a column with chosen values.",
+        )
+        set_available(
+            self.apply_button, expression_valid and not self._date_range_error(),
+            self._date_range_error() or "Correct the filter expression before applying.",
+        )
 
     def _clear_searches(self):
         self.column_search.clear()
@@ -1354,6 +1378,7 @@ class TabularTypedFilterDialog(QDialog):
         self.result_scope = None
         self.result_preview = None
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Typed filter manual", "csv_filter")])
         layout.addWidget(QLabel("Fields and their loaded types"))
         field_row = QHBoxLayout()
         self.field_combo = QComboBox()
@@ -1399,8 +1424,11 @@ class TabularTypedFilterDialog(QDialog):
     def _invalidate_preview(self) -> None:
         self.result_scope = None
         self.result_preview = None
-        self.apply_button.setEnabled(False)
-        self.preview_button.setEnabled(bool(self.expression_input.text().strip()))
+        set_available(self.apply_button, False, "Preview the current expression before applying.")
+        set_available(
+            self.preview_button, bool(self.expression_input.text().strip()),
+            "Enter a typed expression first.",
+        )
         self.preview_status.setText("Preview the expression before applying it.")
 
     def preview_expression(self) -> None:
@@ -1425,7 +1453,7 @@ class TabularTypedFilterDialog(QDialog):
         sample = ", ".join(str(row_id) for row_id in preview.sample_row_ids)
         self.preview_status.setText(f"{preview.matching_count} matching rows"
                                     + (f" · source row IDs {sample}" if sample else ""))
-        self.apply_button.setEnabled(True)
+        set_available(self.apply_button, True)
 
     def accept(self) -> None:
         if self.result_scope is not None and self.result_scope.text == self.expression_input.text().strip():

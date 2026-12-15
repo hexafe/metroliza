@@ -18,6 +18,7 @@ from metroliza.shared.capability_provenance import (
     format_capability_provenance,
     format_capability_strategy,
 )
+from metroliza import __version__
 from metroliza.shared.docs_links import github_blob_url
 from metroliza.shared.grouping_labels import group_definition_rows
 from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
@@ -49,8 +50,12 @@ TITLE_LAST_COL = 14
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 GROUP_ANALYSIS_MANUAL_PDF_PATH = REPO_ROOT / 'docs' / 'user_manual' / 'group_analysis' / 'user_manual.pdf'
-GROUP_ANALYSIS_MANUAL_GITHUB_URL = github_blob_url('docs/user_manual/group_analysis/user_manual.md')
-GROUP_ANALYSIS_MANUAL_PDF_GITHUB_URL = github_blob_url('docs/user_manual/group_analysis/user_manual.pdf')
+GROUP_ANALYSIS_MANUAL_GITHUB_URL = github_blob_url(
+    "docs/user_manual/group_analysis/user_manual.md", version=__version__,
+)
+GROUP_ANALYSIS_MANUAL_PDF_GITHUB_URL = github_blob_url(
+    "docs/user_manual/group_analysis/user_manual.pdf", version=__version__,
+)
 
 
 _PLOT_SKIP_REASON_LABELS = {

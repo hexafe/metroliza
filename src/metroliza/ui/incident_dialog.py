@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from metroliza.ui.control_state import set_available
+from metroliza.ui.help_menu import attach_help_menu_to_layout
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -126,7 +128,7 @@ class IncidentDialog(QDialog):
         self.refresh_button = QPushButton(self.tr("Refresh"), self)
         self.capture_button = QPushButton(self.tr("Capture current state…"), self)
         self.export_button = QPushButton(self.tr("Export selected"), self)
-        self.export_button.setEnabled(False)
+        set_available(self.export_button, False, "Select an available incident to export.")
         close_button = QPushButton(self.tr("Close"), self)
 
         report_panel = QWidget(self)
@@ -166,6 +168,7 @@ class IncidentDialog(QDialog):
         footer.addWidget(close_button)
 
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Diagnostic incidents", "diagnostic_incidents")])
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
         layout.addWidget(help_text)
@@ -198,7 +201,7 @@ class IncidentDialog(QDialog):
         self.reports_table.setRowCount(0)
         self.reports_table.blockSignals(False)
         self.preview.clear()
-        self.export_button.setEnabled(False)
+        set_available(self.export_button, False, "Select an available incident to export.")
 
         try:
             listing = self.store.list_reports()
@@ -283,33 +286,39 @@ class IncidentDialog(QDialog):
         identifier = item.data(Qt.ItemDataRole.UserRole)
         return identifier if type(identifier) is uuid.UUID else None
 
+    def _disable_incident_export(self) -> None:
+        set_available(
+            self.export_button, False,
+            self.status_label.text().strip() or self.tr("Select an available incident to export."),
+        )
+
     def _load_selected(self) -> None:
         identifier = self._selected_report_id()
         if identifier is None:
             self.preview.clear()
-            self.export_button.setEnabled(False)
+            set_available(self.export_button, False, "Select an available incident to export.")
             return
         try:
             result = self.store.load(identifier)
         except Exception:
             self.preview.setPlainText(self.tr("The selected incident could not be validated."))
             self.status_label.setText(self.tr("Incident storage is unavailable."))
-            self.export_button.setEnabled(False)
+            self._disable_incident_export()
             return
         if result.status is not StoreStatus.AVAILABLE or result.incident is None:
             self.preview.setPlainText(self._load_status_text(result.status))
             self.status_label.setText(self._load_status_text(result.status))
-            self.export_button.setEnabled(False)
+            self._disable_incident_export()
             return
         rendered = self._render_incident(result.incident)
         if rendered is None:
             self.preview.setPlainText(self.tr("The selected incident could not be validated."))
             self.status_label.setText(self.tr("The selected incident is invalid."))
-            self.export_button.setEnabled(False)
+            self._disable_incident_export()
             return
         self.preview.setPlainText(rendered)
         self.status_label.setText(self.tr("Selected incident loaded."))
-        self.export_button.setEnabled(True)
+        set_available(self.export_button, True)
 
     def _render_incident(self, incident: DiagnosticIncident) -> str | None:
         event_objects: list[DiagnosticEvent] = []

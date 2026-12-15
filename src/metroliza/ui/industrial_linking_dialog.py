@@ -20,6 +20,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from metroliza.ui.confirmations import confirm_change
+from metroliza.ui.control_state import set_available
 from metroliza.reports.db import (
     selected_reports_worker_options,
     sqlite_connection_scope,
@@ -28,6 +30,7 @@ from metroliza.reports.db import (
 )
 from metroliza.industrial.industrial_join_service import (
     clear_manual_industrial_report_link,
+    current_report_link,
     materialize_industrial_report_links,
     set_manual_industrial_report_link,
 )
@@ -132,6 +135,7 @@ def list_reports_for_manual_linking(db_file: str, *, search_text: str = "", conn
                   AND selected_candidate.measurement_id IS NULL
                   AND selected_candidate.status = 'accepted'
                 ORDER BY
+                    CASE WHEN selected_rule.rule_key = 'manual_user_link' THEN 0 ELSE 1 END,
                     COALESCE(selected_rule.priority, 100),
                     selected_candidate.confidence DESC,
                     selected_candidate.id
@@ -285,7 +289,7 @@ class IndustrialLinkingDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
-        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_data")])
+        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_links")])
         layout.addWidget(section_label("Manual report-to-production links"))
         layout.addWidget(self.status_label)
 
@@ -415,9 +419,18 @@ class IndustrialLinkingDialog(QDialog):
         has_report = self.selected_report_id() is not None
         has_production = self.selected_production_record_id() is not None
         has_current_rows = self._loaded_searches is not None
-        self.link_button.setEnabled(has_db and has_current_rows and has_report and has_production)
-        self.clear_button.setEnabled(has_db and has_current_rows and has_report)
-        self.auto_link_button.setEnabled(has_db and (self._source_binding is None or has_current_rows))
+        set_available(
+            self.link_button, has_db and has_current_rows and has_report and has_production,
+            "Wait for refresh and select one report and one cached production row.",
+        )
+        set_available(
+            self.clear_button, has_db and has_current_rows and has_report,
+            "Wait for refresh and select the linked report.",
+        )
+        set_available(
+            self.auto_link_button, has_db and (self._source_binding is None or has_current_rows),
+            "Choose a database and wait for the current refresh to finish.",
+        )
 
     def link_selected_records(self) -> None:
         if type(self) is IndustrialLinkingDialog and self._auto_link_thread is not None:
@@ -431,6 +444,24 @@ class IndustrialLinkingDialog(QDialog):
                 "Select one Metroliza report and one cached production row.",
             )
             return
+        database = self.db_file
+        try:
+            with self._database_options() as options:
+                previous = current_report_link(database, report_id, **options)
+        except Exception as exc:
+            QMessageBox.warning(self, "Production links", f"Could not check the current production link: {exc}")
+            return
+        if previous.manual and previous.record_id == production_record_id:
+            return
+        if previous.record_id not in (None, production_record_id) and not confirm_change(
+            self, "Replace production link?",
+            "This will replace the report's current production link with the selected row for future exports.",
+        ):
+            return
+        if (database, report_id, production_record_id) != (
+            self.db_file, self.selected_report_id(), self.selected_production_record_id(),
+        ):
+            return
         _bugreport_recorder.record(BugReportAction.INDUSTRIAL_LINK_CHANGE_STARTED)
         try:
             with self._database_options() as options:
@@ -438,6 +469,7 @@ class IndustrialLinkingDialog(QDialog):
                     str(self.db_file),
                     report_id=report_id,
                     industrial_record_id=production_record_id,
+                    expected_link=previous,
                     **options,
                 )
         except Exception as exc:
@@ -455,6 +487,12 @@ class IndustrialLinkingDialog(QDialog):
         report_id = self.selected_report_id()
         if report_id is None:
             QMessageBox.warning(self, "Production links", "Select one Metroliza report.")
+            return
+        database = self.db_file
+        if not confirm_change(
+            self, "Clear manual link?",
+            "Remove this report's manual association? Both records remain available.",
+        ) or (database, report_id) != (self.db_file, self.selected_report_id()):
             return
         _bugreport_recorder.record(BugReportAction.INDUSTRIAL_LINK_CHANGE_STARTED)
         try:

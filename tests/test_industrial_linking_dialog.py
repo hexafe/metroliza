@@ -116,7 +116,7 @@ def _prepare_linking_db(tmp_path) -> str:
     return db_path
 
 
-def test_manual_linking_dialog_links_and_clears_different_references(tmp_path):
+def test_manual_linking_dialog_links_and_clears_different_references(tmp_path, monkeypatch):
     _app()
     db_path = _prepare_linking_db(tmp_path)
     dialog = IndustrialLinkingDialog(db_file=db_path)
@@ -130,6 +130,8 @@ def test_manual_linking_dialog_links_and_clears_different_references(tmp_path):
 
     dialog.production_table.selectRow(0)
     assert dialog.link_button.isEnabled()
+    from PyQt6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
     dialog.link_selected_records()
 
     with sqlite_connection_scope(db_path) as conn:

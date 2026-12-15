@@ -10,6 +10,7 @@ import threading
 from time import perf_counter
 from typing import Callable
 
+from metroliza.ui.control_state import availability_reason, set_available
 from metroliza.app.analysis_history_policy import history_recording_enabled, set_history_recording_enabled
 from metroliza.app.startup_profile import record_event
 from metroliza.reports.db import (
@@ -21,7 +22,7 @@ from metroliza.reports.db import (
 from metroliza.resources.app_assets import encoded_icon
 from metroliza.shared.custom_logger import CustomLogger
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
-from metroliza.ui.help_menu import build_help_menu
+from metroliza.ui.help_menu import WORKSPACE_MANUALS, build_help_menu
 from metroliza.ui.shortcuts import (
     LEGACY_MAIN_SHORTCUTS, MAIN_SHORTCUTS, WORKSPACE_SHORTCUTS,
     bind_shortcut, set_mnemonic, shortcut_tooltip, visible_shortcut,
@@ -619,6 +620,7 @@ class MainWindow(QMainWindow):
             menu_bar=self.menuBar(),
         )
         self.help_menu.setTitle("&Help")
+        self.page_help_action = self.help_menu.actions()[0]
         if getattr(sys, "frozen", False):
             from metroliza.ui.offline_manual_dialog import add_offline_manual_action
 
@@ -695,29 +697,46 @@ class MainWindow(QMainWindow):
         for command, name, letter in (("review_reports", "scan_button", "r"),
                                       ("import_reports", "parse_button", "i")):
             enabled = bool(self.directory and self.db_file) if command == "review_reports" else False
+            reason = "Select a source and database, then review reports."
             if host is not None:
                 button = getattr(host, name)
                 enabled = button.isEnabled()
+                reason = availability_reason(button) or reason
                 set_mnemonic(button, letter)
                 shortcut_tooltip(button, command)
 
-            self.command_actions[command].setEnabled(enabled)
+            set_available(self.command_actions[command], enabled, reason)
         if host is not None:
             shortcut_tooltip(host.directory_button, "choose_source")
             shortcut_tooltip(host.database_button, "report_database")
-        self.command_actions["export_workbook"].setEnabled(self.export_button.isEnabled())
-        self.legacy_command_actions["import_reports"].setEnabled(self.command_actions["import_reports"].isEnabled())
+        set_available(
+            self.command_actions["export_workbook"], self.export_button.isEnabled(),
+            "Select a database and wait for Reports to finish.",
+        )
+        set_available(
+            self.legacy_command_actions["import_reports"], self.command_actions["import_reports"].isEnabled(),
+            "Review reports and check at least one ready report.",
+        )
         busy = host is not None and not host.can_change_workspace()
         in_reports = self.navigation_combo.currentData() == "reports"
         database_enabled = host.database_button.isEnabled() if in_reports and host is not None else (
             bool(self.directory) if in_reports else not busy
         )
-        self.command_actions["report_database"].setEnabled(database_enabled)
+        set_available(
+            self.command_actions["report_database"], database_enabled,
+            "Select a report source and wait for Reports to finish.",
+        )
         self.command_actions["report_database"].setText(
             "Select or create Reports database…" if in_reports else "Open database…"
         )
-        self.command_actions["choose_source"].setEnabled(host.directory_button.isEnabled() if host is not None else True)
-        self.command_actions["cancel_reports"].setEnabled(busy)
+        set_available(
+            self.command_actions["choose_source"], host.directory_button.isEnabled() if host is not None else True,
+            "Wait for the active Reports operation to finish.",
+        )
+        set_available(
+            self.command_actions["cancel_reports"], busy,
+            "There is no active report operation to cancel.",
+        )
 
     def _launch_home_next_action(self):
         reports = self._reports_workspace
@@ -878,12 +897,12 @@ class MainWindow(QMainWindow):
             self.window_coordinator.open_modeless(window_id)
             return
 
-        self.verify_bundle_action.setEnabled(False)
+        set_available(self.verify_bundle_action, False, "Wait for the current bundle verification to finish.")
         path, _ = QFileDialog.getOpenFileName(
             self, self.tr("Verify results bundle"), "", self.tr("ZIP archives (*.zip)"),
         )
         if not path:
-            self.verify_bundle_action.setEnabled(True)
+            set_available(self.verify_bundle_action, True)
             return
 
         from metroliza.ui.bundle_verification_dialog import BundleVerificationDialog
@@ -896,7 +915,7 @@ class MainWindow(QMainWindow):
     def _bundle_verification_finished(self, task):
         from metroliza.ui.detached_threads import run_when_finished
 
-        self.verify_bundle_action.setEnabled(True)
+        set_available(self.verify_bundle_action, True)
         run_when_finished((task,), task.deleteLater)
 
     def _record_analysis(self, receipt):
@@ -990,7 +1009,7 @@ class MainWindow(QMainWindow):
                            ("workspaces", self.recent_workspace_menu)):
             menu.clear()
             paths = self.recent_locations.paths(kind)
-            menu.setEnabled(bool(paths))
+            set_available(menu, bool(paths), "Open a location to add it to this list.")
             menu.setToolTipsVisible(True)
             for path in paths:
                 action = menu.addAction(Path(path).name.replace("&", "&&") or path)
@@ -1035,7 +1054,10 @@ class MainWindow(QMainWindow):
 
     def _refresh_incident_action(self):
         available = importlib.util.find_spec("metroliza.ui.incident_dialog") is not None
-        self.diagnostic_incidents_action.setEnabled(available)
+        set_available(
+            self.diagnostic_incidents_action, available,
+            "Diagnostic incidents are unavailable in this build.",
+        )
         explanation = (
             "Inspect and export selected local diagnostic incidents."
             if available else "Diagnostic incidents are unavailable in this build."
@@ -1049,7 +1071,10 @@ class MainWindow(QMainWindow):
             module = importlib.import_module("metroliza.ui.incident_dialog")
         except ModuleNotFoundError as exc:
             if exc.name == "metroliza.ui.incident_dialog":
-                self.diagnostic_incidents_action.setEnabled(False)
+                set_available(
+                    self.diagnostic_incidents_action, False,
+                    "Diagnostic incidents are unavailable in this build.",
+                )
                 message = "Diagnostic incidents are unavailable in this build."
             else:
                 message = "Diagnostic incidents could not load because an installed dependency is unavailable."
@@ -1259,11 +1284,14 @@ class MainWindow(QMainWindow):
         return callback() if callback else None
 
     def _on_navigation_changed(self, index):
-        if self.navigation_combo.itemData(index) == "receptury":
+        page_id = self.navigation_combo.itemData(index)
+        if page_id == "receptury":
             self._ensure_recipe_workspace()
 
-
-        page_id = self.navigation_combo.itemData(index)
+        if page_id in WORKSPACE_MANUALS:
+            self.page_help_action.setData(WORKSPACE_MANUALS[page_id])
+            title = self.navigation_combo.itemText(index).partition(" [")[0]
+            self.page_help_action.setText("Main window manual" if page_id == "home" else f"{title} manual")
         activities = {
             "reports": BugReportAction.WORKSPACE_REPORTS_OPENED,
             "database": BugReportAction.WORKSPACE_DATABASE_OPENED,
@@ -1558,12 +1586,24 @@ class MainWindow(QMainWindow):
         self.home_report_result.setText(summary)
         self.home_report_result.setVisible(bool(summary))
         for button in (self.modifydb_button, self.map_characteristics_button):
-            button.setEnabled(bool(self.db_file) and not busy and not export_active)
+            set_available(
+                button, bool(self.db_file) and not busy and not export_active,
+                "Wait for Reports or export to finish." if busy or export_active else "Select a database first.",
+            )
         for button in self._database_workflow_buttons:
-            button.setEnabled(not busy and not export_active)
-        self.industrial_data_action.setEnabled(not busy and not export_active)
-        self.realtime_monitoring_action.setEnabled(not busy and not export_active)
-        self.enrich_metadata_action.setEnabled(self._pdf_execution_available() and not export_active)
+            set_available(button, not busy and not export_active, "Wait for Reports or export to finish.")
+        set_available(
+            self.industrial_data_action, not busy and not export_active,
+            "Wait for Reports or export to finish.",
+        )
+        set_available(
+            self.realtime_monitoring_action, not busy and not export_active,
+            "Wait for Reports or export to finish.",
+        )
+        set_available(
+            self.enrich_metadata_action, self._pdf_execution_available() and not export_active,
+            "Finish the active Reports, OCR or export operation first.",
+        )
         self._sync_shortcuts()
         self._sync_module_launchers()
 
@@ -1572,15 +1612,21 @@ class MainWindow(QMainWindow):
         set_button_role(self.export_button, "primary" if self._export_ready and not busy and batch is None else "secondary")
         set_button_role(self.export_import_batch_button, "primary" if batch is not None and not busy else "secondary")
         self.export_import_batch_button.setVisible(batch is not None)
-        self.export_import_batch_button.setEnabled(not busy and not export_active)
+        set_available(
+            self.export_import_batch_button, not busy and not export_active,
+            "Wait for Reports or export to finish.",
+        )
         if batch is not None:
             self.export_import_batch_button.setText(f"Eksportuj partię ({len(batch.reports)})")
-        self.export_button.setEnabled(bool(self.db_file) and not busy)
         self.export_button.setText("Eksportuj całą bazę" if batch is not None else "Export Workbook")
         self.export_button.setAccessibleName(self.export_button.text())
         set_mnemonic(self.export_button, "e")
         self.export_shortcut_hint.setVisible(batch is None)
         self.export_button.setToolTip("Eksportuj raporty z całej bazy." if batch is not None else "Open Export Workbook.")
+        set_available(
+            self.export_button, bool(self.db_file) and not busy,
+            "Wait for Reports to finish." if busy else "Select a database before exporting.",
+        )
         if batch is None:
             shortcut_tooltip(self.export_button, "export_workbook")
 
@@ -1676,9 +1722,12 @@ class MainWindow(QMainWindow):
             set_status_variant(self.metadata_enrichment_status_label, "info")
             self.metadata_enrichment_progress_bar.setValue(0)
             self.metadata_enrichment_progress_bar.setVisible(True)
-            self.cancel_metadata_enrichment_button.setEnabled(True)
+            set_available(self.cancel_metadata_enrichment_button, True)
             self.cancel_metadata_enrichment_button.setVisible(True)
-            self.enrich_metadata_action.setEnabled(False)
+            set_available(
+                self.enrich_metadata_action, False,
+                "Finish the active Reports, OCR or export operation first.",
+            )
             self._start_metadata_enrichment_progress()
             self._metadata_enrichment_bugreport_reported = False
             _bugreport_recorder.record(BugReportAction.METADATA_ENRICHMENT_STARTED)
@@ -1716,7 +1765,10 @@ class MainWindow(QMainWindow):
         try:
             if self.metadata_enrichment_thread is not None and self.metadata_enrichment_thread.isRunning():
                 self.metadata_enrichment_thread.stop_enrichment()
-                self.cancel_metadata_enrichment_button.setEnabled(False)
+                set_available(
+                    self.cancel_metadata_enrichment_button, False,
+                    "Cancellation has already been requested.",
+                )
                 self.metadata_enrichment_status_label.setText("Canceling metadata enrichment...")
                 set_status_variant(self.metadata_enrichment_status_label, "warning")
         except Exception as e:
@@ -1741,8 +1793,14 @@ class MainWindow(QMainWindow):
 
     def on_metadata_enrichment_finished(self):
         try:
-            self.enrich_metadata_action.setEnabled(self._pdf_execution_available())
-            self.cancel_metadata_enrichment_button.setEnabled(False)
+            set_available(
+                self.enrich_metadata_action, self._pdf_execution_available(),
+                "Finish the active Reports, OCR or export operation first.",
+            )
+            set_available(
+                self.cancel_metadata_enrichment_button, False,
+                "There is no active metadata operation to cancel.",
+            )
             self.cancel_metadata_enrichment_button.setVisible(False)
             if self.metadata_enrichment_error_message:
                 result = getattr(self.metadata_enrichment_thread, "result", None)
@@ -2440,7 +2498,7 @@ class MainWindow(QMainWindow):
             QMessageBox.StandardButton.Save
             | QMessageBox.StandardButton.Discard
             | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Save,
+            QMessageBox.StandardButton.Cancel,
         )
         if choice == QMessageBox.StandardButton.Cancel:
             return False, None

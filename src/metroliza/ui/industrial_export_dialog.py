@@ -20,6 +20,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from metroliza.ui.confirmations import confirm_output_replacement
+from metroliza.ui.control_state import set_available
 from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
 from metroliza.industrial.industrial_credentials import load_industrial_credentials, save_industrial_credentials
 from metroliza.reports.db import selected_reports_worker_options, sqlite_selected_reports_connection_scope
@@ -154,7 +156,7 @@ class IndustrialExportDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
-        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_data")])
+        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_export")])
         title = "Live production workbook" if self.live_mode else "Cached industrial workbook"
         layout.addWidget(section_label(title))
 
@@ -304,8 +306,11 @@ class IndustrialExportDialog(QDialog):
             if self.include_raw_data_checkbox.isChecked()
             else "Raw data sheet disabled"
         )
-        self.clear_filter_button.setEnabled(self.filter_state.is_applied)
-        self.clear_grouping_button.setEnabled(self.grouping_state.is_applied)
+        set_available(self.clear_filter_button, self.filter_state.is_applied, "Apply an industrial filter first.")
+        set_available(
+            self.clear_grouping_button, self.grouping_state.is_applied,
+            "Apply industrial grouping first.",
+        )
         parent = self.parent()
         if parent is not None and hasattr(parent, "set_include_plots_state"):
             parent.set_include_plots_state(self.include_plots_checkbox.isChecked())
@@ -321,7 +326,6 @@ class IndustrialExportDialog(QDialog):
             ) and bool(self.password_edit.text())
         else:
             ready = ready and bool(self.db_file and self._bound_cache_available)
-        self.start_button.setEnabled(ready)
         if ready:
             if self.live_mode:
                 self.readiness_label.setText(
@@ -340,12 +344,16 @@ class IndustrialExportDialog(QDialog):
             else:
                 self.readiness_label.setText("Select an output workbook to enable export.")
             set_status_variant(self.readiness_label, "warning")
-        elif self.db_file:
+        elif self.db_file and self._bound_cache_available:
             self.readiness_label.setText("Select an output workbook to enable export.")
             set_status_variant(self.readiness_label, "warning")
         else:
             self.readiness_label.setText("Select an industrial cache before exporting.")
             set_status_variant(self.readiness_label, "warning")
+        set_available(
+            self.start_button, ready,
+            self.readiness_label.text().strip() or "Select a production source and an output workbook to export.",
+        )
 
     def set_industrial_filter_state(self, state: IndustrialFilterState) -> None:
         self.filter_state = state
@@ -423,7 +431,7 @@ class IndustrialExportDialog(QDialog):
             self,
             "Export industrial data",
             str(default_path),
-            "Excel workbook (*.xlsx);;All files (*)",
+            "Excel workbook (*.xlsx);;All files (*)", options=QFileDialog.Option.DontConfirmOverwrite,
         )
         if filename:
             selected = Path(filename)
@@ -474,6 +482,9 @@ class IndustrialExportDialog(QDialog):
 
     def show_loading_screen(self) -> None:
         action_started_at = monotonic()
+        output = self.output_file
+        if not confirm_output_replacement(self, output) or self.output_file != output:
+            return
         export_thread = self.create_export_thread()
         self.loading_dialog, self.loading_label, self.loading_bar, self.loading_gif = (
             create_worker_progress_dialog(

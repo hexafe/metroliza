@@ -27,7 +27,8 @@ Use **Clear groups** to remove those assignments.
 
 In **Filter rows** and **Edit groups**, **Ctrl+F** selects the search for the focused
 list: available columns, selected columns, or matching values/rows. From elsewhere
-it selects the available-columns search. F1 opens this CSV Summary manual.
+it selects the available-columns search. **F1** opens [Filter rows](#2-filter-rows)
+in the filter editor and [CSV grouping controls](csv_grouping_controls.md) in the group editor.
 Return/Enter in the matching-values search submits the search without applying the
 filter. Use **Ctrl+S** or **Apply** to commit it. Grouping also keeps Return/Enter
 local to its search fields.

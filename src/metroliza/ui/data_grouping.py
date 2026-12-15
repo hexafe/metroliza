@@ -10,6 +10,7 @@ import re
 import sqlite3
 
 import metroliza.shared.custom_logger as custom_logger
+from metroliza.ui.control_state import set_available
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
 from metroliza.reports.db import read_sql_dataframe, sqlite_readonly_connection_scope
 from metroliza.tabular.data_grouping_service import (
@@ -349,7 +350,7 @@ class DataGrouping(QDialog):
     def _set_loading_controls_enabled(self, enabled):
         for widget in self._loading_controls():
             if hasattr(widget, "setEnabled"):
-                widget.setEnabled(enabled)
+                set_available(widget, enabled, "Wait for grouping data to load.")
 
     def _start_background_load(self):
         try:
@@ -539,13 +540,13 @@ class DataGrouping(QDialog):
 
             # Create buttons
             self.create_group_button = QPushButton("Create or add")
-            self.create_group_button.setDisabled(True)
+            set_available(self.create_group_button, False, "Select records to assign to a group.")
             self.rename_group_button = QPushButton("Rename group")
-            self.rename_group_button.setDisabled(True)
+            set_available(self.rename_group_button, False, "Select a group to rename.")
             self.remove_from_group_button = QPushButton("Remove from group")
-            self.remove_from_group_button.setDisabled(True)
+            set_available(self.remove_from_group_button, False, "Select members of a non-default group.")
             self.delete_group_button = QPushButton("Delete group")
-            self.delete_group_button.setDisabled(True)
+            set_available(self.delete_group_button, False, "Select a non-default group to delete.")
             self.grouping_rules_button = QPushButton("Grouping rules…")
             self.grouping_rules_button.clicked.connect(self._open_grouping_rules)
 
@@ -889,10 +890,13 @@ class DataGrouping(QDialog):
             selection_label.setText(summary_text)
         create_button = self._safe_attr(self, "create_group_button")
         if create_button is not None and hasattr(create_button, "setEnabled"):
-            create_button.setEnabled(self._has_groupable_selection())
+            set_available(create_button, self._has_groupable_selection(), "Select records to assign to a group.")
         use_button = self._safe_attr(self, "use_grouping_button")
         if use_button is not None and hasattr(use_button, "setEnabled"):
-            use_button.setEnabled(not bool(self._safe_attr(self, "_scope_filter_error", "")))
+            set_available(
+                use_button, not bool(self._safe_attr(self, "_scope_filter_error", "")),
+                "Correct the grouping filter before applying.",
+            )
 
     def _grouping_counts(self):
         df = self._safe_attr(self, "df")
@@ -1749,7 +1753,7 @@ class DataGrouping(QDialog):
             # Compatibility for tests/stubs that override populate_list_widgets
             # with the historical single-parameter signature.
             self.populate_list_widgets(preferred_group_name=preferred_group_name)
-        self.remove_from_group_button.setDisabled(True)
+        set_available(self.remove_from_group_button, False, "Select members of a non-default group.")
         return did_reassign
 
     def populate_list_widgets(self, preferred_group_name=None, preferred_reference_name=None):
@@ -1973,7 +1977,10 @@ class DataGrouping(QDialog):
                     self._populate_part_list(selected_reference, row_index=row_index)
             except TypeError:
                 self._populate_part_list(selected_reference)
-            self.create_group_button.setEnabled(self._has_groupable_selection())
+            set_available(
+                self.create_group_button, self._has_groupable_selection(),
+                "Select records to assign to a group.",
+            )
             self._refresh_selection_summary()
         except Exception as e:
             self.log_and_exit(e)
@@ -1991,7 +1998,10 @@ class DataGrouping(QDialog):
         """
 
         try:
-            self.create_group_button.setEnabled(self._has_groupable_selection())
+            set_available(
+                self.create_group_button, self._has_groupable_selection(),
+                "Select records to assign to a group.",
+            )
             self._refresh_selection_summary()
         except Exception as e:
             self.log_and_exit(e)
@@ -2041,12 +2051,21 @@ class DataGrouping(QDialog):
 
             selected_group = self.groups_list.currentItem() is not None
             is_default_group = selected_group_name == self.default_group
-            self.rename_group_button.setEnabled(selected_group)
-            self.delete_group_button.setEnabled(selected_group and not is_default_group)
+            set_available(self.rename_group_button, selected_group, "Select a group to rename.")
+            set_available(
+                self.delete_group_button, selected_group and not is_default_group,
+                "Select a non-default group to delete.",
+            )
 
             selected_part_group = self.part_group_list.currentItem() is not None
-            self.remove_from_group_button.setEnabled(selected_group and not is_default_group and selected_part_group)
-            self.create_group_button.setEnabled(self._has_groupable_selection())
+            set_available(
+                self.remove_from_group_button, selected_group and not is_default_group and selected_part_group,
+                "Select members of a non-default group.",
+            )
+            set_available(
+                self.create_group_button, self._has_groupable_selection(),
+                "Select records to assign to a group.",
+            )
             self._refresh_selection_summary()
         except Exception as e:
             self.log_and_exit(e)
@@ -2076,8 +2095,14 @@ class DataGrouping(QDialog):
         try:
             selected_part_group = self.part_group_list.currentItem() is not None
             selected_group_name = self._selected_group_name()
-            self.remove_from_group_button.setEnabled(selected_part_group and selected_group_name != self.default_group)
-            self.create_group_button.setEnabled(self._has_groupable_selection())
+            set_available(
+                self.remove_from_group_button, selected_part_group and selected_group_name != self.default_group,
+                "Select members of a non-default group.",
+            )
+            set_available(
+                self.create_group_button, self._has_groupable_selection(),
+                "Select records to assign to a group.",
+            )
             self._refresh_selection_summary()
         except Exception as e:
             self.log_and_exit(e)
@@ -2187,7 +2212,7 @@ class DataGrouping(QDialog):
                 )
             except TypeError:
                 self.populate_list_widgets()
-            self.remove_from_group_button.setDisabled(True)
+            set_available(self.remove_from_group_button, False, "Select members of a non-default group.")
         except Exception as e:
             self.log_and_exit(e)
 
@@ -2230,7 +2255,7 @@ class DataGrouping(QDialog):
                 _record_grouping_action(BugReportAction.WORKFLOW_EXPORT_GROUP_RENAMED)
 
             self.populate_list_widgets()
-            self.remove_from_group_button.setDisabled(True)
+            set_available(self.remove_from_group_button, False, "Select members of a non-default group.")
         except Exception as e:
             self.log_and_exit(e)
 
@@ -2432,12 +2457,18 @@ class DataGrouping(QDialog):
                 return
 
             # Create a QMessageBox with the Question icon
-            confirmation = QMessageBox(QMessageBox.Icon.Question, 'Confirm Deletion', f"Are you sure you want to delete group '{selected_group}'?")
+            confirmation = QMessageBox(QMessageBox.Icon.Question, "Delete group", "")
+            confirmation.setTextFormat(Qt.TextFormat.PlainText)
+            confirmation.setText(
+                f"Delete group '{selected_group}' and return its records to {self.default_group}? "
+                "The measurements stay unchanged."
+            )
 
             # Add buttons to the QMessageBox
             confirmation.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
 
             # Execute the QMessageBox and check the result
+            confirmation.setDefaultButton(QMessageBox.StandardButton.No)
             result = confirmation.exec()
 
             if result == QMessageBox.StandardButton.Yes and selected_group is not None:
@@ -2449,7 +2480,7 @@ class DataGrouping(QDialog):
 
             # Repopulate the list widgets after updating the dataframe
             self.populate_list_widgets()
-            self.remove_from_group_button.setDisabled(True)
+            set_available(self.remove_from_group_button, False, "Select members of a non-default group.")
         except Exception as e:
             self.log_and_exit(e)
 

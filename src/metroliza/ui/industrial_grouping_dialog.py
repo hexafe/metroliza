@@ -74,7 +74,7 @@ class IndustrialGroupingDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(10)
-        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_data")])
+        attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_grouping")])
         layout.addWidget(self.summary_label)
         context_label = secondary_label(
             "Scope: cached industrial export summaries and charts. Changes stay in this draft "

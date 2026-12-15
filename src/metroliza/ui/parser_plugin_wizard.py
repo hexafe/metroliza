@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from metroliza.ui.control_state import availability_reason, set_available
 from metroliza.parsing.declarative_parser_profiles import (
     approved_profile_backups, disable_profile, enable_profile, list_profiles, rollback_profile,
 )
@@ -178,7 +179,7 @@ class ParserPluginWizardDialog(QDialog):
         self.enable_button = QPushButton("Enable selected")
         self.disable_button = QPushButton("Disable selected")
         self.rollback_button = QPushButton("Restore previous version…")
-        self.rollback_button.setEnabled(False)
+        set_available(self.rollback_button, False, "Select an enabled profile with an approved backup.")
         self.manage_status_label = status_chip("Select an installed profile to manage its enabled state.", "neutral")
         self.manage_status_label.setWordWrap(True)
         self._set_handoff_actions_enabled(False)
@@ -343,17 +344,32 @@ class ParserPluginWizardDialog(QDialog):
         self._next_control = next_control
         name = next_control.text().split(" [")[0]
         self.next_button.setText(f"Next: {name} [Ctrl+S]")
-        self.next_button.setEnabled(next_control.isEnabled())
+        set_available(
+            self.next_button, next_control.isEnabled(),
+            "Complete the current profile preparation step first.",
+        )
         ready = self.last_handoff_workspace is not None
-        self.diagnose_button.setEnabled(ready and problem)
-        self.repair_button.setEnabled(ready and problem)
+        set_available(
+            self.diagnose_button, ready and problem,
+            "Check a prepared package first. This action needs a reported problem.",
+        )
+        set_available(
+            self.repair_button, ready and problem,
+            "Check a prepared package first. This action needs a reported problem.",
+        )
 
     def _sync_manage_actions(self, *_args):
         item = self.profile_list.currentItem()
         profile = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
-        self.enable_button.setEnabled(bool(profile and not profile.enabled and profile.approved))
-        self.disable_button.setEnabled(bool(profile and profile.enabled))
-        self.rollback_button.setEnabled(bool(profile and profile.enabled and self._backup_names(profile)))
+        set_available(
+            self.enable_button, bool(profile and not profile.enabled and profile.approved),
+            "Select a disabled profile with valid approval.",
+        )
+        set_available(self.disable_button, bool(profile and profile.enabled), "Select an enabled profile.")
+        set_available(
+            self.rollback_button, bool(profile and profile.enabled and self._backup_names(profile)),
+            "Select an enabled profile with an approved backup.",
+        )
         if profile is not None:
             self.manage_status_label.setText(
                 f"{profile.plugin_id}: {'enabled' if profile.enabled else 'disabled'}; "
@@ -419,7 +435,7 @@ class ParserPluginWizardDialog(QDialog):
             self.repair_button,
             self.install_button,
         ):
-            button.setEnabled(enabled)
+            set_available(button, enabled, "Prepare a profile folder and check the package first.")
 
     def refresh_status(self):
         summary = summarize_profile_store(home=self.home)
@@ -582,12 +598,12 @@ class ParserPluginWizardDialog(QDialog):
         self._validation_thread = thread
         self._validation_progress = progress
         self._validation_closed = False
-        self._validation_controls = tuple((widget, widget.isEnabled()) for widget in (
+        self._validation_controls = tuple((widget, widget.isEnabled(), availability_reason(widget)) for widget in (
             self.create_button, self.check_package_button, self.validate_button,
             self.diagnose_button, self.repair_button, self.install_button, self.next_button,
         ))
-        for widget, _enabled in self._validation_controls:
-            widget.setEnabled(False)
+        for widget, _, _ in self._validation_controls:
+            set_available(widget, False, "Wait for parser validation to finish.")
         detached_threads.register(thread, defer_quit=True, owner=self, on_finished=ParserPluginWizardDialog._finish_validation)
         detached_threads.run_when_finished([thread], thread.release)
         try:
@@ -603,8 +619,8 @@ class ParserPluginWizardDialog(QDialog):
         self._validation_thread = None
         dismiss_worker_progress_dialog(self._validation_progress)
         self._validation_progress = None
-        for widget, enabled in self._validation_controls:
-            widget.setEnabled(enabled)
+        for widget, enabled, reason in self._validation_controls:
+            set_available(widget, enabled, reason or "Prepare a profile folder and check the package first.")
         self._validation_controls = ()
 
     def _finish_validation(self, thread):

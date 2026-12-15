@@ -16,6 +16,8 @@ from metroliza.app.analysis_history import (
 )
 from metroliza.app.evidence_bundle import EXTRACT_LABEL, has_bundle_identity
 from metroliza.exporting.output_publication import OutputConsent
+from metroliza.ui.control_state import set_available
+from metroliza.ui.help_menu import attach_help_menu_to_layout
 from metroliza.ui.local_file_task import LocalFileTask
 from metroliza.ui.result_actions import LastResultRow
 
@@ -27,7 +29,7 @@ def collect_output_consent(parent, path):
     except FileNotFoundError:
         return ()
     answer = QMessageBox.question(
-        parent, "Replace existing file?", f"Replace {Path(path).name}?",
+        parent, "Replace existing file?", f"Replace {Path(path).name}? Saving overwrites its previous contents.",
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         QMessageBox.StandardButton.No,
     )
@@ -105,9 +107,10 @@ class BundlePreviewDialog(QDialog):
 
     def _refresh(self):
         self.plan = None
-        self.continue_button.setEnabled(False)
-        self.outputs.setEnabled(False)
-        self.include_data.setEnabled(False)
+        reason = "Wait for the selected outputs and dashboard resources to be checked."
+        set_available(self.continue_button, False, reason)
+        set_available(self.outputs, False, reason)
+        set_available(self.include_data, False, reason)
         self.preview.setPlainText("Checking output hashes and offline resources…")
         items = (self.outputs.item(index) for index in range(self.outputs.count()))
         selected = tuple(item.data(Qt.ItemDataRole.UserRole) for item in items
@@ -115,18 +118,22 @@ class BundlePreviewDialog(QDialog):
         planner = partial(plan_results_bundle, outputs=selected, sanitized_data=self._extract)
         self._task = LocalFileTask(planner, self._run)
         self._task.succeeded.connect(self._ready)
-        self._task.failed.connect(self.preview.setPlainText)
+        self._task.failed.connect(self._plan_failed)
         self._task.start_owned(self, BundlePreviewDialog._finished)
+
+    def _plan_failed(self, message):
+        self.preview.setPlainText(message)
+        set_available(self.continue_button, False, "Resolve the issue shown in the ZIP preview before continuing.")
 
     def _ready(self, plan):
         self.plan = plan
         self.preview.setPlainText(plan.preview)
-        self.continue_button.setEnabled(True)
+        set_available(self.continue_button, True)
 
     def _finished(self, task):
         self._task = None
-        self.outputs.setEnabled(True)
-        self.include_data.setEnabled(True)
+        set_available(self.outputs, True)
+        set_available(self.include_data, True)
         task.deleteLater()
 
 
@@ -140,7 +147,7 @@ class AnalysisHistoryDialog(QDialog):
         self.history_date = QDateEdit(QDate.currentDate(), calendarPopup=True)
         self.history_date.setDisplayFormat("yyyy-MM-dd")
         self.history_date.setAccessibleName("Analysis date")
-        self.history_date.setEnabled(False)
+        set_available(self.history_date, False, "Check Filter by date to choose a day.")
         self.runs = QListWidget()
         self.runs.setAccessibleName("Saved analyses")
         self.details = QPlainTextEdit()
@@ -160,6 +167,7 @@ class AnalysisHistoryDialog(QDialog):
         self.status.setAccessibleName("Analysis history status")
 
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Analysis history", "analysis_history")])
         filters = QHBoxLayout()
         filters.addWidget(self.date_filter)
         filters.addWidget(self.history_date)
@@ -177,7 +185,9 @@ class AnalysisHistoryDialog(QDialog):
         self.pack.clicked.connect(self._package)
         self.reload_button.clicked.connect(self.reload)
         self.close_button.clicked.connect(self.close)
-        self.date_filter.toggled.connect(self.history_date.setEnabled)
+        self.date_filter.toggled.connect(
+            lambda checked: set_available(self.history_date, checked, "Check Filter by date to choose a day.")
+        )
         self.date_filter.toggled.connect(self.reload)
         self.history_date.dateChanged.connect(self.reload)
         self.runs.currentItemChanged.connect(self._selection_changed)
@@ -270,15 +280,21 @@ class AnalysisHistoryDialog(QDialog):
         if same_source:
             self._selection_changed(current)
 
+    def _update_pack_availability(self, run):
+        if run is None:
+            set_available(self.pack, False, "Select a saved run to create a ZIP.")
+        elif self._task is not None:
+            set_available(self.pack, False, "Wait for the current ZIP to finish.")
+        elif not has_bundle_identity(run):
+            set_available(self.pack, False, "Run the analysis again to create a verifiable bundle")
+        else:
+            set_available(self.pack, True)
+
     def _selection_changed(self, current, _previous=None):
         self._cancel_source_check()
         run = current.data(Qt.ItemDataRole.UserRole) if current is not None else None
-        verifiable = run is not None and has_bundle_identity(run)
-        self.pack.setEnabled(verifiable and self._task is None)
-        self.pack.setToolTip(
-            "Run the analysis again to create a verifiable bundle" if run is not None and not verifiable else ""
-        )
-        if current is None:
+        self._update_pack_availability(run)
+        if run is None:
             self.details.clear()
             self.result.clear()
             return
@@ -287,7 +303,10 @@ class AnalysisHistoryDialog(QDialog):
         available = [path for path in run["files"] if validate(path)]
         if len(available) < len(run["files"]):
             outcome = "One or more output files were moved or replaced."
-            self.pack.setEnabled(False)
+            set_available(
+                self.pack, False,
+                "An output moved or changed. Run the analysis again to package fresh results.",
+            )
         elif has_report_folder_revision(run):
             outcome = "Published · checking report sources…"
             self._source_pending = run
@@ -324,7 +343,10 @@ class AnalysisHistoryDialog(QDialog):
         outcome = _source_status(stale)
         if len(available) < len(run["files"]):
             outcome = "One or more output files were moved or replaced."
-            self.pack.setEnabled(False)
+            set_available(
+                self.pack, False,
+                "An output moved or changed. Run the analysis again to package fresh results.",
+            )
         self.result.set_result(outcome, available, validate=validate)
 
     def _source_check_finished(self, task):
@@ -370,9 +392,9 @@ class AnalysisHistoryDialog(QDialog):
             self.status.setPlainText(str(exc))
             return
         if consents is not None:
-            self.pack.setEnabled(False)
             self.status.setPlainText("Writing and verifying the reviewed results ZIP…")
             self._task = LocalFileTask(bundle_analysis, plan, path, consents)
+            self._update_pack_availability(run)
             self._task.succeeded.connect(self._packaged)
             self._task.failed.connect(self.status.setPlainText)
             self._task.start_owned(self, AnalysisHistoryDialog._task_finished)

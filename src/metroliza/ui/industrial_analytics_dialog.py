@@ -9,6 +9,8 @@ from dataclasses import dataclass, replace
 import inspect
 import sqlite3
 
+from metroliza.ui.confirmations import confirm_output_replacement
+from metroliza.ui.control_state import set_available
 from metroliza.ui.result_actions import LastResultRow, existing_result_files
 from PyQt6.QtCore import QThread, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -193,6 +195,7 @@ class DashboardInteractivityOptionsDialog(QDialog):
         configure_window_size(self, minimum=(380, 220), initial=(460, 280))
 
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Dashboard visuals manual", "dashboard_visuals")])
         if row_count is not None and row_count > self._options.sample_size:
             notice = status_chip(
                 f"{row_count:,} rows selected; interactive charts use a random sample limit",
@@ -262,10 +265,16 @@ class DashboardInteractivityOptionsDialog(QDialog):
         self._sync_size_limit_enabled()
 
     def _sync_sample_size_enabled(self) -> None:
-        self.sample_size_spin.setEnabled(self.mode_combo.currentData() in {"auto", "sampled"})
+        set_available(
+            self.sample_size_spin, self.mode_combo.currentData() in {"auto", "sampled"},
+            "Choose Auto or Sampled mode to set the sample size.",
+        )
 
     def _sync_size_limit_enabled(self) -> None:
-        self.size_limit_spin.setEnabled(self.size_limit_combo.currentData() == "custom")
+        set_available(
+            self.size_limit_spin, self.size_limit_combo.currentData() == "custom",
+            "Choose a custom size limit.",
+        )
 
     def interactivity_options(self) -> DashboardInteractivityOptions:
         return DashboardInteractivityOptions(
@@ -295,6 +304,7 @@ class DashboardPopulationLayerOptionsDialog(QDialog):
         configure_window_size(self, minimum=(380, 240), initial=(460, 320))
 
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Group Analysis manual", "group_analysis")])
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
@@ -424,6 +434,7 @@ class ColumnTypesDialog(QDialog):
         self.columns.setAccessibleName("Kolumna źródłowa")
         self.kinds.setAccessibleName("Wybrany typ kolumny")
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Column types manual", "csv_metrics")])
         form = QFormLayout()
         form.addRow("&Kolumna", self.columns)
         form.addRow("&Typ", self.kinds)
@@ -511,6 +522,7 @@ class MetricSelectionDialog(QDialog):
         self.search_field.textChanged.connect(self._filter_metrics)
 
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Choose metrics manual", "csv_metrics")])
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
         layout.addWidget(self.summary_label)
@@ -596,10 +608,10 @@ class MetricSelectionDialog(QDialog):
             hidden_selected = sum(item.isHidden() and item.checkState() == Qt.CheckState.Checked for item in items)
             summary += f" · Widoczne {visible} · Zaznaczone poza wynikami {hidden_selected}"
         self.summary_label.setText(summary)
-        self.select_all_button.setEnabled(bool(visible))
-        self.clear_button.setEnabled(bool(visible))
+        set_available(self.select_all_button, bool(visible), "Change the search to show metrics.")
+        set_available(self.clear_button, bool(visible), "Change the search to show metrics.")
         set_status_variant(self.summary_label, "success" if selected_count else "warning")
-        self.apply_button.setEnabled(bool(selected_count))
+        set_available(self.apply_button, bool(selected_count), "Select at least one metric.")
 
     def _filter_metrics(self) -> None:
         search = self.search_field.text().strip().casefold()
@@ -665,6 +677,7 @@ class MetricLimitsDialog(QDialog):
         self.apply_button.clicked.connect(self._accept_if_valid)
 
         layout = QVBoxLayout(self)
+        attach_help_menu_to_layout(layout, self, [("Metric limits manual", "csv_metrics")])
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
         layout.addWidget(section_label("Absolute metric limits"))
@@ -727,7 +740,7 @@ class MetricLimitsDialog(QDialog):
 
     def _sync_validation(self) -> None:
         _parsed, error = self._parsed_limits()
-        self.apply_button.setEnabled(not error)
+        set_available(self.apply_button, not error, error or "Correct the metric limits.")
         if error:
             self.status_label.setText(error)
             set_status_variant(self.status_label, "danger")
@@ -1098,6 +1111,10 @@ class IndustrialAnalyticsDialog(QDialog):
             help_entries.append(("Industrial Data manual", "industrial_data"))
         # F1 opens this window's own manual, not the Export manual listed first.
         f1_manual = help_entries[-1][1]
+        if f1_manual == "industrial_data":
+            help_entries.append(("Analyze cached rows", "production_analysis"))
+            f1_manual = "production_analysis"
+        help_entries.append(("Interpret Group Analysis", "group_analysis"))
         self.dialog_menu_bar, self.help_menu = attach_help_menu_to_layout(
             layout, self, help_entries, f1_manual=f1_manual
         )
@@ -1907,7 +1924,7 @@ class IndustrialAnalyticsDialog(QDialog):
         if len(input_files) > 1:
             includes_excel = any(Path(path).suffix.lower() in TABULAR_EXCEL_SUFFIXES for path in input_files)
             self.sheet_name_combo.addItem("First sheet of each workbook" if includes_excel else "CSV files", "")
-            self.sheet_name_combo.setEnabled(False)
+            set_available(self.sheet_name_combo, False, "Multiple files use the first sheet of each workbook.")
             self.sheet_name_combo.blockSignals(False)
             return
         path = Path(self.input_file) if self.input_file else None
@@ -1922,13 +1939,16 @@ class IndustrialAnalyticsDialog(QDialog):
                     self.sheet_name_combo.addItem(sheet, sheet)
             else:
                 self.sheet_name_combo.addItem("First sheet", "")
-            self.sheet_name_combo.setEnabled(True)
+            set_available(self.sheet_name_combo, True)
         elif suffix == ".csv":
             self.sheet_name_combo.addItem("CSV file", "")
-            self.sheet_name_combo.setEnabled(False)
+            set_available(self.sheet_name_combo, False, "CSV files have no worksheets.")
         else:
             self.sheet_name_combo.addItem("First sheet", "")
-            self.sheet_name_combo.setEnabled(False)
+            set_available(
+                self.sheet_name_combo, False,
+                "Select one Excel workbook and wait for loading to finish.",
+            )
         self.sheet_name_combo.blockSignals(False)
 
     def _populate_tabular_column_options(
@@ -2201,7 +2221,7 @@ class IndustrialAnalyticsDialog(QDialog):
             "Dashboard (HTML)",
             self.output_dashboard_file,
             "HTML dashboard (*.html);;All files (*)",
-            options=QFileDialog.Option(0) if self.is_production_source else QFileDialog.Option.DontConfirmOverwrite,
+            options=QFileDialog.Option.DontConfirmOverwrite,
         )
         if filename:
             path = Path(filename)
@@ -2214,7 +2234,7 @@ class IndustrialAnalyticsDialog(QDialog):
             "Output workbook (XLSX)",
             self.output_workbook_file,
             "Excel workbook (*.xlsx);;All files (*)",
-            options=QFileDialog.Option(0) if self.is_production_source else QFileDialog.Option.DontConfirmOverwrite,
+            options=QFileDialog.Option.DontConfirmOverwrite,
         )
         if filename:
             path = Path(filename)
@@ -2891,9 +2911,15 @@ class IndustrialAnalyticsDialog(QDialog):
             self.output_workbook_file if self.workbook_checkbox.isChecked() else "",
             empty_text="Workbook disabled",
         )
-        self.workbook_button.setEnabled(self.workbook_checkbox.isChecked())
-        self.workbook_path_field.setEnabled(self.workbook_checkbox.isChecked())
-        self.parameter_sheets_checkbox.setEnabled(self.workbook_checkbox.isChecked())
+        set_available(self.workbook_button, self.workbook_checkbox.isChecked(), "Enable workbook output first.")
+        set_available(
+            self.workbook_path_field, self.workbook_checkbox.isChecked(),
+            "Enable workbook output first.",
+        )
+        set_available(
+            self.parameter_sheets_checkbox, self.workbook_checkbox.isChecked(),
+            "Enable workbook output first.",
+        )
         self._sync_tabular_source_status()
 
         metrics = self._selected_metrics()
@@ -2913,25 +2939,33 @@ class IndustrialAnalyticsDialog(QDialog):
         filtered_row_count = None
         if not self.is_production_source and self.tabular_load_result is not None:
             filtered_row_count = self._tabular_filtered_row_count()
-        self.choose_metrics_button.setEnabled(bool(candidate_count) and source_stable)
-        self.edit_limits_button.setEnabled(bool(candidate_count and metrics) and source_stable)
-        rule_active = not self.is_production_source and bool(self.group_field_combo.currentData())
-        self.edit_groups_button.setEnabled(
-            bool(candidate_count and not self.is_production_source) and source_stable and not rule_active and typed is None
+        set_available(
+            self.choose_metrics_button, bool(candidate_count) and source_stable,
+            "Load a source with numeric metrics first.",
         )
-        self.edit_groups_button.setToolTip(
-            clear_typed if typed is not None else "Wybierz „Brak reguły”, aby ustawić grupy ręczne." if rule_active else ""
+        set_available(
+            self.edit_limits_button, bool(candidate_count and metrics) and source_stable,
+            "Wait for loading to finish and choose a metric.",
+        )
+        rule_active = not self.is_production_source and bool(self.group_field_combo.currentData())
+        set_available(
+            self.edit_groups_button,
+            bool(candidate_count and not self.is_production_source) and source_stable and not rule_active and typed is None,
+            clear_typed if typed is not None else "Wybierz „Brak reguły”, aby ustawić grupy ręczne."
+            if rule_active else "Load tabular rows to create manual groups.",
         )
         if not self.is_production_source:
-            self.group_field_combo.setEnabled(source_stable and not self.grouping_applied
-                                              and self.group_field_combo.count() > 1)
             self.group_field_combo.setToolTip(
-                "Usuń grupy ręczne, aby wybrać regułę." if self.grouping_applied
-                else "Group matching rows by the selected source column." if typed is not None
+                "Group matching rows by the selected source column." if typed is not None
                 else "Podziel analizę według wartości kolumny. Receptura zapisze wybraną regułę."
             )
-        self.clear_filter_button.setEnabled(
-            bool(
+            set_available(
+                self.group_field_combo, source_stable and not self.grouping_applied and self.group_field_combo.count() > 1,
+                "Usuń grupy ręczne, aby wybrać regułę." if self.grouping_applied
+                else "Load source columns before choosing a grouping rule.",
+            )
+        set_available(
+            self.clear_filter_button, bool(
                 not self.is_production_source
                 and (
                     typed is not None
@@ -2939,22 +2973,42 @@ class IndustrialAnalyticsDialog(QDialog):
                     or self.tabular_filter_expression
                     or (self.tabular_filter_columns and self.tabular_filter_keys)
                 )
-            )
+            ),
+            "Apply a filter and wait for source loading to finish.",
         )
-        self.clear_groups_button.setEnabled(bool(not self.is_production_source and self.grouping_applied))
-        self.load_metrics_button.setEnabled(source_ready)
+        set_available(
+            self.clear_groups_button, bool(not self.is_production_source and self.grouping_applied),
+            "Apply manual tabular groups first.",
+        )
+        set_available(
+            self.load_metrics_button, source_ready,
+            "Choose an input and wait for any active load to finish.",
+        )
         self.column_types_button.setVisible(not self.is_production_source and not self.is_preloaded_tabular_source)
-        self.column_types_button.setEnabled(typed is None and bool(getattr(self.tabular_load_result, "source_column_identities", {}))
-                                            and not self._tabular_source_busy())
+        set_available(
+            self.column_types_button, typed is None and bool(getattr(self.tabular_load_result, "source_column_identities", {}))
+                                            and not self._tabular_source_busy(),
+            "Load file columns and clear the typed filter.",
+        )
         if not self.is_production_source:
             source_idle = not self._tabular_source_busy()
-            self.browse_input_button.setEnabled(source_idle)
-            self.load_metrics_button.setEnabled(source_ready and source_idle)
-            self.timestamp_column_combo.setEnabled(source_idle and typed is None)
-            self.reference_column_combo.setEnabled(source_idle and typed is None)
-            self.sheet_name_combo.setEnabled(
-                source_idle and typed is None and len(self._selected_input_files()) == 1
-                and Path(self.input_file).suffix.lower() in TABULAR_EXCEL_SUFFIXES
+            set_available(self.browse_input_button, source_idle, "Wait for the current source load to finish.")
+            set_available(
+                self.load_metrics_button, source_ready and source_idle,
+                "Choose an input and wait for any active load to finish.",
+            )
+            set_available(
+                self.timestamp_column_combo, source_idle and typed is None,
+                "Wait for loading to finish and clear the typed filter.",
+            )
+            set_available(
+                self.reference_column_combo, source_idle and typed is None,
+                "Wait for loading to finish and clear the typed filter.",
+            )
+            set_available(
+                self.sheet_name_combo, source_idle and typed is None and len(self._selected_input_files()) == 1
+                and Path(self.input_file).suffix.lower() in TABULAR_EXCEL_SUFFIXES,
+                "Select one Excel workbook and wait for loading to finish.",
             )
         if self.is_production_source:
             self.load_metrics_button.setText("Reload metrics" if candidate_count else "Load metrics")
@@ -2977,7 +3031,10 @@ class IndustrialAnalyticsDialog(QDialog):
         self._sync_filter_visibility()
         groupstats_unavailable_reason = self._tabular_groupstats_unavailable_reason()
         groupstats_available = groupstats_unavailable_reason is None
-        self.groupstats_checkbox.setEnabled(groupstats_available)
+        set_available(
+            self.groupstats_checkbox, groupstats_available,
+            groupstats_unavailable_reason or "Set up at least two groups.",
+        )
         self.groupstats_checkbox.setToolTip(groupstats_unavailable_reason or "")
         self.groupstats_reason_label.setVisible(bool(groupstats_unavailable_reason))
         self.groupstats_reason_label.setText(groupstats_unavailable_reason or "")
@@ -2995,7 +3052,10 @@ class IndustrialAnalyticsDialog(QDialog):
         charts_ready = self._chart_selection().has_any
         workbook_ready = not self.workbook_checkbox.isChecked() or bool(self.output_workbook_file)
         tabular_rows_ready = self.is_production_source or filtered_row_count is None or filtered_row_count > 0
-        self.filters_button.setEnabled((self.is_production_source or self.tabular_load_result is not None) and source_stable)
+        set_available(
+            self.filters_button, (self.is_production_source or self.tabular_load_result is not None) and source_stable,
+            "Load source rows before editing filters.",
+        )
         ready = bool(
             source_stable
             and source_ready
@@ -3006,7 +3066,6 @@ class IndustrialAnalyticsDialog(QDialog):
             and workbook_ready
             and tabular_rows_ready
         )
-        self.start_button.setEnabled(ready)
         if source_stable and self._tabular_refresh_result and not typed_stale:
             self.readiness_label.setText(self._tabular_refresh_result)
             set_status_variant(self.readiness_label, "warning" if self._tabular_refresh_lost else "info")
@@ -3038,14 +3097,19 @@ class IndustrialAnalyticsDialog(QDialog):
         else:
             self.readiness_label.setText("Select output paths before creating analytics.")
             set_status_variant(self.readiness_label, "warning")
+        readiness = self.readiness_label.text().strip() or "Select a source, metrics and outputs for analytics."
+        set_available(self.start_button, ready, readiness)
         can_save_recipe = ready and self.analytics_thread is None and typed is None
-        self.save_recipe_button.setEnabled(can_save_recipe)
+        set_available(
+            self.save_recipe_button, can_save_recipe,
+            "Finish the analysis, clear typed filters and complete output settings.",
+        )
         self.save_recipe_button.setToolTip(
             clear_typed if typed is not None else (
-                "Save these analysis settings for reuse." if can_save_recipe else self.readiness_label.text()
+                "Save these analysis settings for reuse." if can_save_recipe else readiness
             )
         )
-        self.start_button.setToolTip(self.readiness_label.text() + " Ctrl+S generates; Ctrl+Shift+S stops.")
+        self.start_button.setToolTip(readiness + " Ctrl+S generates; Ctrl+Shift+S stops.")
         if self.analytics_thread is None:
             set_output_summary(self.request_summary_label, output_summary(
                 source=self.db_file if self.is_production_source else self.input_file,
@@ -3321,6 +3385,21 @@ class IndustrialAnalyticsDialog(QDialog):
                 sources += (loaded.sqlite_store.path,)
         return tuple(Path(value).expanduser().absolute() for value in dict.fromkeys(sources) if value)
 
+    def _confirm_production_output(self, request) -> bool:
+        def scope():
+            return self.db_file, self.output_dashboard_file, self.output_workbook_file, self.workbook_checkbox.isChecked()
+
+        before = scope()
+        self._choosing_output = True
+        try:
+            if not confirm_output_replacement(self, request.output_dashboard_file, request.output_workbook_file):
+                return False
+            if scope() != before:
+                raise ValueError("The source or outputs changed. Review the settings and generate again.")
+            return True
+        finally:
+            self._choosing_output = False
+
     def _confirm_tabular_publication(self, request) -> TabularOutputPublication | None:
         outputs = TabularOutputFiles.from_paths(request.output_dashboard_file, request.output_workbook_file)
         sources = self._tabular_publication_sources(request)
@@ -3356,14 +3435,14 @@ class IndustrialAnalyticsDialog(QDialog):
         copied = "\n".join(str(path) for path in copy.paths)
         prompt.setText(f"Istniejące wyniki\n{existing}\n\nZapisz kopię jako\n{copied}")
         prompt.setInformativeText(
-            "Opcja „Zastąp” dotyczy tylko tego uruchomienia."
+            "Opcja „Zastąp” dotyczy tylko tego uruchomienia. Nadpisze istniejące wyniki."
             if can_replace else "Zastąpienie wymaga zwykłego pliku. Wybierz kopię lub anuluj."
         )
         copy_button = prompt.addButton("Zapisz kopię", QMessageBox.ButtonRole.AcceptRole)
         replace_button = prompt.addButton("Zastąp", QMessageBox.ButtonRole.DestructiveRole)
-        replace_button.setEnabled(can_replace)
+        set_available(replace_button, can_replace, "Zastąpienie wymaga zwykłego pliku. Zapisz kopię.")
         cancel_button = prompt.addButton("Anuluj", QMessageBox.ButtonRole.RejectRole)
-        prompt.setDefaultButton(copy_button)
+        prompt.setDefaultButton(cancel_button)
         prompt.setEscapeButton(cancel_button)
         prompt.exec()
         if prompt.clickedButton() is copy_button:
@@ -3372,19 +3451,26 @@ class IndustrialAnalyticsDialog(QDialog):
             return "replace"
         return "cancel"
 
+    def _review_analytics_outputs(self):
+        request = self._build_analytics_request(require_runnable=True)
+        if self.is_production_source:
+            return (request, None) if self._confirm_production_output(request) else None
+        publication = self._confirm_tabular_publication(request)
+        return (request, publication) if publication is not None else None
+
     def show_loading_screen(self) -> None:
         action_started_at = getattr(self, "_analytics_action_started_at", None)
         action_started_at = monotonic() if action_started_at is None else action_started_at
         if self._choosing_output or self.tabular_load_thread is not None or self.analytics_thread is not None:
             return
         try:
-            request = self._build_analytics_request(require_runnable=True)
-            publication = None if self.is_production_source else self._confirm_tabular_publication(request)
+            reviewed = self._review_analytics_outputs()
         except (OSError, RuntimeError, ValueError) as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
             return
-        if not self.is_production_source and publication is None:
+        if reviewed is None:
             return
+        request, publication = reviewed
         self.output_dashboard_file = request.output_dashboard_file
         if request.output_workbook_file:
             self.output_workbook_file = request.output_workbook_file
@@ -3430,7 +3516,7 @@ class IndustrialAnalyticsDialog(QDialog):
         self.analytics_thread.finished.connect(self.on_analytics_thread_stopped)
         if not self.is_production_source:
             self._sync_ui_state()
-        self.start_button.setEnabled(False)
+        set_available(self.start_button, False, "Wait for the current analysis to finish or stop it first.")
         self.readiness_label.setText("Generating analytics. Ctrl+Shift+S requests stop.")
         try:
             industrial_context = self._is_bugreport_industrial_context()
