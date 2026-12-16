@@ -108,6 +108,18 @@ class UiOutcome(Generic[T]):
     message: str = ""
     artifacts: tuple[UiArtifact, ...] = ()
     issues: tuple[UiIssue, ...] = ()
+    title: str = ""
+    context: str = ""
+
+    @property
+    def completion_label(self) -> str:
+        if self.status is UiOutcomeStatus.SUCCEEDED:
+            return "completed with warnings" if self.issues else "completed"
+        return self.status.value
+
+    @property
+    def paths(self) -> tuple[Path, ...]:
+        return tuple(item.path for item in self.artifacts if item.path is not None)
 
     def __post_init__(self) -> None:
         if self.status is UiOutcomeStatus.FAILED and not self.issues:
@@ -160,6 +172,38 @@ class UiOutcome(Generic[T]):
             artifacts=tuple(artifacts),
             issues=() if issue is None else (issue,),
         )
+
+
+def finish_workflow(owner, title, message, *, failed=False, cancelled=False, warning=False, paths=()):
+    """Translate domain evidence once, preserving partial outputs even on cancellation."""
+    task = getattr(owner, "workflow_task", None)
+    status = UiOutcomeStatus.SUCCEEDED
+    issues = ()
+    if failed or warning:
+        severity = UiIssueSeverity.ERROR if failed else UiIssueSeverity.WARNING
+        issues = (UiIssue("workflow_failed" if failed else "workflow_warning", title, message or title, severity),)
+    if failed:
+        status = UiOutcomeStatus.FAILED
+    elif cancelled:
+        status = UiOutcomeStatus.CANCELLED
+    outcome = UiOutcome(
+        status, title=title, message=message, issues=issues,
+        context=task.context if task is not None else "",
+        artifacts=tuple(UiArtifact("workbook" if path.suffix.lower() == ".xlsx" else "dashboard",
+                                   path.name, path=path) for path in paths),
+    )
+    if task is not None and not task.complete(outcome):
+        return None
+    return outcome
+
+
+def fail_workflow_start(owner, operation):
+    """Retain a safe failure only if this submission has an active controller."""
+    task = getattr(owner, "workflow_task", None)
+    if task is None or not task.is_active:
+        return None
+    outcome = finish_workflow(owner, operation, f"{operation} could not start. Review inputs and retry.", failed=True)
+    return outcome
 
 
 class SafeQtOutcomePresenter:
@@ -259,6 +303,8 @@ class SafeQtOutcomePresenter:
 
 __all__ = [
     "SafeQtOutcomePresenter",
+    "fail_workflow_start",
+    "finish_workflow",
     "UiArtifact",
     "UiIssue",
     "UiIssueSeverity",

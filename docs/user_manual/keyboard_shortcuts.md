@@ -42,7 +42,7 @@ The submitted selection remains fixed for that operation.
 | Groups | Ctrl+G | Ctrl+G | Edit groups / Group data |
 | Metric limits | Ctrl+Shift+G | — | Edit limits; discovered metrics required |
 | Dashboard path | Ctrl+Shift+D | — | Browse dashboard |
-| Workbook path | Ctrl+Shift+E | Ctrl+Shift+E | Browse workbook |
+| Output workbook path | Ctrl+Shift+E | Ctrl+Shift+E | Browse workbook |
 | Clear filter / groups | Ctrl+Shift+R / Ctrl+Shift+Q | Ctrl+Shift+R / Ctrl+Shift+Q | Exact Clear buttons; current source state remains authoritative |
 | Generate / Stop / Close | Ctrl+S / Ctrl+Shift+S / Ctrl+W | Ctrl+S / Ctrl+Shift+S / Ctrl+W | Generate requires valid output/readiness; Stop requests existing cancellation |
 | Use metrics or limits / Cancel | Ctrl+S / Ctrl+W | — | Active metric/limit child only; limits still validate before acceptance |
@@ -78,12 +78,12 @@ CSV Clear columns/Clear selection, and clear-search/value/expression convenience
 remain Tab/Space controls with their existing optional mnemonics. These less frequent
 controls have no new window-wide letter binding.
 
-## Modify database and Characteristic Name Matching
+## Modify Database and Characteristic Name Matching
 
-| Action | Modify database | Name Matching | Hint and guard |
+| Action | Modify Database | Name Matching | Hint and guard |
 | --- | --- | --- | --- |
 | Search | Ctrl+F | Ctrl+F | Visible pane's search |
-| Apply pending edits / Export matches | Ctrl+S | Ctrl+S | The Name Matching button opens the JSON or CSV export picker |
+| Save changes / Export matches | Ctrl+S | Ctrl+S | The Name Matching button opens the JSON or CSV export picker |
 | Close | Ctrl+W | Ctrl+W | Existing dirty-work/CSV-operation guard; Esc also retains its existing meaning |
 | Add manually / Edit selected | — | Ctrl+E / Ctrl+Shift+E | Actual selected match and validation guards |
 | Browse database | Ctrl+D | Ctrl+D | Mapping database transition guards retained |
@@ -93,7 +93,7 @@ controls have no new window-wide letter binding.
 
 Name Matching writes successful edits immediately. **Export matches** makes a file
 copy of those rules. Close waits for any import already committing its changes.
-Modify database retains Alt+B/A/C as secondary browse/apply/close keys.
+Modify Database retains Alt+B/A/C as secondary browse/save/close keys.
 
 ## Industrial Data and its children
 
@@ -129,7 +129,7 @@ selection, validation and ownership guard; Repair prompt is not Stop.
 Ctrl+E Events, Ctrl+Shift+S Stop, Ctrl+Shift+R Poll, Ctrl+Shift+F Dashboard,
 Ctrl+Shift+D Production sources, Ctrl+Shift+A Acknowledge, Ctrl+Shift+E Resolve,
 Ctrl+Shift+Q False positive, Ctrl+W Close and contextual Ctrl+S Start/Save/Refresh.
-**F1** opens the Realtime monitoring manual in that dialog.
+**F1** opens the Realtime Monitor manual in that dialog.
 Tab/selection/busy guards remain authoritative. These files are owned and reviewed
 separately from this command completion.
 

@@ -440,7 +440,7 @@ def test_record_edits_reproduce_pre_model_view_behaviour(name, tmp_path):
     expected = dict(scenario["expected"])
     expected.pop("confirmation_text")
     assert "at most 12 changed cells/values" in confirmation
-    assert "Apply includes all pending changes" in confirmation
+    assert "Save includes all pending changes" in confirmation
     assert len(confirmation) < 4000
     assert actual == expected
 

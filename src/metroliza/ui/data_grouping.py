@@ -673,7 +673,11 @@ class DataGrouping(QDialog):
             actions_row_two.addStretch(1)
             self.layout.addLayout(actions_row_two, 5, 0, 1, 4)
 
-            final_row = action_footer(self.dont_use_grouping_button, self.cancel_button, self.use_grouping_button)
+            final_row = action_footer(
+                self.dont_use_grouping_button,
+                ui_foundation.workflow_action(self.cancel_button, "cancel-draft"),
+                ui_foundation.workflow_action(self.use_grouping_button, "apply-draft"),
+            )
             outer.addWidget(scrollable_body(body, "Report group assignments"), 1)
             final_row.setContentsMargins(10, 4, 10, 10)
             outer.addLayout(final_row)

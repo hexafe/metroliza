@@ -4,7 +4,9 @@ Use **Reports** to review report files and import a chosen subset into a local S
 **database file**. The planner lives in the main **Reports** workspace. From **Home**, choose
 **Wybierz folder raportów…** or **Wybierz archiwum…** to open the planner with that source.
 Moving between Home, Reports and Tools preserves the review, global selection, filters,
-active operation and last outcome during the session.
+active operation and last outcome during the session. The import outcome lists
+the submitted **Source** and **Database**. Check both before retrying an
+interrupted import.
 
 ## Review and select
 

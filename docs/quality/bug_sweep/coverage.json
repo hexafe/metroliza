@@ -2763,7 +2763,9 @@
         "tests/test_plotstats_qualification.py",
         "tests/test_plotstats_receipts.py",
         "tests/test_qt_teardown.py",
-        "tests/test_qt_teardown_calls.py"
+        "tests/test_qt_teardown_calls.py",
+        "tests/test_shell_review_regressions.py",
+        "tests/test_shell_workflow_context.py"
       ],
       "exclude": [
         "tests/fixtures/**",

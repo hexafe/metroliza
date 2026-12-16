@@ -80,9 +80,31 @@ def _column_rule_summary(rule):
     return f"{rule.column}: {detail}"
 
 
-def analytics_summary(request, *, phase="Launch request"):
+def analytics_context(source, loaded, sheet=None, *, cache=False):
+    if cache:
+        return f"Cache: {source or 'not selected'}"
+    files = getattr(loaded, "source_files", ()) or ()
+    snapshots = getattr(loaded, "source_snapshots", ()) or ()
+    first = source or (files[0] if files else "not selected")
+    context = f"Source: {first}"
+    if len(files) > 1:
+        context += f"\nInputs: {len(files)} files"
+    actual = getattr(loaded, "sheet_name", None) or sheet
+    if snapshots:
+        actual = snapshots[0].sheet_name or actual
+    if len(files) > 1 and any(item.sheet_name for item in snapshots):
+        context += "\nSheet: first of each workbook"
+    elif actual:
+        context += f"\nSheet: {actual}"
+    elif str(first).lower().endswith((".xls", ".xlsx")):
+        context += "\nSheet: first"
+    return context
+
+
+def analytics_summary(request, *, phase="Launch request", cache=False):
     files = getattr(request.tabular_load_result, "source_files", ()) or ()
-    source = request.db_file if request.source_kind == "production_cache" else request.input_file
+    cache = cache or request.source_kind == "production_cache"
+    source = request.db_file if cache else request.input_file
     fields = request.aggregation_state.group_fields
     grouping = assignment_summary(request.grouping_df) if request.grouping_df is not None else ", ".join(fields)
     bucket = request.aggregation_state.time_bucket
@@ -98,6 +120,11 @@ def analytics_summary(request, *, phase="Launch request"):
         extra += "; " + request.cohort_state.summary()
     if len(files) > 1:
         extra += f"; {len(files)} input files"
+    context = analytics_context(source, request.tabular_load_result, request.sheet_name, cache=cache)
+    if cache:
+        extra = "Industrial cache · " + extra
+    elif "Sheet: " in context:
+        extra += "; " + context.splitlines()[-1]
     return output_summary(source=source, scope=analytics_scope(request), grouping=grouping,
                           dashboard=request.output_dashboard_file, workbook=request.output_workbook_file,
                           phase=phase, extra=extra)
@@ -107,6 +134,7 @@ def set_output_summary(label, summary):
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setText(summary[0])
     label.setToolTip(summary[1])
+    label.setAccessibleDescription(summary[1])
 
 
 def _grouping_consent_outcome(outcome, error, complete, equal):

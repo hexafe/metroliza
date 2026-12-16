@@ -781,7 +781,7 @@ class CharacteristicMappingDialog(QDialog):
         self.subtitle_label.setWordWrap(True)
         self.matching_section_label = section_label('Name matches')
 
-        self.db_label = QLabel('Database file:')
+        self.db_label = QLabel('Database:')
         self.db_path_input = QLineEdit(str(db_file or ''))
         self.db_path_input.setReadOnly(True)
         self.select_db_button = QPushButton('Browse DB')

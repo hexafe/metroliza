@@ -43,6 +43,7 @@ from metroliza.tabular.tabular_analytics_service import (
 )
 from metroliza.tabular.tabular_typed_filter import prepare_tabular_typed_filter, tabular_typed_filter_fields
 from metroliza.ui.ui_foundation import (
+    add_workflow_footer,
     apply_list_selection_style,
     apply_metroliza_theme,
     configure_accessibility,
@@ -373,8 +374,7 @@ class TabularAnalyticsFilterDialog(QDialog):
         layout.addLayout(utility)
         footer.addWidget(self.clear_filter_button)
         footer.addStretch(1)
-        footer.addWidget(self.cancel_button)
-        footer.addWidget(self.apply_button)
+        add_workflow_footer(footer, cancel=self.cancel_button, apply=self.apply_button)
         outer_layout.addLayout(footer)
 
         self.column_search.textChanged.connect(self._refresh_available_columns)

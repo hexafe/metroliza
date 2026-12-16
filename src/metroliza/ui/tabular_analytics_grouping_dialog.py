@@ -65,6 +65,7 @@ from metroliza.tabular.grouping_assignment_store import (
     TabularGroupingScope,
 )
 from metroliza.ui.ui_foundation import (
+    workflow_action,
     apply_list_selection_style,
     apply_metroliza_theme,
     configure_accessibility,
@@ -668,8 +669,8 @@ class TabularAnalyticsGroupingDialog(QDialog):
         footer.addWidget(self.delete_group_button, 1, 2, 1, 2)
         footer.addWidget(self.clear_selection_button, 1, 4, 1, 2)
         footer.addWidget(self.dont_use_grouping_button, 2, 0, 1, 2)
-        footer.addWidget(self.cancel_button, 2, 2, 1, 2)
-        footer.addWidget(self.use_grouping_button, 2, 4, 1, 2)
+        footer.addWidget(workflow_action(self.cancel_button, "cancel-draft"), 2, 2, 1, 2)
+        footer.addWidget(workflow_action(self.use_grouping_button, "apply-draft"), 2, 4, 1, 2)
         outer_layout.addLayout(footer)
         footer_order = (self.assign_filtered_rows_button, self.create_group_button, self.rename_group_button,
                         self.delete_group_button, self.clear_selection_button, self.dont_use_grouping_button,

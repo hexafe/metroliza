@@ -5483,7 +5483,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 self.log_and_exit(cleanup_failure)
                 emit_completed_after_cleanup = False
             self._db_connection = None
-            if emit_completed_after_cleanup and not self.export_canceled:
+            if emit_completed_after_cleanup and not self._check_canceled():
                 result = self._set_export_run_result()
                 if result.status is ExportRunStatus.COMPLETE_WITH_OMISSIONS:
                     self.update_label.emit(

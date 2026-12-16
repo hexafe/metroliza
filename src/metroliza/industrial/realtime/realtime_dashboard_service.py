@@ -769,7 +769,7 @@ def _dashboard_snapshot_from_cursor(
 
     return {
         "generated_at": utc_timestamp(),
-        "title": "Real-time Industrial Monitoring",
+        "title": "Realtime Monitor",
         "source_health": [asdict(row) for row in source_health],
         "events": [asdict(event) for event in open_events],
         "aggregate_rows": [asdict(row) for row in aggregate_rows],

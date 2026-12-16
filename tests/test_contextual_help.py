@@ -280,7 +280,7 @@ RISKS = {
     ("characteristic_mapping_dialog", "delete_mapping"): "no longer be applied to future work",
     ("characteristic_mapping_dialog", "_confirm_alias_import"): "overwrites saved name matches",
     ("characteristic_mapping_dialog", "_resolve_alias_conflict"): "saved rows will use the selected common name",
-    ("modify_db", "confirm_and_apply_changes"): "apply includes all pending changes",
+    ("modify_db", "confirm_and_apply_changes"): "save includes all pending changes",
     ("modify_db", "_confirm_stored_ocr"): "stored OCR suggestion",
     ("report_planner", "_choose_copy_scope"): "existing manual corrections may be overwritten",
     ("export_dialog", "_choose_output_collision"): "overwrites existing outputs",

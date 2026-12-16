@@ -1,5 +1,12 @@
 # CSV Summary
 
+The pinned **Source** summary follows the selected file and Excel sheet.
+For multiple workbooks, it shows the first-sheet policy. **Launch request**
+describes the run in progress. **Last run** keeps the submitted source and
+sheet even when you change the draft or switch the Reports database.
+For cached rows, check the **Cache** path in Industrial Data. See
+[Output choices](output_choices.md) for **Dashboard** and **Output workbook**.
+
 ## Keyboard shortcuts
 
 **F1** opens this window's manual. Ctrl/Shift commands are primary; the Alt

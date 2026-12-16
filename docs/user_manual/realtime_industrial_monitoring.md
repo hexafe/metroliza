@@ -1,8 +1,8 @@
-# Realtime Industrial Monitoring
+# Realtime Monitor
 
 ## When To Use This Guide
 
-Use realtime industrial monitoring when a production source should be checked
+Use Realtime Monitor when a production source should be checked
 regularly for unusual process values, late data, or values outside approved
 limits.
 
@@ -11,7 +11,11 @@ words used in the monitor, how to prepare a safe setup, and how to respond to
 events. It does not replace the normal [Industrial Data](industrial_data.md)
 workflow for manual fetches and CSV Summary analysis.
 
-Realtime monitoring keeps samples and anomaly events in a local SQLite store.
+The **Database** line above the tabs identifies this monitor's own storage.
+Hover over it for the full path. If a database switch was blocked, stop the
+monitor and resolve any pending setup or session data before switching again.
+
+Realtime Monitor keeps samples and anomaly events in a local SQLite store.
 You do not need to select a Metroliza report database before opening the
 monitoring dialog. Without a selected database, Metroliza uses a temporary
 session store. Choose an existing or newly created database when the realtime
@@ -73,11 +77,11 @@ reviewed.
 
 ## Using The Monitor Dialog
 
-Open the monitor from **Tools > Real-time Industrial Monitoring...**. If no
+Open the monitor from **Tools > Realtime Monitor...**. If no
 Metroliza database is selected, the app creates a temporary local SQLite store
 for the session; for normal monitoring, select a persistent database first.
 
-Press **F1** or choose **Help > Realtime monitoring manual** to open this guide.
+Press **F1** or choose **Help > Realtime Monitor manual** to open this guide.
 For an unexpected error, choose **Help > Diagnostic incidents and safe reporting**
 to see how to find the incident and review the information before sharing it.
 
@@ -158,7 +162,7 @@ directly, or **aggregated** mode when operators need CSV Summary-style sample
 aggregates between refreshes.
 
 Use **Save Current Source** when the visible form should be saved only for the
-selected source. Use **Apply Current to Checked** only when the same settings
+selected source. Use **Save Current to Checked** only when the same settings
 should intentionally be copied to every checked source. **Start Checked** and
 **Poll Once** use the currently checked enabled sources; they do not poll
 unchecked or disabled sources.
@@ -262,4 +266,4 @@ Use this short check before a source is allowed to run live:
 - Rollback steps are known.
 
 For release sign-off, use the
-[Realtime Industrial Monitoring Rollout Checklist](../release_checks/realtime_industrial_rollout_checklist.md).
+[Realtime Monitor rollout checklist](../release_checks/realtime_industrial_rollout_checklist.md).

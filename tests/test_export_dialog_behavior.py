@@ -636,7 +636,11 @@ def test_path_filter_group_controls_and_button_state(monkeypatch, tmp_path):
     dialog = _build_dialog(monkeypatch, tmp_path)
     try:
         assert dialog.database_text_label.accessibleName() == "Export source database"
-        assert dialog.excel_file_text_label.accessibleName() == "Export output path"
+        assert dialog.excel_file_text_label.accessibleName() == "Output workbook – export path"
+        assert dialog.select_excel_button.accessibleName() == "Browse [Ctrl+Shift+E] for output workbook"
+        assert dialog.clear_filter_button.accessibleName() == "Clear filters [Ctrl+Shift+R] for export"
+        assert dialog.clear_group_button.accessibleName() == "Clear grouping [Ctrl+Shift+Q] for export"
+        assert dialog.export_button.property("workflowAction") == "run"
         assert not dialog.export_button.isEnabled()
         assert "Select both" in dialog.path_readiness_label.text()
 

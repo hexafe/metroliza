@@ -152,6 +152,42 @@ configuration, analysis payload, diagnostics and export rows in fresh processes.
    stop.
 5. Startup smoke modes must remain non-interactive and packaging-safe.
 
+### Window context and task presentation
+
+The shell displays the last database switch separately from operational warnings.
+`WindowCoordinator` reports the actual close result and treats an explicit false
+update as a refusal. A KEEP response leaves the existing store in use when
+Reports has no database selected. The coordinator compares each open window’s
+last delivered snapshot with the latest selection after a nested picker closes.
+A newly opened window receives its own current snapshot. The summary describes
+that switch only. Read the live owner for a later selection, including an independent
+CSV Summary sheet or temporary cache. A switch never grants permission to discard
+a draft or save temporary data.
+
+The migrated final operations are Reports import, Export and CSV Summary analysis
+(including industrial cache analysis). Each submitted Qt worker has a fresh
+`UiTaskController`. Only its active progress signals reach the progress widgets.
+`finish_workflow` adapts domain evidence to one immutable `UiOutcome` for the
+completion message and retained result. Local input paths stay in the window.
+Use only outputs confirmed by the domain result. A stop request alone cannot
+prove cancellation. While Stop is pending, continue forwarding progress with
+a stopping indicator. After publication and cleanup, the export worker checks
+for cancellation once more before signalling completion. Both paths use the
+worker’s surviving artifact evidence, including a local conversion fallback.
+Missing completion evidence must not imply success.
+Worker lifetimes, database admission, import resume plans and native joins remain
+with the domain owner. Review, source loading, polling and sync retain their
+separate worker lifetimes.
+
+For manual acceptance on Windows, open two synthetic databases and an Excel file
+with two sheets. Switch databases with Export, Modify Database, CSV Summary,
+Industrial Data and Realtime Monitor open. Exercise both answers to a draft
+discard prompt, a blocked temporary session and a successful rebind. Check the
+last-switch message, visible paths, keyboard focus, F1 and accessible names at
+compact and normal sizes. Cancel then retry an export and an analysis. Verify one
+completion per run, actual output links, the original sheet and a clean exit.
+Repeat ordinary startup, headless smoke and reopening with a newer settings schema.
+
 ### 4.2 Report ingestion
 
 1. UI builds a validated parse request.

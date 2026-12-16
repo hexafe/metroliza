@@ -136,6 +136,17 @@ def add_result_actions(parent, paths, add_button, *, labels=("Open workbook", "O
             button.clicked.connect(partial(copy_result_paths, parent, paths, validate=validate_copy_path))
 
 
+def compact_context(context):
+    """Use basenames in small surfaces and keep the original paths in details."""
+    parts = []
+    for line in context.splitlines():
+        key, separator, value = line.partition(": ")
+        if key in {"Source", "Database", "Cache"}:
+            value = Path(value).name or value
+        parts.append((key + separator + value)[:120])
+    return " · ".join(parts)
+
+
 class LastResultRow(QWidget):
     """Compact, window-local result summary; cleared only when a new run starts."""
 
@@ -163,8 +174,22 @@ class LastResultRow(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
         self.summary.clear()
+        self.setAccessibleDescription("")
+        self.summary.setToolTip("")
         self.summary.setAccessibleDescription("")
         self.hide()
+
+    def show_outcome(self, outcome, *, counts="", preview=""):
+        """Keep submitted inputs with the result and the exact group preview last."""
+        context = compact_context(outcome.context)
+        lines = " · ".join(filter(None, (context, counts, preview)))
+        self.set_result(outcome.completion_label, outcome.paths, counts=lines, accessible_description=preview)
+        if outcome.context:
+            details = "\n".join(filter(None, (outcome.context, self.summary.toolTip())))
+            self.summary.setToolTip(details)
+            self.setAccessibleDescription(details)
+            if not preview:
+                self.summary.setAccessibleDescription("\n".join(filter(None, (counts, details))))
 
     def mark_source_changed(self):
         notice = " · Source changed. Run again to refresh."

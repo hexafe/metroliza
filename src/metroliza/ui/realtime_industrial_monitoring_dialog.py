@@ -86,6 +86,7 @@ from metroliza.ui.industrial_source_profiles_dialog import IndustrialSourceProfi
 from metroliza.ui.shortcuts import bind_shortcut, visible_shortcut
 from metroliza.ui.realtime_monitor_presentation import event_review_details, observed_freshness
 from metroliza.ui.ui_foundation import (
+    workflow_action,
     apply_metroliza_theme,
     configure_dialog_button_roles,
     configure_table,
@@ -189,7 +190,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         self._saved_poll_offsets = {}
         self.last_dashboard_path: Path | None = None
 
-        self.setWindowTitle("Real-time Industrial Monitoring")
+        self.setWindowTitle("Realtime Monitor")
         apply_metroliza_theme(self)
         configure_window_size(self, minimum=(900, 620), initial=(1120, 760))
         self._build_ui()
@@ -202,12 +203,12 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(8)
         attach_help_menu_to_layout(layout, self, [
-            ("Realtime monitoring manual", "realtime_industrial_monitoring"),
+            ("Realtime Monitor manual", "realtime_industrial_monitoring"),
             ("Diagnostic incidents and safe reporting", "diagnostic_incidents"),
         ])
 
         header_row = QHBoxLayout()
-        header_row.addWidget(section_label("Real-time industrial monitoring"), 1)
+        header_row.addWidget(section_label("Realtime Monitor"), 1)
         self.monitor_state_label = status_chip("Monitor: stopped", "neutral")
         header_row.addWidget(self.monitor_state_label)
         layout.addLayout(header_row)
@@ -215,6 +216,8 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         self.status_label = status_chip("Ready", "neutral")
         layout.addWidget(self.status_label)
         self.storage_lifecycle_label = status_chip("", "neutral")
+        self.storage_lifecycle_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.storage_lifecycle_label.setAccessibleName("Realtime Monitor database")
         layout.addWidget(self.storage_lifecycle_label)
         self.set_temporary_session_storage(self.temporary_session)
         subsystem_row = QHBoxLayout()
@@ -257,7 +260,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         self.monitor_view_button.clicked.connect(lambda: self.workflow_tabs.setCurrentIndex(0))
         self.event_review_button.clicked.connect(self._show_event_review)
         self.next_button.clicked.connect(lambda: self._next_control.click())
-        self.close_button = QPushButton("Close")
+        self.close_button = workflow_action(QPushButton("Close"), "close")
         self.close_button.clicked.connect(self.close)
         configure_dialog_button_roles(
             secondary=(
@@ -291,15 +294,21 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
             BugReportAction.REALTIME_TEMPORARY_STORAGE,
             enabled=self.temporary_session,
         )
+        database = getattr(self, "db_file", "")
+        if database:
+            self.storage_lifecycle_label.setToolTip(database)
+            self.storage_lifecycle_label.setAccessibleDescription(database)
+        identity = f"Database: {Path(database).name or 'not selected'} · "
         if self.temporary_session:
             self.storage_lifecycle_label.setText(
+                identity +
                 "Temporary session storage · samples, events, and monitor setup must be saved "
                 "or explicitly discarded before this session is removed."
             )
             set_status_variant(self.storage_lifecycle_label, "warning")
         else:
             self.storage_lifecycle_label.setText(
-                "Durable storage · realtime samples, events, and monitor setup are retained."
+                identity + "Durable storage · realtime samples, events, and monitor setup are retained."
             )
             set_status_variant(self.storage_lifecycle_label, "success")
 
@@ -619,7 +628,8 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         self.dashboard_path_field = path_field("", empty_text="Default temp dashboard")
         self.choose_dashboard_button = QPushButton("Choose")
         self.choose_dashboard_button.clicked.connect(self.choose_dashboard_path)
-        path_row.addWidget(QLabel("Dashboard file"))
+        self.dashboard_path_field.setAccessibleName("Realtime Monitor Dashboard path")
+        path_row.addWidget(QLabel("Dashboard"))
         path_row.addWidget(self.dashboard_path_field, 1)
         path_row.addWidget(self.choose_dashboard_button)
         layout.addLayout(path_row)
@@ -627,8 +637,8 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
 
     def _build_setup_action_row(self) -> QHBoxLayout:
         row = QHBoxLayout()
-        self.save_button = QPushButton("Save Current Source")
-        self.apply_checked_button = QPushButton("Apply Current to Checked")
+        self.save_button = workflow_action(QPushButton("Save Current Source"), "save")
+        self.apply_checked_button = workflow_action(QPushButton("Save Current to Checked"), "save")
         self.save_button.clicked.connect(self.save_current_source_config)
         self.apply_checked_button.clicked.connect(self.apply_current_to_checked_configs)
         row.addWidget(self.save_button)
@@ -640,7 +650,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         row = QGridLayout()
         self.start_button = QPushButton("Start Checked")
         self.poll_once_button = QPushButton("Poll Once")
-        self.stop_button = QPushButton("Stop")
+        self.stop_button = workflow_action(QPushButton("Stop"), "stop")
         self.open_dashboard_button = QPushButton("Open Dashboard")
 
         self.start_button.clicked.connect(self.start_monitoring)
@@ -1160,6 +1170,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
             return False
 
         self.db_file = target
+        self.set_temporary_session_storage(self.temporary_session)
         self._database_source_binding = source_binding
         self.repository = candidate_repository
         self.source_repository = candidate_source_repository
@@ -1169,7 +1180,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         self.status_table.setRowCount(0)
         self._apply_loaded_database_state(state)
         self._set_monitor_status("Monitor: stopped", "neutral")
-        self._set_status("Realtime monitor moved to the active workspace database.", "success")
+        self._set_status("Realtime Monitor moved to the active workspace database.", "success")
         return True
 
     def choose_source_config_path(self) -> None:
@@ -1419,7 +1430,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
             self.configs_by_profile_id[profile.id] = config
             self.active_configs = ()
             self._set_config_status(
-                f"Saved realtime monitor config for {profile.profile_name}.",
+                f"Saved Realtime Monitor config for {profile.profile_name}.",
                 "success",
             )
             self._sync_buttons()
@@ -1429,7 +1440,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
             _bugreport_recorder.record(BugReportAction.REALTIME_SOURCE_CONFIG_SAVE_FAILED)
             message = redact_sensitive_text(exc)
             self._set_config_status(f"Config save failed: {message}", "danger")
-            QMessageBox.warning(self, "Realtime monitor config", message)
+            QMessageBox.warning(self, "Realtime Monitor config", message)
             return ()
 
     def apply_current_to_checked_configs(self) -> tuple[RealtimeMonitorConfig, ...]:
@@ -1456,7 +1467,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
             _bugreport_recorder.record(BugReportAction.REALTIME_SOURCE_CONFIG_APPLY_FAILED)
             message = redact_sensitive_text(exc)
             self._set_config_status(f"Config save failed: {message}", "danger")
-            QMessageBox.warning(self, "Realtime monitor config", message)
+            QMessageBox.warning(self, "Realtime Monitor config", message)
             return ()
 
     def save_selected_configs(self) -> tuple[RealtimeMonitorConfig, ...]:
@@ -1502,7 +1513,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         except Exception as exc:
             message = redact_sensitive_text(exc)
             self._set_config_status(f"Config save failed: {message}", "danger")
-            QMessageBox.warning(self, "Realtime monitor config", message)
+            QMessageBox.warning(self, "Realtime Monitor config", message)
             return ()
         return tuple(configs)
 
@@ -1737,7 +1748,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         )
         selected, _filter = QFileDialog.getSaveFileName(
             self,
-            "Realtime monitoring dashboard",
+            "Realtime Monitor dashboard",
             initial_path,
             "HTML files (*.html);;All files (*)", options=QFileDialog.Option.DontConfirmOverwrite,
         )
@@ -1976,7 +1987,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         """Request worker cancellation and report whether database use has stopped."""
 
         self._dashboard_cleanup_retry = False
-        if not self._close_source_profiles_for_context_change("closing realtime monitoring"):
+        if not self._close_source_profiles_for_context_change("closing Realtime Monitor"):
             return False
         self._record_monitor_stop_requested()
         self._closing = True

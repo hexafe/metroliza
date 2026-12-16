@@ -7,7 +7,7 @@ import math
 from time import monotonic
 
 from metroliza.resources import base64_encoded_files
-from metroliza.ui.ui_foundation import apply_metroliza_theme, configure_window_size, secondary_label
+from metroliza.ui.ui_foundation import apply_metroliza_theme, configure_window_size, secondary_label, workflow_action
 
 try:
     from PyQt6.QtCore import QTimer
@@ -100,7 +100,7 @@ def create_worker_progress_dialog(parent, *, window_title, initial_status_text, 
     status_layout.addWidget(loading_label, stretch=1)
     layout.addLayout(status_layout)
 
-    cancel_button = QPushButton("Cancel", loading_dialog)
+    cancel_button = workflow_action(QPushButton("Cancel", loading_dialog), "stop")
     cancel_button.setAccessibleName(f"Cancel {window_title}")
     cancel_button.clicked.connect(on_cancel)
 

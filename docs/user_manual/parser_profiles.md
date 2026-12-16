@@ -40,7 +40,7 @@ layout. Do not mix the layouts in one profile.
 From the main window, select:
 
 ```text
-Tools > Parser profiles...
+Tools > Parser Profiles...
 ```
 
 Select **Add a new format**, then enter:
