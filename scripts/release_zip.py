@@ -436,6 +436,25 @@ def _verify_extracted(
     }
 
 
+def _verify_reports_smoke(path: Path, receipt: dict[str, Any]) -> dict[str, str]:
+    """Bind the Windows Reports journey to the verified EXE and its provenance."""
+    expected = {
+        "journey": "reports-912", "status": "passed", "platform": "win32",
+        "sha256": receipt["exe"]["sha256"], "version": receipt["source"]["release_label"],
+    }
+    with path.open("rb") as stream:
+        raw = stream.read(1025)
+    if len(raw) > 1024:
+        raise ReleaseZipError("oversized Reports smoke receipt")
+    # Keep duplicate keys visible rather than silently accepting the last value.
+    pairs = json.loads(raw, object_pairs_hook=list)
+    if not isinstance(pairs, list) or len(pairs) != len(expected) or not all(
+        item in pairs for item in expected.items()
+    ):
+        raise ReleaseZipError("Reports smoke receipt does not match the Windows launcher")
+    return expected
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -450,6 +469,7 @@ def main(argv: list[str] | None = None) -> int:
     checked.add_argument("--expected-content-sha256")
     checked.add_argument("--expected-source-sha")
     checked.add_argument("--expected-exe-sha256", help="SHA-256 of the EXE that passed the launcher smoke.")
+    checked.add_argument("--reports-smoke", type=Path, help="Require a matching Windows Reports smoke receipt.")
     checked.add_argument("--source-root", type=Path)
     checked.add_argument("--receipt", type=Path)
     args = parser.parse_args(argv)
@@ -466,6 +486,8 @@ def main(argv: list[str] | None = None) -> int:
                 expected_exe_sha256=args.expected_exe_sha256,
                 source_root=args.source_root,
             )
+            if args.reports_smoke is not None:
+                receipt["reports_smoke"] = _verify_reports_smoke(args.reports_smoke, receipt)
             text = json.dumps(receipt, indent=2, sort_keys=True) + "\n"
             if args.receipt:
                 args.receipt.parent.mkdir(parents=True, exist_ok=True)

@@ -20,8 +20,9 @@ The accepted [branching strategy](../release_checks/branching_strategy.md) under
 [#960](https://github.com/hexafe/metroliza/issues/960) separates current branch roles from release evidence:
 
 - `dev` is the canonical branch for normal Issue-driven development and integration;
-- `rc` is the current frozen candidate source/evidence line, continuing the original
-  `release/2026.09-rc1` source cut under #1153; exact packaged/manual qualification remains separate;
+- `rc` supports freeze integration and historical redirects, preserving the original
+  `release/2026.09-rc1` source cut under #1153. Immutable `vX.Y.Z-rc.N` tags identify candidates.
+  Exact packaged and manual qualification remains separate.
 - `main` is the GitHub default and production/history anchor; renaming it from `master` does not
   promote development or candidate product code;
 - historical source/build receipts keep their original names and SHAs. The June RC2 recovery tag
@@ -907,7 +908,7 @@ Stable release acceptance requires:
 
 1. The current [branching strategy](../release_checks/branching_strategy.md) under
    [#960](https://github.com/hexafe/metroliza/issues/960) is followed: normal work integrates through
-   `dev`, frozen candidate evidence belongs to `rc`, and promotion to `main` remains separately gated.
+   `dev`, candidate evidence binds to the immutable `vX.Y.Z-rc.N` tag, and promotion to `main` remains separately gated.
 2. The [current release status](../release_checks/release_status.md) and
    [release candidate checklist](../release_checks/release_candidate_checklist.md) must close every
    applicable promotion gate or explicitly block release; the historical #901 closure is not approval.

@@ -18,7 +18,7 @@ while preserving history, exact-ref recovery, review gates and release acceptanc
 |---|---|---|---|
 | `main` | GitHub default, production/history anchor (renamed from `master`) | repository owner | long-lived; no product promotion from renaming |
 | `dev` | daily Issue-driven integration and normal PR target (formerly `develop`) | repository owner | long-lived |
-| `rc` | active frozen candidate source/evidence line | release owner | long-lived name; each candidate requires its own exact evidence and release decision |
+| `rc` | reviewed freeze integration and #1187 redirect compatibility | release owner | stabilization ends at closeout, only immutable tags identify candidates |
 
 The migration renames historical `rc2` to `rc`, preserving hosted `blob/rc2/...` redirects for
 frozen parser-plugin scaffolds (#1187), then advances `rc` through a history-preserving reviewed PR
@@ -116,7 +116,7 @@ Normal Issue branches start from and target `dev`.
 
 ### `rc`
 
-Current candidate source/evidence line, originally cut from accepted development under #1153 as `release/2026.09-rc1`. Only approved
+Integration ref originally cut from accepted development under #1153 as `release/2026.09-rc1`. Only approved
 release fixes, qualification evidence and reviewed candidate metadata belong here after freeze.
 Reconcile accepted fixes into `dev`. Final build/EXE qualification and release-owner Go remain
 separate from the source cut and repository cleanup.
@@ -177,7 +177,7 @@ branches instead of one product-wide change set.
 
 ## 3) Release and hotfix naming
 
-- Release candidate branch: `rc`; candidate numbers belong to release metadata/tags, not new branches
+- Release candidate: immutable tag `vX.Y.Z-rc.N`. Use `rc` only for reviewed preparation and reconciliation.
   - Historical example (retired 2026-11-04, tag `archive/2026.06-rc2/final`): `release/2026.06-rc2`
 - Hotfix branches: `hotfix/<version>-<description>`
   - Example: `hotfix/2026.09.1-startup-fix`
@@ -190,7 +190,24 @@ git checkout rc
 git pull --ff-only origin rc
 ```
 
-Do not reuse the historical bare `rc2` naming pattern for future cycles.
+### Candidate lifecycle
+
+1. At freeze record scope, release owner, target version, exact source commit/tree and the
+   closeout trigger. Review fixes on short-lived `fix/<issue>-<description>` PR heads.
+   Reconcile accepted fixes into `dev`. Never open permanent `rc1`, `rc2` or versioned RC branches.
+2. Before tagging, follow the [protection checks](../ci-policy.md#verify-the-applicable-checks-before-merging)
+   for each affected branch, including `rc` and `main`. Read applicable rulesets and classic
+   protection, verify required checks and reviews on the current head/base, and confirm tag
+   rules restrict creation to authorized publishers and prevent update/deletion. Stop if
+   protection or exact source binding is unknown. A workflow filter cannot establish protection.
+3. After separate authorization, bind the exact reviewed commit to the immutable version tag.
+   Verify the tag resolves to the recorded commit/tree before dispatch and again before promotion.
+   Qualify from that tag. A changed stabilization tip cannot inherit the tag's approval.
+4. On promotion, withdrawal or supersession, the release owner closes that candidate in the
+   ledger. Preserve tag, artifacts, hashes and receipts. End stabilization, reconcile any remaining
+   fixes and mark temporary heads `DELETE_CANDIDATE` through the [cleanup gate](#cleanup-gate).
+   Record any live consumer and retirement trigger. Keep the existing #960 redirect ref intact.
+   A later freeze needs a new decision and candidate identity.
 
 ## 4) Merge directions
 
@@ -319,7 +336,7 @@ The intended steady state is deliberately small:
 ```text
 main                   # production/history default
 dev                    # daily integration and normal PR target
-rc                     # active candidate; immutable tags identify each release iteration
+rc                     # reviewed integration during freeze and historical redirects
 <active PR heads>      # feature/fix/docs/test/chore/etc. currently being reviewed or integrated
 ```
 

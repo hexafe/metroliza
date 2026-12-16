@@ -8,11 +8,10 @@ This policy defines the **required CI checks** and Tier-0 selection implemented 
 - CI is triggered on:
   - every `pull_request`, without path or target-branch filtering;
   - direct `push` to `main`, `dev`, `rc`, plus compatibility literals `master`, `develop`, `rc2`,
-    and patterns `integrate/**`, `release/**`, `hotfix/**` and `build/**` (RC artifacts are cut
-    from build branches), including nested names;
+    and patterns `integrate/**`, `release/**`, `hotfix/**` and `build/**`, including nested names;
   - `workflow_dispatch`, with the existing opt-in qualification inputs.
 - The final long-lived roles are `main` (production/history), `dev` (daily integration), and
-  `rc` (active candidate). Legacy literals and integration/release patterns keep transitional
+  `rc` (freeze integration and historical redirects). Legacy literals and integration/release patterns keep transitional
   pushes covered; they do not authorize creating retired branches or require a later config-only
   cleanup. The remote inventory is `main`, `dev`, `rc` plus genuinely active unmerged PR heads.
 - Topic branches use PR CI only. A topic push without an open PR has no automatic CI;
@@ -24,6 +23,15 @@ This policy defines the **required CI checks** and Tier-0 selection implemented 
   push run and a PR run on the same SHA never disagree about which checks ran, and the
   integration-branch push remains a backstop for the PR classification.
 - For PR merge readiness, the required checks are the blocking jobs listed below.
+
+The existing Static checks metadata step rejects numbered RC branches on covered pushes
+and either side of PRs. For tag dispatches the full tag must match the canonical version.
+Tag pushes do not trigger this workflow. The owner dispatches `run_windows_candidate_acceptance=1`
+on the exact approved RC tag. Combined independently runs
+`python scripts/sync_release_metadata.py --check --candidate` before building. This also rejects
+an absent or branch ref for RC versions. Development builds retain their branch workflow.
+[Candidate lifecycle](release_checks/branching_strategy.md#candidate-lifecycle) covers live rules
+and retirement. No job changes remote protection or refs.
 
 The owner-only `run_windows_cache_filesystem_matrix=1` dispatch exercises the
 normal cache archive service with synthetic data on a hosted Windows runner.
@@ -320,6 +328,10 @@ These checks are explicitly non-blocking for normal PR CI:
   - `METROLIZA_PDF_PARSER_SMOKE_EXPECTED_TEXT=METROLIZA PDF PARSER SMOKE`, and
   - `QT_QPA_PLATFORM=offscreen` (headless runner compatibility if Qt is touched during startup/imports).
 - The smoke command is bounded with a timeout to prevent hanging CI runners.
+- The same Linux onefile then runs the [canonical Reports smoke](release_checks/windows_candidate_acceptance.md#canonical-reports-smoke)
+  before upload. The `linux-reports-smoke-receipt` artifact records Linux engineering evidence.
+  The source entry-point test also runs
+  in Linux Unit tests without requiring PyInstaller. Windows qualification requires its own EXE run.
 - Startup logs (`stdout`, `stderr`, and discovered `metroliza.log` paths) are gathered into `smoke-artifacts/`.
 - A successful run stages a visible notice sidecar beside the executable and uploads the binary, `THIRD_PARTY_NOTICES.md`, the generated dependency inventory, and `NOTICE_MANIFEST.json` together as `packaging-smoke-release-artifact`.
 - On failure, those artifacts are uploaded as `packaging-smoke-artifacts` for troubleshooting.

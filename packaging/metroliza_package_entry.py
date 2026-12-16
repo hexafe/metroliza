@@ -87,6 +87,10 @@ if __name__ == "__main__":
                     code = run_compute_qualification()
                 elif requested_candidate_scenario() is not None:
                     code = run_candidate_qualification()
+                elif os.environ.get("METROLIZA_RELEASE_SMOKE_ROOT"):
+                    from metroliza.app.release_smoke import run_release_smoke
+
+                    code = run_release_smoke()
             mark("child_qualification_returned")
         mark("child_exit_zero" if code == 0 else "child_exit_nonzero")
         raise SystemExit(code)

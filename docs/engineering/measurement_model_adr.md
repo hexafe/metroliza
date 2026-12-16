@@ -219,7 +219,7 @@ feeds the chart for the report without a reference. SQLite retains `missing`
 and `invalid` as distinct source states with `NULL` values. The Y row is outside
 the selection. Group Analysis uses the two finite `REF-SHARED` readings, with
 one observation each in Batch A and Batch B. The omission of the report without
-a reference already has an export warning. [Fixture inputs](../../tests/report_analysis_fixtures.py#L33-L47) [Stored source states](../../tests/report_analysis_fixtures.py#L71-L86) [Selection and grouping](../../tests/test_1089_acceptance_analytics.py#L222-L258) [Chart assertions](../../tests/test_1089_acceptance_analytics.py#L133-L165) [Publication assertions](../../tests/test_1089_acceptance_analytics.py#L273-L334) [Reference omission](../../src/metroliza/exporting/report_group_analysis.py#L107-L118)
+a reference already has an export warning. [Fixture inputs](../../src/metroliza/app/release_smoke.py#L28-L47) [Stored source states](../../src/metroliza/app/release_smoke.py#L68-L97) [Selection and grouping](../../tests/test_1089_acceptance_analytics.py#L222-L258) [Chart assertions](../../tests/test_1089_acceptance_analytics.py#L133-L165) [Publication assertions](../../tests/test_1089_acceptance_analytics.py#L273-L334) [Reference omission](../../src/metroliza/exporting/report_group_analysis.py#L107-L118)
 
 | Existing evidence | Proposed mapping and acceptance check |
 | --- | --- |
