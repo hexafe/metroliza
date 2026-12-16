@@ -4232,6 +4232,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             self._snapshot_partition_source.invalidate()
         self._snapshot_partition_source = None
         self._report_selection = ()
+        self.completion_metadata["report_snapshot_sha256"] = None
         typed = getattr(self, "_typed_report_scope", None)
         rule_source = getattr(self, "_grouping_rule_source", None)
         workspace_source = getattr(self, "_workspace_filter_source", None)
@@ -4243,7 +4244,6 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             self._partition_header_counts_cache = None
             self._sql_measurement_summary_cache.clear()
             return
-
         snapshot_table_name = f'_export_snapshot_{int(time.time() * 1000)}_{id(self)}'
         snapshot_query = f'SELECT * FROM temp."{snapshot_table_name}"'
         selection_sql = typed.query.sql if typed is not None else self.filter_query
@@ -4280,7 +4280,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             self._sql_measurement_summary_cache.clear()
             return
 
-        self._report_selection = self._snapshot_report_selection(snapshot_table_name)
+        self._report_selection = self._snapshot_report_selection(snapshot_table_name, snapshot_query)
         self._snapshot_table_name = snapshot_table_name
         self._snapshot_partition_source = snapshot_source
         self._active_export_query = snapshot_query
@@ -4332,9 +4332,15 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         except sqlite3.Error:
             logger.debug('Unable to discard failed export snapshot.', exc_info=True)
 
-    def _snapshot_report_selection(self, snapshot_table_name):
+    def _snapshot_report_selection(self, snapshot_table_name, snapshot_query):
+        from metroliza.exporting.report_export_context import report_snapshot_digest
+
         try:
-            return report_selection_from_snapshot(self._db_connection, snapshot_table_name)
+            selection = report_selection_from_snapshot(self._db_connection, snapshot_table_name)
+            self.completion_metadata["report_snapshot_sha256"] = report_snapshot_digest(
+                self._db_connection, snapshot_query, cancelled=lambda: self.export_canceled,
+            )
+            return selection
         except sqlite3.Error:
             logger.warning('Report selection provenance is unavailable for the export snapshot.')
             return ()

@@ -1508,7 +1508,8 @@
         "src/metroliza/app/local_job_reports.py",
         "src/metroliza/app/local_jobs.py",
         "src/metroliza/app/qt_teardown.py",
-        "src/metroliza/app/release_smoke.py"
+        "src/metroliza/app/release_smoke.py",
+        "src/metroliza/app/run_manifest.py"
       ],
       "exclude": [
         "src/metroliza/app/build_provenance.py",
@@ -2751,6 +2752,8 @@
         "tests/test_920_release_review.py",
         "tests/test_939_bounded_analysis.py",
         "tests/test_939_review.py",
+        "tests/test_949_review.py",
+        "tests/test_analysis_run_manifest.py",
         "tests/test_export_dialog_shortcuts.py",
         "tests/test_extension_compatibility.py",
         "tests/test_extension_interfaces.py",

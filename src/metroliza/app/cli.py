@@ -216,7 +216,9 @@ def _empty_reports_details(include_statistics: bool) -> dict:
 
 def _analyze_reports(
     job: Path, *, include_statistics: bool, database: Path | None = None, include_measurements: bool = False,
+    evidence=None,
 ) -> tuple[str, str, int, dict]:
+    options = {} if evidence is None else {"evidence": evidence}
     details = _empty_reports_details(include_statistics)
     if include_measurements:
         details["measurements"] = None
@@ -234,10 +236,11 @@ def _analyze_reports(
 
             try:
                 if database is None:
-                    result = analyze_reports_job(job, include_statistics=include_statistics)
+                    result = analyze_reports_job(job, include_statistics=include_statistics, **options)
                 else:
                     result = analyze_reports_database(
-                        database, job, include_statistics=include_statistics, include_measurements=include_measurements,
+                        database, job, include_statistics=include_statistics,
+                        include_measurements=include_measurements, **options,
                     )
             except InvalidReportAnalysisJob:
                 status, message, exit_code = "invalid", "Could not read a valid Reports analysis job.", 2
@@ -265,12 +268,32 @@ def _analyze_reports(
     return status, message, exit_code, details
 
 
+def _reports_item(job, *, manifest, **options):
+    if not manifest:
+        return _analyze_reports(job, **options)
+    from metroliza.app.run_manifest import RunStart
+
+    start = RunStart()
+    evidence = {"input_sha256": None, "config_sha256": None}
+    status, message, code, details = _analyze_reports(job, evidence=evidence, **options)
+    workflow = "snapshot" if options.get("database") is not None else "selection"
+    summary = details.get("summary") or {}
+    record = start.finish(workflow, status, warning_count=summary.get("warning_count"), **evidence)
+    record["counts"] = {
+        key: summary[key] for key in ("descriptive_metric_count", "pairwise_eligible_metric_count",
+                                      "group_count", "reference_count") if type(summary.get(key)) is int
+    }
+    details["manifest"] = record
+    return status, message, code, details
+
+
 def _run_reports_analysis(
     job: Path, *, as_json: bool, include_statistics: bool,
-    database: Path | None = None, include_measurements: bool = False,
+    database: Path | None = None, include_measurements: bool = False, manifest=False,
 ) -> int:
-    status, message, exit_code, details = _analyze_reports(
-        job, include_statistics=include_statistics, database=database, include_measurements=include_measurements,
+    status, message, exit_code, details = _reports_item(
+        job, manifest=manifest, include_statistics=include_statistics, database=database,
+        include_measurements=include_measurements,
     )
     if not as_json and details["summary"] is not None:
         summary = details["summary"]
@@ -303,7 +326,7 @@ def _reports_batch_outcome(exit_codes: set[int | None], *, cancelled: bool) -> t
     }[outcome]
 
 
-def _run_reports_batch(jobs: Sequence[str], *, as_json: bool, include_statistics: bool) -> int:
+def _run_reports_batch(jobs: Sequence[str], *, as_json: bool, include_statistics: bool, manifest=False) -> int:
     command = "analyze-reports-batch"
     paths = [Path(job) for job in jobs]
     if len(set(paths)) != len(paths):
@@ -315,7 +338,7 @@ def _run_reports_batch(jobs: Sequence[str], *, as_json: bool, include_statistics
     cancelled = False
     try:
         for job, path in zip(jobs, paths, strict=True):
-            status, _, exit_code, details = _analyze_reports(path, include_statistics=include_statistics)
+            status, _, exit_code, details = _reports_item(path, manifest=manifest, include_statistics=include_statistics)
             items.append({"item": len(items) + 1, "status": status, "exit_code": exit_code, **details})
             if exit_code == 130:
                 cancelled = True
@@ -454,6 +477,9 @@ def _build_parser() -> argparse.ArgumentParser:
     for reports_command in (analysis, snapshot, batch):
         reports_command.set_defaults(database=None, include_measurements=False)
         reports_command.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
+        reports_command.add_argument(
+            "--manifest", action="store_true", help="Include a run manifest per attempted job in JSON.",
+        )
         statistics_help = "Include group counts and means in JSON."
         if reports_command is snapshot:
             statistics_help = "Include group counts, means and pairwise test results in JSON."
@@ -522,13 +548,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _dispatch_reports(parser, args):
-    if not args.json and (args.include_statistics or args.include_measurements):
+    if not args.json and (args.include_statistics or args.include_measurements or args.manifest):
         parser.error("Analysis details require JSON output.")
     if args.command == "analyze-reports-batch":
-        return _run_reports_batch(args.jobs, as_json=args.json, include_statistics=args.include_statistics)
+        return _run_reports_batch(
+            args.jobs, as_json=args.json, include_statistics=args.include_statistics, manifest=args.manifest,
+        )
     return _run_reports_analysis(
         args.job, as_json=args.json, include_statistics=args.include_statistics,
-        database=args.database, include_measurements=args.include_measurements,
+        database=args.database, include_measurements=args.include_measurements, manifest=args.manifest,
     )
 
 

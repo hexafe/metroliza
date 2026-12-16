@@ -173,6 +173,17 @@ pairwise-eligible metrics, groups, references and warnings. Pairwise eligibility
 follows the Reports specification policy. An eligible metric may still have too
 few samples for a statistical test. Default output omits paths, names and measurements.
 
+Add `--json --manifest` to `analyze-reports`, `analyze-reports-db` or
+`analyze-reports-batch` to include a versioned `manifest` in the result. A batch
+has one per attempted item. Jobs marked `not_run` have no run ID. Keep the
+returned JSON with the original job if you plan to [compare runs](#analysis-history).
+The CLI writes to stdout only. It creates no history entry or output files.
+The CLI rejects `--manifest` without `--json`. Keep the manifest private.
+Someone can guess small inputs such as a parser ID, a configuration or a
+short set of readings and check those guesses against the hashes.
+Explicitly requested measurements and statistics elsewhere in that JSON can
+contain sensitive data even when the manifest itself contains only metadata.
+
 With `--json --include-statistics`, `statistics` lists the descriptive metrics in
 analysis order with a `pairwise_eligible` flag and Reports' `n` and `mean` for each
 group. `group_number` starts at 1 and follows the first occurrence of each group
@@ -476,9 +487,60 @@ copy. The current database stays open until you choose a different one.
 
 ## Analysis history
 
-Use **File → Analysis history…** to select a saved run. Check whether the inputs
-are still current. **Create ZIP of results…** needs the original output files.
-If they moved or changed, locate the originals or run the analysis again.
+Open **File → Analysis history…** and choose a saved run. Use **Filter by date**
+to find an older entry by local calendar day. Reports exports record a run ID
+and versioned manifest when **File → Record analysis history** is checked.
+Turning recording off leaves existing entries intact. **Delete entry…** asks
+before removing only the local receipt. It keeps the database, input files,
+workbooks, dashboards, resources and previously created ZIPs.
+If the receipt changed or was replaced since the list loaded, refresh the
+list and review the current entry before deleting it.
+
+The report date under **Data through** describes the selected source reports.
+It stays unknown if dates are missing or invalid. Analysis start and finish are
+UTC instants. Each saved artifact has a separate UTC generation estimate from
+its last-write time. Cancellation can leave no output, or a workbook can
+survive a later cancellation or failed Google conversion. Check the outcome,
+warning count and fallback indicator before using any surviving file.
+The private details panel also shows available parser IDs, report scope,
+version, counts and chart options. Free-text filters and group names stay out
+of these new receipts. If manifest creation fails, published files remain
+available and the entry cannot be compared.
+
+To check a rerun, keep the original inputs and workspace or job. Repeat the
+same Reports workflow with a new output name. Refresh the list, select the
+original run, choose **Compare from here**, then select the new run.
+
+| Comparison | Meaning |
+| --- | --- |
+| `equivalent` | Both completed runs agree on the recorded input, configuration and method identities. |
+| `changed-input` | The selected data, its order or the recorded characteristic aliases differed. |
+| `changed-config` | Input matched but the analysis settings, selection or grouping differed. |
+| `changed-method` | The recorded application, calculation code, schema or method identity differed. |
+| `unavailable` | Evidence is missing, the workflows differ, or a run did not finish fully. |
+
+Comparison checks recorded identities in that order. Desktop Reports compares
+the frozen export rows (including stored report metadata) and the database's
+characteristic aliases. Copying the database or touching its timestamp alone
+does not change that selection. Edits outside the selection may go undetected.
+The CLI database command also includes the closed database file revision.
+
+Check the current source status separately. File metadata can change even when
+the selected data stays the same, and edits that preserve file stamps can
+escape this quick check. If the selected run's source is unavailable, the
+dialog withholds an equivalent result. Rerun to check the current data.
+A match cannot guarantee identical output bytes, restore a missing source or
+reconstruct private settings. Keep the original application build when exact
+replay matters. Older entries remain browsable.
+
+Open surviving results from the selected entry. **Create ZIP of results…**
+rechecks the original files and their SHA-256 hashes. If they moved or changed,
+locate the originals or rerun. No automatic relinking takes place. Keep local
+history private because it contains file paths. The manifest omits paths,
+credentials, raw measurements, queries and warning text. Parser, configuration
+and input hashes only link runs. Small inputs can be guessed by hashing likely
+values and comparing the results. Hashes provide no confidentiality or proof
+of authorship. Review exported files themselves before sharing.
 
 ## Verify a results bundle
 
