@@ -119,7 +119,7 @@ class TestMainWindowMetadataUi(unittest.TestCase):
             self.assertNotIn("Industrial Data", button_texts)
 
             action_texts = [action.text() for action in window.tools_menu.actions()]
-            self.assertIn("Industrial data...", action_texts)
+            self.assertIn("Industrial Data...", action_texts)
         finally:
             window.close()
 
@@ -127,10 +127,10 @@ class TestMainWindowMetadataUi(unittest.TestCase):
         window = self._main_window()
         try:
             button_texts = [button.text() for button in window.findChildren(QPushButton)]
-            self.assertNotIn("Real-time Industrial Monitoring", button_texts)
+            self.assertNotIn("Realtime Monitor", button_texts)
 
             action_texts = [action.text() for action in window.tools_menu.actions()]
-            self.assertIn("Real-time Industrial Monitoring...", action_texts)
+            self.assertIn("Realtime Monitor...", action_texts)
         finally:
             window.close()
 
@@ -151,7 +151,7 @@ class TestMainWindowMetadataUi(unittest.TestCase):
                 "Temporary session storage",
                 window.realtime_monitoring_dialog.storage_lifecycle_label.text(),
             )
-            self.assertIn("temporary session DB", window.statusBar().currentMessage())
+            self.assertIn("temporary session database", window.statusBar().currentMessage())
 
             window.close()
             self.assertFalse(session_db_path.exists())
@@ -457,7 +457,7 @@ class TestMainWindowMetadataUi(unittest.TestCase):
                 self.assertTrue(window.realtime_monitoring_dialog.isVisible())
                 self.assertEqual(window.last_realtime_dashboard_db_path, db_path)
                 self.assertEqual(window.realtime_monitoring_dialog.db_file, db_path)
-                self.assertIn("monitoring opened", window.statusBar().currentMessage())
+                self.assertIn("Realtime Monitor opened", window.statusBar().currentMessage())
                 self.assertNotIn("temporary", window.statusBar().currentMessage().lower())
         finally:
             window.close()
@@ -1351,7 +1351,7 @@ class TestMainWindowMetadataUi(unittest.TestCase):
                     release.set()
                     wait_until(lambda: bool(attempts))
                     self.assertIsNone(realtime.dashboard_thread)
-                    self.assertIn("Real-time Industrial Monitoring", output.read_text(encoding="utf-8"))
+                    self.assertIn("Realtime Monitor", output.read_text(encoding="utf-8"))
                     self.assertEqual(len(completions), 0)
                     self.assertTrue(window.isVisible())
                     self.assertFalse(window._close_deferred_for_realtime)

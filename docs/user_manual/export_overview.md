@@ -2,8 +2,10 @@
 
 ## What Export is for
 
-Use **Export** to create the main Metroliza **Excel workbook** and, when selected or
-required by grouping, the companion **HTML dashboard** from a Metroliza **database file**.
+Use **Export** to create an **Output workbook** (XLSX), a **Dashboard** (HTML),
+or both from the selected **Database**. Check **Launch request** while work is
+running. **Last export** identifies the database used for that run even after
+you select another database. Hover for full input and output paths.
 
 This is the main reporting step after [Parsing](parsing.md). It can also use optional
 filtering, optional grouping, and a preset before the export runs.
@@ -326,7 +328,7 @@ You can optionally check **Industrial context**.
 
 This adds cached production context from accepted local links to the measurement export and writes industrial context/diagnostics worksheets when linked production-process records exist in the selected Metroliza report database.
 
-Before using this option, follow the cache-first flow in [Industrial Data](industrial_data.md). In short: open **Tools > Industrial data...**, choose **Open...** and select the Metroliza report database, configure the production source, run **Check access**, use **Fetch to cache...**, and refresh links.
+Before using this option, follow the cache-first flow in [Industrial Data](industrial_data.md). In short: open **Tools > Industrial Data...**, choose **Open...** and select the Metroliza report database, configure the production source, run **Check access**, use **Fetch to cache...**, and refresh links.
 
 If the report reference and production reference are not the same value, open **Production links...** after sync. Manual links connect one Metroliza report to one cached production row and take priority over automatic exact-reference links.
 
@@ -430,7 +432,11 @@ Cancel is cooperative.
 
 When you click **Cancel**, the app sends a cancel request and waits for the export thread to confirm the stop. It is not an instant force-stop.
 
-If the worker confirms cancellation, you get an **Export canceled** message.
+While **Stopping** is shown, the progress bar can still move as the worker
+finishes its current step. Wait for the final **Export cancelled** message or
+completion summary. If the **Output workbook** was already published, it remains
+available in **Last export**. This also applies when Google conversion falls
+back to the local workbook. Check the surviving files before retrying.
 
 ## What files/results you get
 

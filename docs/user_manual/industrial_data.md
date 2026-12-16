@@ -2,10 +2,13 @@
 
 ## When To Use Industrial Data
 
-Use **Industrial data** when you want to bring production-line process data into
+Use **Industrial Data** when you want to bring production-line process data into
 Metroliza and analyze it beside, or separately from, metrology reports.
 
-Open it from **Tools > Industrial data...** in the main window.
+Open it from **Tools > Industrial Data...** in the main window. The **Cache**
+heading stays visible when you scroll. Hover for the full storage path. Check
+the cache again in the fetch dialog before writing rows. A temporary cache
+can differ from the selected Reports database.
 
 This workflow is for production data that Oznak can read from a production line
 database, such as an MES table with assembly results, station results, torque

@@ -192,7 +192,7 @@ class ParserPluginWizardDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(8)
-        attach_help_menu_to_layout(layout, self, [("Parser profiles manual", "parser_profiles")])
+        attach_help_menu_to_layout(layout, self, [("Parser Profiles manual", "parser_profiles")])
         self.task_tabs = _ProfileTaskTabs()
         manage = QScrollArea()
         manage.setWidgetResizable(True)

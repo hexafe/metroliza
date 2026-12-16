@@ -38,6 +38,8 @@ _TERMINAL_STATES = frozenset(
 class UiTaskController(QObject):
     """Own a one-shot task state machine independent of a concrete QThread."""
 
+    progress_changed = pyqtSignal(int)
+    text_changed = pyqtSignal(str)
     state_changed = pyqtSignal(object, object)
     cancel_requested = pyqtSignal()
     terminal = pyqtSignal(object)
@@ -51,6 +53,9 @@ class UiTaskController(QObject):
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
+        self.progress = 0
+        self.progress_text = ""
+        self.context = ""
         self._close_policy = UiTaskClosePolicy(close_policy)
         self._state = UiTaskState.IDLE
         self._outcome: UiOutcome[object] | None = None
@@ -96,6 +101,16 @@ class UiTaskController(QObject):
         self._close_is_deferred = False
         self._set_state(UiTaskState.RUNNING)
 
+    def report_progress(self, value: int) -> None:
+        if self.is_active:
+            self.progress = max(0, min(100, value))
+            self.progress_changed.emit(self.progress)
+
+    def report_text(self, text: str) -> None:
+        if self.is_active:
+            self.progress_text = f"Stopping… {text}".rstrip() if self.cancellation_requested else text
+            self.text_changed.emit(self.progress_text)
+
     def request_cancel(self) -> bool:
         """Request cancellation once and return whether a new request was emitted."""
 
@@ -104,6 +119,7 @@ class UiTaskController(QObject):
         if self._state is not UiTaskState.RUNNING:
             return False
         self._set_state(UiTaskState.CANCEL_REQUESTED)
+        self.report_text("")
         self.cancel_requested.emit()
         return True
 
@@ -187,6 +203,8 @@ class UiTaskController(QObject):
             raise RuntimeError("Only a terminal UI task can be reset.")
         self._outcome = None
         self._close_is_deferred = False
+        self.progress = 0
+        self.progress_text = self.context = ""
         self._set_state(UiTaskState.IDLE)
 
     def _set_state(self, state: UiTaskState) -> None:
@@ -197,4 +215,27 @@ class UiTaskController(QObject):
         self.state_changed.emit(state, previous)
 
 
-__all__ = ["UiTaskClosePolicy", "UiTaskController", "UiTaskState"]
+def bind_workflow_task(owner, worker, context, *, on_progress=None, block_close=False):
+    """Connect only this submission to its progress widgets, on the GUI thread."""
+    policy = UiTaskClosePolicy.BLOCK if block_close else UiTaskClosePolicy.CANCEL_AND_DEFER
+    task = UiTaskController(close_policy=policy)
+    owner.workflow_task = task
+    task.context = context
+    progress = owner.loading_dialog
+    if hasattr(progress, "setWindowTitle"):
+        from metroliza.ui.result_actions import compact_context
+
+        progress.setWindowTitle(f"{progress.windowTitle()} · {compact_context(context)}")
+        progress.setAccessibleDescription(context)
+    task.start()
+    task.text_changed.connect(owner.loading_label.setText)
+    worker.update_label.connect(task.report_text)
+    if hasattr(worker, "update_progress"):
+        task.progress_changed.connect(owner.loading_bar.setValue)
+        if on_progress is not None:
+            task.progress_changed.connect(on_progress)
+        worker.update_progress.connect(task.report_progress)
+    return task
+
+
+__all__ = ["UiTaskClosePolicy", "UiTaskController", "UiTaskState", "bind_workflow_task"]

@@ -60,7 +60,7 @@ from metroliza.ui.help_menu import attach_help_menu_to_layout
 from metroliza.ui.shortcuts import (apply_dialog_mnemonics, bind_search_shortcut, install_button_commands,
                                     refresh_button_command_hints, set_mnemonic, visible_shortcut)
 from metroliza.ui.output_request_summary import (
-    analytics_summary, install_output_commands, output_summary, set_output_summary, tabular_scope,
+    analytics_context, analytics_summary, install_output_commands, output_summary, set_output_summary, tabular_scope,
 )
 from metroliza.industrial.industrial_analytics_service import discover_production_metric_candidates
 from metroliza.ui.industrial_analytics_filter_dialog import IndustrialAnalyticsFilterDialog
@@ -111,6 +111,7 @@ from metroliza.tabular.tabular_analytics_service import (
     tabular_source_display_names,
 )
 from metroliza.ui.ui_foundation import (
+    add_workflow_footer,
     apply_metroliza_theme,
     configure_accessibility,
     configure_dialog_button_roles,
@@ -536,8 +537,7 @@ class MetricSelectionDialog(QDialog):
         actions.addWidget(self.select_all_button)
         actions.addWidget(self.clear_button)
         actions.addStretch(1)
-        actions.addWidget(self.cancel_button)
-        actions.addWidget(self.apply_button)
+        add_workflow_footer(actions, cancel=self.cancel_button, apply=self.apply_button)
         layout.addLayout(actions)
 
         install_button_commands(self, "metrics")
@@ -686,8 +686,7 @@ class MetricLimitsDialog(QDialog):
 
         footer = QHBoxLayout()
         footer.addStretch(1)
-        footer.addWidget(self.cancel_button)
-        footer.addWidget(self.apply_button)
+        add_workflow_footer(footer, cancel=self.cancel_button, apply=self.apply_button)
         layout.addLayout(footer)
         install_button_commands(self, "limits")
         self._committed_limits_signature = self._limits_signature()
@@ -785,6 +784,7 @@ class _TabularChoices:
 
 class IndustrialAnalyticsDialog(QDialog):
     analysis_completed = pyqtSignal(object)
+    source_context_changed = pyqtSignal()
 
     """Configure and run production or CSV/Excel analytics."""
 
@@ -860,8 +860,8 @@ class IndustrialAnalyticsDialog(QDialog):
             "Load CSV/Excel data to review detected rows, files, and columns.",
             "neutral",
         )
-        self.database_row_label = section_label("Report database")
-        self.input_file_row_label = section_label("CSV/Excel file(s)")
+        self.database_row_label = section_label("Database")
+        self.input_file_row_label = section_label("Source (CSV or Excel)")
         self.sheet_name_row_label = section_label("Excel sheet")
         self.timestamp_column_row_label = section_label("Time column")
         self.reference_column_row_label = section_label("Part / ID column")
@@ -1265,8 +1265,7 @@ class IndustrialAnalyticsDialog(QDialog):
         self.save_recipe_button = QPushButton("Save as recipe")
         self.save_recipe_button.clicked.connect(self._save_as_recipe)
         actions.addWidget(self.save_recipe_button)
-        actions.addWidget(self.close_button)
-        actions.addWidget(self.start_button)
+        add_workflow_footer(actions, close=self.close_button, run=self.start_button)
         layout.addLayout(actions)
 
     def _build_advanced_options_layout(self) -> None:
@@ -1366,10 +1365,10 @@ class IndustrialAnalyticsDialog(QDialog):
     def _configure_accessibility(self) -> None:
         configure_accessibility(self.source_label, name="Analytics source summary")
         configure_accessibility(self.tabular_source_status_label, name="Detected CSV Summary source")
-        configure_accessibility(self.database_field, name="Analytics report database")
-        configure_accessibility(self.input_file_field, name="CSV or Excel input file")
-        configure_accessibility(self.dashboard_path_field, name="CSV Summary dashboard output path")
-        configure_accessibility(self.workbook_path_field, name="CSV Summary workbook output path")
+        configure_accessibility(self.database_field, name="Database")
+        configure_accessibility(self.input_file_field, name="Source (CSV or Excel)")
+        configure_accessibility(self.dashboard_path_field, name="Dashboard", description="Dashboard (HTML)")
+        configure_accessibility(self.workbook_path_field, name="Output workbook", description="Output workbook (XLSX)")
         configure_accessibility(self.browse_input_button, name="Browse CSV or Excel input")
         configure_accessibility(self.sheet_name_combo, name="Excel sheet")
         configure_accessibility(self.timestamp_column_combo, name="Analytics time column")
@@ -2898,6 +2897,11 @@ class IndustrialAnalyticsDialog(QDialog):
             groupstats=self.groupstats_checkbox.isChecked(),
         )
 
+    def source_context(self):
+        cache = self.is_production_source or self.is_industrial_cache_presentation
+        return analytics_context(self.db_file if cache else self.input_file, self.tabular_load_result,
+                                 self._selected_sheet_name(), cache=cache)
+
     def _sync_ui_state(self) -> None:
         self._sync_filter_summary()
         update_path_field(self.database_field, self.db_file, empty_text="No Metroliza report database selected")
@@ -2916,6 +2920,9 @@ class IndustrialAnalyticsDialog(QDialog):
             self.output_workbook_file if self.workbook_checkbox.isChecked() else "",
             empty_text="Workbook disabled",
         )
+        self.dashboard_path_field.setAccessibleDescription(f"Dashboard: {self.dashboard_path_field.text()}")
+        self.workbook_path_field.setAccessibleDescription(f"Output workbook: {self.workbook_path_field.text()}")
+        self.input_file_field.setAccessibleDescription(f"Source: {self.input_file_field.text()}")
         set_available(self.workbook_button, self.workbook_checkbox.isChecked(), "Enable workbook output first.")
         set_available(
             self.workbook_path_field, self.workbook_checkbox.isChecked(),
@@ -3117,7 +3124,9 @@ class IndustrialAnalyticsDialog(QDialog):
         self.start_button.setToolTip(readiness + " Ctrl+S generates; Ctrl+Shift+S stops.")
         if self.analytics_thread is None:
             set_output_summary(self.request_summary_label, output_summary(
-                source=self.db_file if self.is_production_source else self.input_file,
+                source=self.db_file if self.is_production_source or self.is_industrial_cache_presentation else self.input_file,
+                extra="Industrial cache" if self.is_production_source or self.is_industrial_cache_presentation
+                else " · ".join(self.source_context().splitlines()[1:]),
                 scope=(self.filter_state.summary() if self.is_production_source else
                        "Typed row filter" if typed is not None else tabular_scope(
                     self.tabular_filter_expression, self.tabular_column_filters,
@@ -3126,6 +3135,7 @@ class IndustrialAnalyticsDialog(QDialog):
                 dashboard=self.output_dashboard_file,
                 workbook=self.output_workbook_file if self.workbook_checkbox.isChecked() else "",
             ))
+            self.source_context_changed.emit()
 
     def handle_start_button(self) -> None:
         action_started_at = monotonic()
@@ -3509,7 +3519,14 @@ class IndustrialAnalyticsDialog(QDialog):
             self._pending_grouping_snapshot = None
             self._pending_analytics_request = None
             self._pending_output_publication = None
-        set_output_summary(self.request_summary_label, analytics_summary(getattr(self.analytics_thread, "request", request)))
+        from metroliza.ui.ui_tasks import bind_workflow_task
+
+        submitted = getattr(self.analytics_thread, "request", request)
+        cache = self.is_production_source or self.is_industrial_cache_presentation
+        set_output_summary(self.request_summary_label, analytics_summary(submitted, cache=cache))
+        context = analytics_context(submitted.db_file if cache else submitted.input_file,
+                                    submitted.tabular_load_result, submitted.sheet_name, cache=cache)
+        bind_workflow_task(self, self.analytics_thread, context, block_close=True)
         self.last_result_row.clear()
         self._worker_progress[self.analytics_thread] = (
             self.loading_dialog, self.loading_label, self.loading_bar, self.loading_gif
@@ -3517,7 +3534,6 @@ class IndustrialAnalyticsDialog(QDialog):
         self.analytics_thread.result_ready.connect(self.on_analytics_finished)
         self.analytics_thread.error_occurred.connect(self.on_analytics_error)
         self.analytics_thread.cancelled.connect(self.on_analytics_cancelled)
-        self.analytics_thread.update_label.connect(self.loading_label.setText)
         self.analytics_thread.finished.connect(self.on_analytics_thread_stopped)
         if not self.is_production_source:
             self._sync_ui_state()
@@ -3665,6 +3681,8 @@ class IndustrialAnalyticsDialog(QDialog):
 
     def cancel_analytics(self) -> None:
         if self.analytics_thread is not None:
+            if getattr(self, "workflow_task", None) is not None and not self.workflow_task.request_cancel():
+                return
             self.analytics_thread.cancel()
         if hasattr(self, "loading_label"):
             self.loading_label.setText(
@@ -3675,7 +3693,23 @@ class IndustrialAnalyticsDialog(QDialog):
                 )
             )
 
+    def _finish_analytics(self, title, message, **kwargs):
+        from metroliza.ui.ui_outcomes import finish_workflow
+
+        sender = self.sender()
+        if isinstance(sender, IndustrialAnalyticsThread) and sender is not self.analytics_thread:
+            return None
+        return finish_workflow(self, title, message, **kwargs)
+
     def on_analytics_finished(self, result) -> None:
+        level, title, message, reveal_path = build_analytics_completion_message(result)
+        outcome = self._finish_analytics(
+            title, message, warning=level == "warning",
+            paths=existing_result_files((result.workbook_path, result.html_dashboard_path)),
+        )
+        if outcome is None:
+            return
+        paths = outcome.paths
         self._record_safe_option_outcome(
             ContextOperationOutcome.COMPLETED_WITH_WARNINGS
             if _analytics_has_warnings(result)
@@ -3694,10 +3728,8 @@ class IndustrialAnalyticsDialog(QDialog):
                 BugReportAction.CHECK_CHARTS_PRESENT, enabled=result.html_dashboard_chart_count > 0,
             )
         self._close_worker_progress()
-        level, title, message, reveal_path = build_analytics_completion_message(result)
-        paths = existing_result_files((result.workbook_path, result.html_dashboard_path))
-        self.last_result_row.set_result(
-            "completed with warnings" if _analytics_has_warnings(result) else "completed", paths,
+        self.last_result_row.show_outcome(
+            outcome,
             counts=f"Rows analyzed: {result.row_count} · Metrics: {getattr(result, 'metric_count', 0)} · Charts: {result.html_dashboard_chart_count}",
         )
         if paths:
@@ -3706,7 +3738,7 @@ class IndustrialAnalyticsDialog(QDialog):
         try:
             from metroliza.ui.export_dialog import show_export_result_message
 
-            show_export_result_message(self, level, title, message, excel_file=reveal_path, artifacts=paths)
+            show_export_result_message(self, level, outcome.title, outcome.message, excel_file=reveal_path, artifacts=paths)
         except Exception:
             QMessageBox.information(self, title, message)
 
@@ -3756,18 +3788,24 @@ class IndustrialAnalyticsDialog(QDialog):
                                       "settings": settings, "assets": [str(assets)] if assets and html_published else []})
 
     def on_analytics_error(self, message: str) -> None:
+        outcome = self._finish_analytics(self.windowTitle(), f"Could not create analytics: {message}", failed=True)
+        if outcome is None:
+            return
         self._record_safe_option_outcome(ContextOperationOutcome.FAILED)
         self._record_bugreport_analytics_outcome("failed")
         self._close_worker_progress()
-        self.last_result_row.set_result("failed")
-        QMessageBox.warning(self, self.windowTitle(), f"Could not create analytics: {message}")
+        self.last_result_row.show_outcome(outcome)
+        QMessageBox.warning(self, outcome.title, outcome.message)
 
     def on_analytics_cancelled(self, message: str) -> None:
+        outcome = self._finish_analytics(self.windowTitle(), message or "Analytics generation was canceled.", cancelled=True)
+        if outcome is None:
+            return
         self._record_safe_option_outcome(ContextOperationOutcome.CANCELLED)
         self._record_bugreport_analytics_outcome("cancelled")
         self._close_worker_progress()
-        self.last_result_row.set_result("cancelled")
-        QMessageBox.information(self, self.windowTitle(), message or "Analytics generation was canceled.")
+        self.last_result_row.show_outcome(outcome)
+        QMessageBox.information(self, outcome.title, outcome.message)
 
     def on_analytics_thread_stopped(self) -> None:
         thread = self.sender()
@@ -3778,6 +3816,10 @@ class IndustrialAnalyticsDialog(QDialog):
             thread.deleteLater()
             self._dispose_worker_progress(thread)
         if self.analytics_thread is thread:
+            task = getattr(self, "workflow_task", None)
+            if task is not None and task.is_active:
+                outcome = self._finish_analytics("Analysis stopped", "No completion evidence was received.", failed=True)
+                self.last_result_row.show_outcome(outcome, counts=outcome.message)
             self.analytics_thread = None
         self._sync_ui_state()
 

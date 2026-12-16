@@ -32,7 +32,7 @@ If you are new to the app, start here:
 3. [Modify Database](modify_database.md) — optional cleanup for stored names and labels.
 4. [Characteristic Name Matching](characteristic_name_matching.md) — optional normalization when the same characteristic appears under different names.
 5. [Industrial Data](industrial_data.md) — optional production-line cache workflow for Oznak-supported databases.
-6. [Realtime Industrial Monitoring](realtime_industrial_monitoring.md) — optional live monitoring guide for watched production signals.
+6. [Realtime Monitor](realtime_industrial_monitoring.md) — optional live monitoring guide for watched production signals.
 7. [Export overview](export_overview.md) — create the main Excel report or dashboard.
 8. [Export filtering](export_filtering.md) — narrow the export to the data you want.
 9. [Export grouping](export_grouping.md) — create groups for grouped reporting and dashboard analysis.
@@ -56,7 +56,7 @@ marking, replay evidence, and false-positive handling. If you work with
 production-line data, read these pages first:
 
 - [Industrial Data](industrial_data.md) — fetch production rows into a local cache before filtering, grouping, dashboards, or optional workbooks.
-- [Realtime Industrial Monitoring](realtime_industrial_monitoring.md) — understand watched signals, anomaly events, source lag, and false-positive review.
+- [Realtime Monitor](realtime_industrial_monitoring.md) — understand watched signals, anomaly events, source lag, and false-positive review.
 - [Dashboard Visuals](dashboard_visuals.md) — tune dashboard appearance without changing the underlying results.
 
 ## Workflow manuals
@@ -74,7 +74,7 @@ These pages follow the main app workflows.
 - [CSV Summary](csv_summary.md)
 - [CSV grouping controls](csv_grouping_controls.md)
 - [Industrial Data](industrial_data.md)
-- [Realtime Industrial Monitoring](realtime_industrial_monitoring.md)
+- [Realtime Monitor](realtime_industrial_monitoring.md)
 - [Parser Profiles](parser_profiles.md)
 
 ## Reference/help manuals

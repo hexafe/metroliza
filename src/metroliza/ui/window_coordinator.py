@@ -20,7 +20,6 @@ from metroliza.ui.workspace_context import (
 
 logger = logging.getLogger(__name__)
 WindowFactory = Callable[[WorkspaceSnapshot], QWidget]
-ContextUpdater = Callable[[QWidget, WorkspaceSnapshot], None]
 _ALL_WORKSPACE_FIELDS = frozenset(
     {WorkspaceField.SOURCE_DIRECTORY, WorkspaceField.DATABASE_FILE}
 )
@@ -32,6 +31,9 @@ class WindowContextPolicy(str, Enum):
     KEEP = "keep"
     CLOSE = "close"
     UPDATE = "update"
+
+
+ContextUpdater = Callable[[QWidget, WorkspaceSnapshot], bool | WindowContextPolicy | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +76,7 @@ class WindowCoordinator(QObject):
     window_closed = pyqtSignal(str)
     window_close_deferral_cancelled = pyqtSignal(str)
     context_update_failed = pyqtSignal(str, object)
+    database_switch_finished = pyqtSignal(object, object)
 
     def __init__(
         self,
@@ -88,6 +91,7 @@ class WindowCoordinator(QObject):
         self._specs: dict[str, ModelessWindowSpec] = {}
         self._open_windows: dict[str, _OpenWindow] = {}
         self._generation = 0
+        self._dispatching = False
         workspace_context.snapshot_changed.connect(self._on_workspace_snapshot_changed)
 
     @property
@@ -283,26 +287,56 @@ class WindowCoordinator(QObject):
         current: WorkspaceSnapshot,
         previous: WorkspaceSnapshot,
     ) -> None:
-        changed_fields = current.changed_fields(previous)
-        for window_id, opened in tuple(self._open_windows.items()):
-            spec = self._specs.get(window_id)
-            if spec is None or not changed_fields.intersection(spec.context_fields):
-                continue
-            if spec.context_policy is WindowContextPolicy.KEEP:
-                continue
-            if spec.context_policy is WindowContextPolicy.CLOSE:
-                self.close(window_id)
-                continue
-            updater = spec.context_updater
-            if updater is None:  # Defensive; ModelessWindowSpec validates this.
-                continue
-            try:
-                updater(opened.widget, current)
-            except Exception as exc:
-                logger.exception("Failed to update modeless window %s context", window_id)
-                self.context_update_failed.emit(window_id, exc)
-                continue
-            opened.context_version = current.version
+        if self._dispatching:
+            # The active pass reads the latest snapshot before each delivery.
+            return
+        self._dispatching = True
+        try:
+            latest, dispositions = self._deliver_snapshots(previous)
+        finally:
+            self._dispatching = False
+        if latest.database_file != previous.database_file:
+            self.database_switch_finished.emit(latest, dispositions)
+
+    def _deliver_snapshots(self, previous):
+        """Reconcile nested picker changes without losing other owners' pending fields."""
+        owners = tuple(self._open_windows.items())
+        delivered = {}
+        dispositions = {}
+        while True:
+            start = self._workspace_context.snapshot
+            for window_id, opened in owners:
+                if self._open_windows.get(window_id) is not opened:
+                    continue
+                spec = self._specs[window_id]
+                current = self._workspace_context.snapshot
+                changed = current.changed_fields(delivered.get(window_id, previous))
+                delivered[window_id] = current
+                if changed.intersection(spec.context_fields):
+                    dispositions[window_id] = self._apply_context(spec, opened, current)
+                elif window_id == "csv_summary":
+                    dispositions[window_id] = "independent"
+            if self._workspace_context.snapshot is start:
+                return start, dispositions
+
+    def _apply_context(self, spec, opened, current):
+        if spec.context_policy is WindowContextPolicy.CLOSE:
+            return "closed" if self.close(spec.window_id) else "close pending — finish or confirm"
+        if spec.context_policy is WindowContextPolicy.KEEP:
+            return ("current database" if getattr(opened.widget, "db_file", None) == current.database_file
+                    else "previous database")
+        try:
+            updated = spec.context_updater(opened.widget, current)
+        except Exception as exc:
+            logger.exception("Failed to update modeless window %s context", spec.window_id)
+            self.context_update_failed.emit(spec.window_id, exc)
+            return "update failed — check window"
+        if updated is WindowContextPolicy.KEEP:
+            return "kept current database"
+        if updated is False:
+            return "previous database — resolve in window"
+        opened.context_version = current.version
+        return "updated"
 
     def _on_window_destroyed(self, window_id: str, generation: int) -> None:
         opened = self._open_windows.get(window_id)

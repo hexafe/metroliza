@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 from contextlib import contextmanager
 from functools import partial
 import weakref
 
 from PyQt6 import sip
 
-from PyQt6.QtCore import QThread, pyqtSignal
+from PyQt6.QtCore import QThread, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -79,6 +80,7 @@ from metroliza.reports.db import (
 from metroliza.tabular.tabular_analytics_service import cleanup_tabular_load_result
 from metroliza.ui import detached_threads
 from metroliza.ui.ui_foundation import (
+    workflow_action,
     apply_metroliza_theme,
     configure_accessibility,
     configure_dialog_button_roles,
@@ -286,7 +288,7 @@ class IndustrialDataDialog(QDialog):
         self.grouping_state = IndustrialGroupingState()
         self.include_plots = True
 
-        self.setWindowTitle("Industrial data")
+        self.setWindowTitle("Industrial Data")
         configure_window_size(self, minimum=(680, 420), initial=(900, 620), screen_margin=20)
 
         self.database_field = path_field(
@@ -389,7 +391,9 @@ class IndustrialDataDialog(QDialog):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
         attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_data")])
-        layout.addWidget(section_label("Industrial data"))
+        self.cache_context_label = section_label("Industrial Data")
+        self.cache_context_label.setAccessibleName("Industrial Data cache")
+        layout.addWidget(self.cache_context_label)
         layout.addWidget(self.next_action_label)
 
         # The lifecycle/status rows remain persistent operator context.  Keep
@@ -513,7 +517,7 @@ class IndustrialDataDialog(QDialog):
         actions.addWidget(self.refresh_links_button)
         actions.addWidget(self.links_button)
         actions.addStretch(1)
-        actions.addWidget(self.close_button)
+        actions.addWidget(workflow_action(self.close_button, "close"))
         layout.addLayout(actions)
 
     def _show_connector_details(self, visible):
@@ -989,6 +993,10 @@ class IndustrialDataDialog(QDialog):
             self._storage_field_text(),
             empty_text="Temporary industrial cache",
         )
+        self.cache_context_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.cache_context_label.setText(f"Industrial Data · Cache: {Path(self.db_file or '').name or 'not selected'}")
+        self.cache_context_label.setToolTip(self._storage_field_text())
+        self.cache_context_label.setAccessibleDescription(self._storage_field_text())
         self._refresh_storage_lifecycle()
         self._refresh_filter_and_grouping_status()
         if not self.db_file:
@@ -1164,7 +1172,7 @@ class IndustrialDataDialog(QDialog):
             with self._cache_repository() as repository:
                 repository.ensure_schema()
         except Exception as exc:
-            QMessageBox.warning(self, "Industrial data", f"Could not initialize cache: {exc}")
+            QMessageBox.warning(self, "Industrial Data", f"Could not initialize cache: {exc}")
             self.refresh_status()
             return
         self.status_label.setText("Local industrial cache initialized.")
@@ -1407,7 +1415,7 @@ class IndustrialDataDialog(QDialog):
 
     def on_link_refresh_error(self, message: str) -> None:
         _bugreport_recorder.record(BugReportAction.INDUSTRIAL_LINKS_REFRESH_FAILED)
-        QMessageBox.warning(self, "Industrial data", f"Could not refresh links: {message}")
+        QMessageBox.warning(self, "Industrial Data", f"Could not refresh links: {message}")
         self.refresh_status()
 
     def on_link_refresh_thread_stopped(self) -> None:
@@ -1655,7 +1663,7 @@ class IndustrialDataDialog(QDialog):
         if self._link_refresh_owns_context():
             QMessageBox.information(
                 self,
-                "Industrial data",
+                "Industrial Data",
                 "Wait for report-to-production link refresh to finish.",
             )
             return
@@ -1669,7 +1677,7 @@ class IndustrialDataDialog(QDialog):
         if self._link_refresh_owns_context():
             QMessageBox.information(
                 self,
-                "Industrial data",
+                "Industrial Data",
                 "Wait for report-to-production link refresh to finish.",
             )
             event.ignore()

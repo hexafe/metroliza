@@ -433,7 +433,7 @@ def test_static_dashboard_renders_from_replay_populated_database(tmp_path) -> No
 
     html = render_realtime_dashboard_html(RealtimeDashboardService(db_path).dashboard_snapshot())
 
-    assert "Real-time Industrial Monitoring" in html
+    assert "Realtime Monitor" in html
     assert "spec_limits" in html
     assert "critical" in html
     assert "Observed value 13.5 is above USL 12" in html

@@ -44,6 +44,7 @@ from metroliza.ui.shortcuts import install_button_commands
 from metroliza.ui.confirmations import confirm_change
 from metroliza.ui.help_menu import attach_help_menu_to_layout
 from metroliza.ui.ui_foundation import (
+    add_workflow_footer,
     apply_metroliza_theme,
     configure_dialog_button_roles,
     configure_window_size,
@@ -227,8 +228,7 @@ class IndustrialSourceProfilesDialog(QDialog):
         actions.setSpacing(8)
         actions.addWidget(self.new_source_button)
         actions.addStretch(1)
-        actions.addWidget(self.close_button)
-        actions.addWidget(self.save_source_button)
+        add_workflow_footer(actions, close=self.close_button, save=self.save_source_button)
         layout.addLayout(actions)
 
     def browse_config_file(self) -> None:
@@ -598,10 +598,10 @@ class IndustrialSourceProfilesDialog(QDialog):
 
     def _saved_source_status(self, profile: IndustrialSourceProfile) -> str:
         next_step = (
-            "Use Fetch to cache in the Industrial data window to check access or fetch rows."
+            "Use Fetch to cache in the Industrial Data window to check access or fetch rows."
             if self.db_file
             else (
-                "Select, create, or skip a local cache in the Industrial data window, then use "
+                "Select, create, or skip a local cache in the Industrial Data window, then use "
                 "Fetch to cache or Fetch to CSV Summary."
             )
         )
