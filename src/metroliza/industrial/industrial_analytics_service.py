@@ -916,11 +916,6 @@ def _emit_groupstats_progress(
         progress_callback(message)
 
 
-def _raise_if_groupstats_cancelled(cancel_check: ProductionGroupstatsCancelCheck | None) -> None:
-    if cancel_check is not None and cancel_check():
-        raise ProductionGroupstatsCancelled("Production groupstats analysis was canceled.")
-
-
 def analyze_production_groupstats(
     dataframe: pd.DataFrame,
     metric_selection: tuple[ProductionMetricSelection, ...],
@@ -942,6 +937,7 @@ def analyze_production_groupstats(
     distribution_diagnostics: bool = True,
     progress_callback: ProductionGroupstatsProgressCallback | None = None,
     cancel_check: ProductionGroupstatsCancelCheck | None = None,
+    max_group_pairs: int | None = None,
 ) -> ProductionGroupstatsResult:
     """Analyze selected production metrics with the hexafe-groupstats adapter."""
 
@@ -955,6 +951,10 @@ def analyze_production_groupstats(
         cohort_state=cohort_state,
         metric_selection=metric_selection,
     )
+    if max_group_pairs is not None:
+        _check_group_pair_budget(
+            prepared_grouping, metric_selection, max_group_pairs, cancel_check,
+        )
     total_metrics = len(metric_selection)
     for metric_index, metric in enumerate(metric_selection, start=1):
         _raise_if_groupstats_cancelled(cancel_check)
@@ -1584,6 +1584,36 @@ def _append_in_filter(
         clauses.append(chunk_clauses[0])
     else:
         clauses.append("(" + " OR ".join(chunk_clauses) + ")")
+
+
+def _raise_if_groupstats_cancelled(cancel_check: ProductionGroupstatsCancelCheck | None) -> None:
+    if cancel_check is not None and cancel_check():
+        raise ProductionGroupstatsCancelled("Production groupstats analysis was canceled.")
+
+
+def _check_group_pair_budget(
+    prepared: _PreparedProductionGroupstatsGrouping,
+    metrics: tuple[ProductionMetricSelection, ...],
+    limit: int,
+    cancel_check: ProductionGroupstatsCancelCheck | None,
+) -> None:
+    """Check all metrics before invoking the engine, without retaining grouped copies."""
+    pairs = 0
+    for metric in metrics:
+        _raise_if_groupstats_cancelled(cancel_check)
+        values = prepared.numeric_values_by_metric.get(metric.field_name)
+        if values is None:
+            continue
+        groups = 0
+        for positions in prepared.group_indices.values():
+            if np.isfinite(values[positions]).any():
+                pairs += groups
+                groups += 1
+                if pairs > limit:
+                    raise ValueError(
+                        f"CSV/Excel analysis allows {limit:,} group comparisons across metrics. "
+                        "Filter the rows, use fewer groups or metrics, or disable group statistics."
+                    )
 
 
 def _frame_base_columns() -> tuple[str, ...]:
