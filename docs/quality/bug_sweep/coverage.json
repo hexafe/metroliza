@@ -1353,6 +1353,7 @@
       "id": "active-documentation",
       "include": [
         "docs/**",
+        "docs/perf_native_crossing_918.json",
         "docs/user_manual/local_jobs.md"
       ],
       "exclude": [
@@ -2589,6 +2590,7 @@
       "include": [
         "scripts/benchmark_comparison_stats.py",
         "scripts/benchmark_csv_pipeline.py",
+        "scripts/benchmark_native_crossing.py",
         "scripts/benchmark_native_provenance.py",
         "scripts/benchmark_distribution_fit_batch.py",
         "scripts/compare_csv_pipeline_artifacts.py",
@@ -2739,6 +2741,8 @@
       "include": [
         "tests/**",
         "tests/industrial_approval.py",
+        "tests/test_918_native_contracts.py",
+        "tests/test_918_performance_evidence.py",
         "tests/test_939_bounded_analysis.py",
         "tests/test_939_review.py",
         "tests/test_export_dialog_shortcuts.py",

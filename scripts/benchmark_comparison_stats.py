@@ -77,10 +77,10 @@ def _compiled_native_available() -> bool:
 
 
 def _checked_native_call(function, expected_sizes, calls: set[str], name: str):
-    def checked(*args):
+    def checked(*args, **kwargs):
         if [len(group) for group in args[1]] != expected_sizes:
             raise BenchmarkQualificationError(f'{name} received different group sample counts')
-        result = function(*args)
+        result = function(*args, **kwargs)
         if result is None:
             raise BenchmarkQualificationError(f'{name} returned no native result')
         calls.add(name)

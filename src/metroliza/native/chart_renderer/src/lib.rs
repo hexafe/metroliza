@@ -21,11 +21,7 @@ fn call_python_renderer(
             "native chart compositor is missing `{function_name}`: {err}"
         ))
     })?;
-    let result = function.call1((payload,)).map_err(|err| {
-        PyRuntimeError::new_err(format!(
-            "native chart compositor `{function_name}` failed: {err}"
-        ))
-    })?;
+    let result = function.call1((payload,))?;
     Ok(result.into_py(py))
 }
 

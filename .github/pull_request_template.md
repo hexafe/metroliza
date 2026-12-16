@@ -95,6 +95,22 @@ result:
 
 For CI/release work include the exact commit SHA, workflow run ID, terminal job status, skipped lanes, coverage, and artifacts.
 
+## Performance evidence
+
+Write **No performance claim** or complete the [evidence format](https://github.com/hexafe/metroliza/blob/dev/docs/perf_baseline.md#performance-claims)
+for each claim. Link immutable evidence for details.
+
+- Workflow, timed boundaries, input sizes, fixture ID/seed and confidentiality:
+- Baseline and candidate commits, actual backends and binary identities:
+- Hardware/load, OS, Python/Rust versions, dependencies and build mode:
+- Command, warmup, repetitions, order, cache state and raw samples:
+- Correctness/parity, tolerances, errors, cancellation and fallback:
+- Practical threshold set before timing, decision and limitations:
+
+| Scope (end-to-end, kernel, conversion or full Python call) | Baseline median | Candidate median | Delta (time / %) | Peak memory before / after |
+| --- | --- | --- | --- | --- |
+| | | | | |
+
 ## UI / artifact evidence (when applicable)
 
 - [ ] Screenshots/captures use sanitized data.
