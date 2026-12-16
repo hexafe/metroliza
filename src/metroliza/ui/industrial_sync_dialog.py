@@ -84,6 +84,7 @@ from metroliza.shared.batch_outcomes import BatchItemStatus, BatchStatus, classi
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
 from metroliza.reports.report_schema import ensure_report_schema
 from metroliza.ui.ui_foundation import (
+    workflow_action,
     apply_metroliza_theme,
     configure_window_size,
     configure_dialog_button_roles,
@@ -479,7 +480,13 @@ class IndustrialSyncDialog(QDialog):
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(8)
         attach_help_menu_to_layout(layout, self, [("Industrial Data manual", "industrial_sync")])
-        layout.addWidget(section_label("Production database access and cache fetch"))
+        self.cache_context_label = section_label("Production database access and cache fetch")
+        if not self.access_only:
+            self.cache_context_label.setTextFormat(Qt.TextFormat.PlainText)
+            self.cache_context_label.setText(f"Industrial Data · Cache: {Path(self.db_file or '').name or 'not selected'}")
+            self.cache_context_label.setToolTip(str(self.db_file or ""))
+            self.cache_context_label.setAccessibleDescription(str(self.db_file or ""))
+        layout.addWidget(self.cache_context_label)
         stage_row = QHBoxLayout()
         stage_row.addWidget(self.stage_label, 1)
         stage_row.addWidget(self.configure_sources_button)
@@ -610,8 +617,8 @@ class IndustrialSyncDialog(QDialog):
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(8)
         for index, button in enumerate((self.test_connection_button, self.sync_now_button,
-                                        self.fetch_csv_summary_button, self.cancel_sync_button,
-                                        self.close_button)):
+                                        self.fetch_csv_summary_button, workflow_action(self.cancel_sync_button, "stop"),
+                                        workflow_action(self.close_button, "close"))):
             actions.addWidget(button, index // 3, index % 3)
         layout.addLayout(actions)
 
@@ -942,7 +949,7 @@ class IndustrialSyncDialog(QDialog):
         except OSError as exc:
             QMessageBox.warning(
                 self,
-                "Industrial data credentials",
+                "Industrial Data credentials",
                 f"Could not forget saved credentials: {redact_sensitive_text(exc)}",
             )
             return
@@ -1339,7 +1346,7 @@ class IndustrialSyncDialog(QDialog):
             )
             self._pending_sql_preview = bool(test_only and fetch_mode == "sql")
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Industrial data fetch", str(exc))
+            QMessageBox.warning(self, "Industrial Data fetch", str(exc))
             return
 
         action = "Checking production database access" if test_only else "Fetching production data"
@@ -1903,7 +1910,7 @@ class IndustrialSyncDialog(QDialog):
         self._active_operation = None
         QMessageBox.warning(
             self,
-            "Industrial data fetch",
+            "Industrial Data fetch",
             f"Oznak operation failed: {redact_sensitive_text(message)}",
         )
         parent = self.parent()
@@ -2104,7 +2111,7 @@ class IndustrialSyncDialog(QDialog):
         except OSError as exc:
             QMessageBox.warning(
                 self,
-                "Industrial data credentials",
+                "Industrial Data credentials",
                 f"Access passed, but credentials could not be saved: {redact_sensitive_text(exc)}",
             )
             return
@@ -2128,7 +2135,7 @@ class IndustrialSyncDialog(QDialog):
             self.cancel_sync()
         QMessageBox.information(
             self,
-            "Industrial data fetch",
+            "Industrial Data fetch",
             "Cancellation was requested where supported. Wait for the operation to finish.",
         )
         return True

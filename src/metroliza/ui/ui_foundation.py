@@ -704,6 +704,39 @@ def set_button_role(button, role=BUTTON_ROLE_SECONDARY, *, default=False):
     return button
 
 
+_ACTION_HELP = {
+    "apply-draft": "Use this draft in the calling workflow. This does not save to the database.",
+    "cancel-draft": "Return without applying the draft.",
+    "save": "Write changes to the selected destination after any required confirmation.",
+    "close": "Close this window. Resolve pending work first.",
+    "stop": "Request cancellation. Wait for the worker to finish.",
+    "run": "Start work using the current settings.",
+}
+
+
+def workflow_action(button, role):
+    """Describe the command effect separately from its visual emphasis and shortcut."""
+    from metroliza.ui.control_state import normal_tooltip, set_normal_tooltip
+
+    hint = _ACTION_HELP[role]
+    button.setProperty("workflowAction", role)
+    button.setAccessibleDescription(hint)
+    tip = normal_tooltip(button)
+    set_normal_tooltip(button, f"{tip}\n{hint}" if tip else hint)
+    if role == "stop":
+        button.setAutoDefault(False)
+        button.setDefault(False)
+    return button
+
+
+def add_workflow_footer(layout, *, cancel=None, apply=None, save=None, close=None, stop=None, run=None):
+    """Keep auxiliary controls on the left and the final action on the right."""
+    for role, button in (("stop", stop), ("cancel-draft", cancel), ("close", close),
+                         ("apply-draft", apply), ("save", save), ("run", run)):
+        if button is not None:
+            layout.addWidget(workflow_action(button, role))
+
+
 def configure_dialog_button_roles(
     *,
     primary=None,

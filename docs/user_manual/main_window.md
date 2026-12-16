@@ -5,13 +5,41 @@
 The main window groups work into **Home**, **Reports**, the domain workspaces and
 **Tools**. Use the sidebar in a large window or the workspace selector in a compact window.
 
+## Reading the current context
+
+**Source** is the input, such as a Reports folder or archive, a CSV file or an
+Excel sheet. **Database** is the local SQLite file used by the named window.
+**Cache** identifies the local copy of industrial data. Check whether storage
+is temporary before closing. **Output workbook** means the XLSX file and
+**Dashboard** means the HTML output.
+
+After a database change, **Last switch** summarizes what happened to the windows
+that were open. Hover over the heading for the full selected path. For later
+changes inside a window, check that window's own path before starting work.
+
+| Window | What to check |
+| --- | --- |
+| Reports | The switch summary shows Reports only when open. Check its actual Database. An active import or export can block a switch. |
+| Export and Match Characteristic Names | These can keep their previous database and drafts. Finish there or select the intended database in that window. |
+| Modify Database, backup and restore | The shell requests closure. **Close pending** means the window still owns work or needs a decision. Return there to resolve it. |
+| CSV Summary | Independent of Reports. Its file and worksheet remain selected. |
+| Industrial Data | If pending work or temporary data blocks the change, the entire switch is cancelled and the cache stays open. |
+| Realtime Monitor | The monitor can keep its previous database while Reports moves. Resolve any pending work or temporary data in the monitor. Clearing the Reports selection keeps the monitor’s store without requiring a decision. |
+
+**Apply** or **Use** returns a draft to its workflow. **Cancel** in a draft
+editor leaves the applied settings alone. **Save** writes changes after any
+required confirmation. **Close** uses the window's normal checks for edits
+and active work. **Stop**, including **Cancel** in a progress window, requests
+cancellation. Wait for the result to see which work completed.
+
 ## Choose a workflow
 
 Press **F1** or open **Help** for the selected page or active dialog. Start with
 **Reports** for a folder of inspection reports, **CSV Summary** for spreadsheets,
-or **Industrial Data** to fetch a local copy of production rows. **Realtime Monitor**
+or **Industrial Data** (**Tools > Industrial Data...**) to fetch a local copy of production rows.
+**Realtime Monitor** (**Tools > Realtime Monitor...**)
 watches configured sources. For a repeatable task, open **Receptury** and select
-a [recipe](recipes.md). Use **Parser Profiles** for unfamiliar formats and **Tools**
+a [recipe](recipes.md). Use **Parser Profiles** (**Tools > Parser Profiles...**) for unfamiliar formats and **Tools**
 for metadata enrichment. Hover over a disabled command to see what it needs.
 
 If an operation fails, start with [Troubleshooting](diagnostic_incidents.md#troubleshooting).
@@ -540,7 +568,7 @@ This works directly from a CSV or Excel file and does **not** require the normal
 parse-to-database workflow. It can create dashboards, grouped statistics, and optional
 Excel workbooks with separate sheets for selected parameters.
 
-### Tools > Industrial data...
+### Tools > Industrial Data...
 
 Opens or raises the compact [Industrial Data](industrial_data.md) launcher directly. It keeps cache storage
 and production database access separate:
@@ -615,33 +643,28 @@ Industrial export from cached data does not connect directly to the production l
 
 Use **Edit filters...** in the fetch dialog to paste reference/ID values quickly as a comma-separated, semicolon-separated, space-separated, tab-separated, or line-separated list. You can also add simple source-column filters such as station, status, work order, or date. If no guided filter is set, **Fetch to cache** uses the configured row limit by default.
 
-### Tools > Real-time Industrial Monitoring...
-
-Opens or raises the
-[Realtime Industrial Monitoring](realtime_industrial_monitoring.md) dialog using the local realtime sample/event store. Selecting a Metroliza report
-database first is optional. Metroliza uses a temporary session store until you open
-an existing database or import into a new one in Reports. After an import creates
-a new database, open or reopen Industrial Data or Realtime Monitor to use it. You
-can still use temporary storage and save a separate copy of your realtime session
-when switching databases or closing Metroliza.
-
 Use the **SQL query** tab only when guided filters are not enough or when IT/MES support gives you a reviewed read-only query. **Preview SQL** reads a small sample first; the default preview is `5` rows. Use **Open recipe...** and **Save recipe...** for reusable SQL queries such as a shift, station, work order, or date range.
 
 If the Metroliza report reference and production reference are different, use **Production links...** after sync. Select one Metroliza report, select one cached production row, then click **Link selected**. Manual links take priority over automatic exact-reference links during export.
 
 Use **CSV Summary...** when you need production-line grouping fields such as station, line, work order, batch/lot, operator, process status, or source. It opens all cached rows or the selected cached source in CSV Summary, where every fetched source column can be used for filtering and grouping.
 
-### Tools > Real-time Industrial Monitoring...
+### Tools > Realtime Monitor...
 
 Opens or raises the
-[Realtime Industrial Monitoring](realtime_industrial_monitoring.md) dialog.
+[Realtime Monitor](realtime_industrial_monitoring.md) dialog using the local realtime sample/event store. Selecting a Metroliza report
+database first is optional. Metroliza uses a temporary session store until you open
+an existing database or import into a new one in Reports. After an import creates
+a new database, open or reopen Industrial Data or Realtime Monitor to use it. You
+can still use temporary storage and save a separate copy of your realtime session
+when switching databases or closing Metroliza.
 
 Use this when production sources are already configured and you want Metroliza to poll
 one or more enabled sources on a timer, record samples/events, and refresh a local
 operator dashboard. For normal monitoring, select a persistent database before opening
 the monitor so saved source configs and events remain available after the session.
 
-### Tools > Parser profiles...
+### Tools > Parser Profiles...
 
 Opens or raises the
 [Parser Profiles](parser_profiles.md) handoff dialog.
@@ -737,8 +760,8 @@ For a new user, the simplest workflow is:
 1. Open **Reports**, review the files and import the selected reports into a **database file**.
 2. If needed, use **Modify Database** to clean up stored values.
 3. If needed, use **Match Characteristic Names** so equivalent characteristics use a common name.
-4. If needed, open **Tools > Industrial data...**, test/sync industrial data, and refresh links.
-5. If needed, open **Tools > Real-time Industrial Monitoring...** after production sources are configured.
+4. If needed, open **Tools > Industrial Data...**, test/sync industrial data, and refresh links.
+5. If needed, open **Tools > Realtime Monitor...** after production sources are configured.
 6. Open **Export Workbook** and create the final **Excel file**.
 
 A practical version is:
@@ -749,8 +772,8 @@ A practical version is:
 - **Optionally sync industrial data**.
 - **Optionally monitor enabled production sources**.
 - **Export**.
-- Use **Tools** for utility workflows such as **CSV Summary**, **Industrial data...**, **Real-time Industrial Monitoring...**, or **Enrich existing database metadata...**.
-- Use **Tools > Parser profiles...** when a supplier sends a report layout that Metroliza does not recognize yet.
+- Use **Tools** for utility workflows such as **CSV Summary**, **Industrial Data...**, **Realtime Monitor...**, or **Enrich existing database metadata...**.
+- Use **Tools > Parser Profiles...** when a supplier sends a report layout that Metroliza does not recognize yet.
 - Use **Help** for manuals, **Release notes**, and **About**.
 
 ## Typical user journeys
@@ -805,7 +828,7 @@ Metroliza uses both modal and modeless dialogs.
   Changing the Reports database does not change that input. Close or Cancel keeps the
   existing wait-for-worker guard; return to the CSV window to finish or cancel active work.
 
-In practice, this means some windows behave like a temporary popup, while others behave more like a separate workspace. **Modify Database** is opened as a focused editing dialog so you finish or cancel that cleanup before returning to other workflows.
+In practice, this means some windows behave like a temporary popup, while others behave more like a separate workspace. **Modify Database** has its own editing window. Save and confirm the edits, or use Close and decide whether to discard them.
 
 ### Working across pages and windows
 

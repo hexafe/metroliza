@@ -39,6 +39,7 @@ from metroliza.shared.progress_status import build_three_line_status
 from metroliza.ui.shortcuts import install_button_commands, install_callback_command
 from metroliza.ui.help_menu import attach_help_menu_to_layout
 from metroliza.ui.ui_foundation import (
+    add_workflow_footer,
     apply_metroliza_theme,
     configure_window_size,
     path_field,
@@ -248,8 +249,7 @@ class IndustrialExportDialog(QDialog):
         actions.setSpacing(8)
         actions.addWidget(section_label("Stop active export [Ctrl+Shift+S]"))
         actions.addStretch(1)
-        actions.addWidget(self.close_button)
-        actions.addWidget(self.start_button)
+        add_workflow_footer(actions, close=self.close_button, run=self.start_button)
         layout.addLayout(actions)
 
     def _cache_summary(self) -> str:

@@ -63,7 +63,7 @@ from metroliza.reports.report_metadata_models import USER_SOURCE_TYPE
 from metroliza.reports.report_metadata_review import FIELD_LABELS, OCR_ACCEPTED
 from metroliza.reports.report_schema import ensure_report_schema
 from metroliza.ui.ui_foundation import (
-    apply_metroliza_theme,
+    add_workflow_footer, apply_metroliza_theme,
     configure_dialog_button_roles,
     configure_table,
     configure_window_size,
@@ -224,7 +224,7 @@ class ModifyDB(QDialog):
 
     def __init__(self, parent=None, db_file="", *, modal=True):
         super().__init__(parent)
-        self.setWindowTitle("Modify database")
+        self.setWindowTitle("Modify Database")
         if parent is not None and hasattr(parent, "windowIcon"):
             self.setWindowIcon(parent.windowIcon())
         configure_window_size(self, minimum=(680, 480), initial=(1100, 650))
@@ -337,11 +337,11 @@ class ModifyDB(QDialog):
                 ),
             ]
 
-            # Create buttons for Select DB file, Apply changes, Undo, and Cancel
-            self.select_db_button = QPushButton("Select DB file")
-            self.apply_button = QPushButton("Apply changes")
+            # Save still requires explicit confirmation.
+            self.select_db_button = QPushButton("Select database")
+            self.apply_button = QPushButton("Save changes")
             if not self.db_file:
-                set_available(self.apply_button, False, "Select a database before applying changes.")
+                set_available(self.apply_button, False, "Select a database before saving changes.")
             self.rename_normalized_button = QPushButton("Rename selected")
             self.show_measurements_button = QPushButton("Show measurements")
             self.show_all_measurements_button = QPushButton("Show all measurements")
@@ -350,11 +350,11 @@ class ModifyDB(QDialog):
             set_available(self.show_measurements_button, False, "Select a report first.")
             self.undo_button = QPushButton("Undo last change")
             self.cancel_button = QPushButton("Close")
-            self.pending_label = QtWidgets.QLabel("Draft: no pending changes. Apply saves; Close asks before discarding.")
+            self.pending_label = QtWidgets.QLabel("Draft: no pending changes. Save requires confirmation. Close asks before discarding.")
             self.pending_label.setWordWrap(True)
             self.context_label = QtWidgets.QLineEdit()
             self.context_label.setReadOnly(True)
-            self.context_label.setAccessibleName("Editing database")
+            self.context_label.setAccessibleName("Database")
             configure_dialog_button_roles(
                 primary=self.apply_button,
                 secondary=(self.select_db_button,),
@@ -448,9 +448,9 @@ class ModifyDB(QDialog):
                 footer_layout.setSpacing(8)
             footer_layout.addWidget(self.select_db_button)
             footer_layout.addStretch(1)
-            footer_layout.addWidget(self.cancel_button)
-            footer_layout.addSpacing(10)
-            footer_layout.addWidget(self.apply_button)
+            add_workflow_footer(
+                footer_layout, close=self.cancel_button, save=self.apply_button,
+            )
             # Undo remains non-primary until editing behavior is revisited.
             # footer_layout.addWidget(self.undo_button)
             layout.addLayout(footer_layout, 3, 0, 1, 3)
@@ -565,7 +565,7 @@ class ModifyDB(QDialog):
             and watched in (self.reference_table, self.part_number_table, self.header_table)
         ):
             # The table handles Enter before QDialog receives it. Keep the key
-            # local so it cannot activate the default Apply button.
+            # local so it cannot activate the default Save button.
             self._rename_normalized(watched)
             return True
         return super().eventFilter(watched, event)
@@ -993,8 +993,8 @@ class ModifyDB(QDialog):
                       if (model := self._record_model(slot.view)) is not None)
         self.pending_label.setText(
             f"Draft: {records} record cells · {normalization} normalization values pending. "
-            "Normalization affects all listed occurrences. Apply saves; Close asks before discarding.")
-        self.context_label.setText(f"Editing database: {self.db_file or 'None selected'}")
+            "Normalization affects all listed occurrences. Save requires confirmation. Close asks before discarding.")
+        self.context_label.setText(f"Database: {self.db_file or 'None selected'}")
 
     def pending_preview(self, limit=12):
         lines = []
@@ -1402,13 +1402,13 @@ class ModifyDB(QDialog):
             self.collect_report_record_updates()
             self.collect_measurement_record_updates()
             modifications_text = self.pending_label.text() + "\n\n" + "\n".join(self.pending_preview())
-            modifications_text += "\n\nShowing at most 12 changed cells/values; Apply includes all pending changes."
+            modifications_text += "\n\nShowing at most 12 changed cells/values. Save includes all pending changes. OK saves them to the database."
             if self._uses_native_edit_service() and "_edit_database_identity" in vars(self) and self.has_pending_changes():
                 modifications_text += "\nA sample of previous and new values stays in this database and is copied with it."
             confirmation_dialog = QMessageBox(self)
             confirmation_dialog.setIcon(QMessageBox.Icon.Question)
             confirmation_dialog.setText(
-                "The following modifications will be applied:\n\n" + modifications_text
+                "The following modifications will be saved:\n\n" + modifications_text
             )
             confirmation_dialog.setWindowTitle("Confirm changes")
             confirmation_dialog.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
@@ -1677,7 +1677,7 @@ class ModifyDB(QDialog):
             thread = RecordSaveThread(self.db_file, payload)
             self._edit_thread = thread
             progress, _, bar, _ = create_delayed_worker_progress_dialog(
-                self, window_title="Apply database changes", initial_status_text="Saving confirmed edits in one transaction…",
+                self, window_title="Save database changes", initial_status_text="Saving confirmed edits in one transaction…",
                 on_cancel=lambda: None, cancellable=False,
             )
             self._edit_progress = progress
@@ -1876,7 +1876,7 @@ class ModifyDB(QDialog):
         self.close()
 
     def has_pending_changes(self) -> bool:
-        """Return whether the editor contains unapplied table changes."""
+        """Return whether the editor contains unsaved table changes."""
 
         if not hasattr(self, "reference_table"):
             return False
@@ -1888,8 +1888,8 @@ class ModifyDB(QDialog):
     def _confirm_discard_changes(self, action: str = "Close editor") -> bool:
         choice = QMessageBox.question(
             self,
-            "Unapplied database changes",
-            f"{action} and discard the unapplied table changes?",
+            "Unsaved database changes",
+            f"{action} and discard the unsaved table changes?",
             QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )

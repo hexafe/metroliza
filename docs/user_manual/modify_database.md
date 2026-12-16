@@ -4,14 +4,14 @@
 
 **Ctrl+F** focuses and selects the search field on the current tab, including
 each Normalize values subtab, Report records, and Measurement rows.
-**Ctrl+S** opens the confirmation for Apply. **Ctrl+W** or **Esc** closes with
-the same unapplied-change guard. **F1** opens this manual. **Alt+B**, **Alt+A**
-and **Alt+C** remain secondary alternatives for database selection, Apply and Close. Disabled buttons do nothing. Button tooltips show their
+**Ctrl+S** opens the confirmation for Save changes. **Ctrl+W** or **Esc** closes with
+the same unsaved-change guard. **F1** opens this manual. **Alt+B**, **Alt+A**
+and **Alt+C** remain secondary alternatives for database selection, Save changes and Close. Disabled buttons do nothing. Button tooltips show their
 Alt shortcuts; an open modal dialog owns its own keyboard commands.
 
 ## What this tool changes
 
-Use **Modify database** when you want to edit stored metadata values that are already inside a Metroliza **database file**.
+Use **Modify Database** when you want to edit stored metadata values that are already inside a Metroliza **database file**.
 
 This tool supports two kinds of cleanup:
 
@@ -33,9 +33,9 @@ These edits change the stored values in the database itself. They are not tempor
 
 ## Before you start
 
-You must select a **database file** before you can apply changes.
+You must select a **database file** before you can save changes.
 
-If the dialog was opened from the main window with a database already selected, it may already be filled in. If not, use **Select DB file**.
+If the dialog was opened from the main window with a database already selected, it may already be filled in. If not, use **Select database**.
 
 Choose the `.db` file that was created or updated by [Parsing](parsing.md). If you select the wrong file, the tables may be empty or may show values from another job.
 
@@ -129,7 +129,7 @@ Read-only **MEASUREMENT_ID** and **REPORT_ID** columns identify the measurement 
 
 Changing **OUTTOL** or **STATUS_CODE** refreshes the stored NOK/status summary for the owning report.
 
-The report and measurement tabs also include a search field above the table. The search matches the current text of every column (including cells you have edited but not applied) and updates shortly after you stop typing.
+The report and measurement tabs also include a search field above the table. The search matches the current text of every column (including cells you have edited but not saved) and updates shortly after you stop typing.
 
 These two tabs load their rows the first time you open them, so a large database opens immediately. A progress bar shows while the rows are being read.
 
@@ -151,12 +151,12 @@ For numeric measurement fields such as **NOM**, **+TOL**, **-TOL**, **BONUS**, *
 
 ## How to rename one value
 
-1. Open **Modify database**.
+1. Open **Modify Database**.
 2. Select the correct **database file** if needed.
 3. Find the value you want to change in the correct table.
 4. Edit the cell directly.
 5. Repeat for any other values.
-6. Click **Apply changes**.
+6. Click **Save changes**.
 7. Review the confirmation message.
 8. Confirm to write the changes to the database.
 
@@ -189,25 +189,26 @@ This is useful when several old labels should all become one standardized label.
 
 Bulk rename is intended for the **Normalize values** tab. Use direct cell edits for report and measurement record corrections.
 
-## Applying changes safely
+## Saving changes safely
 
-### Apply changes
+### Save changes
 
-**Apply changes** does not write each edit immediately as you type.
+**Save changes** does not write each edit immediately as you type.
 
-Instead, it:
+The confirmation previews up to 12 changes across the normalization and record
+tabs. The warning **Save includes all pending changes** means **OK** saves every
+pending change to the selected database, including those outside the preview.
+**Cancel** keeps your draft open without writing it.
+The existing **Changes applied** message confirms a successful save. If you
+close with **Unsaved database changes**, choose **Cancel** to keep editing
+or **Discard** to lose those edits.
 
-1. collects the changes you made across the normalization and record tabs,
-2. shows a confirmation dialog listing the pending modifications, and
-3. writes the changes if you confirm.
+### Close
 
-This makes it easier to review the full set of edits before saving them.
+**Close** asks before discarding pending changes. Choose **Cancel** to keep editing
+or **Discard** to close without saving them.
 
-### Cancel
-
-**Cancel** closes the dialog without applying the pending changes from the current session.
-
-If you have typed edits but have not clicked **Apply changes**, those edits are not written to the database.
+If you have typed edits but have not clicked **Save changes**, those edits are not written to the database.
 
 ## Recovery and validation
 
@@ -215,7 +216,7 @@ If you have typed edits but have not clicked **Apply changes**, those edits are 
 
 1. Open the Reports database you want to protect. Check its name in the main window.
 2. Choose **File > Back up Reports database…**. Confirm the source shown in the dialog and choose a new backup file.
-3. Click **Verify and back up** and wait for confirmation. The backup contains committed database changes. Apply any edits you want to keep before starting the backup.
+3. Click **Verify and back up** and wait for confirmation. The backup contains committed database changes. Save any edits you want to keep before starting the backup.
 
 To recover, choose **File > Restore database copy…**. Select the saved backup and an unused destination, then click **Verify and restore**. After verification succeeds, use **File > Open database…** to inspect the restored copy before returning to work. The backup and the currently open database remain available throughout the restore.
 
@@ -227,9 +228,9 @@ If a Reports operation upgrades an older database in place, Metroliza first save
 
 ### I selected the wrong database
 
-Click **Select DB file** and choose the correct `.db` file. Check that the values in the tables match the reports you meant to edit before applying changes.
+Click **Select database** and choose the correct `.db` file. Check that the values in the tables match the reports you meant to edit before saving changes.
 
-If you already applied changes to the wrong database, close the dialog, reopen the correct database, and restore the wrong database from a backup or re-parse the original reports if needed.
+If you already saved changes to the wrong database, close the dialog, reopen the correct database, and restore the wrong database from a backup or re-parse the original reports if needed.
 
 ### The database is invalid or cannot be read
 
@@ -248,7 +249,7 @@ Empty tables usually mean one of these:
 
 Clear the search box first. If the tables are still empty, choose the database created by Parsing or parse reports into a new `.db` file.
 
-### Apply changes says there are no changes
+### Save changes says there are no changes
 
 This means Metroliza did not detect any edited cells.
 
@@ -264,22 +265,22 @@ Common causes are a read-only database file, a database opened by another proces
 
 ### This updates stored values in the database
 
-Be careful with broad renames and record edits. Once applied, these changes affect the stored data that later exports, filtering, grouping, workbook output, and HTML dashboard output will use.
+Be careful with broad renames and record edits. Once saved, these changes affect the stored data that later exports, filtering, grouping, workbook output, and HTML dashboard output will use.
 
-Before applying a broad normalization or replacing values across several records, keep a separate backup of the database. Review the record IDs, occurrence counts and before/after values in **Apply changes**. Keep the original PDF, CSV or Excel files to verify the source values or import them again.
+Before saving a broad normalization or replacing values across several records, keep a separate backup of the database. Review the record IDs, occurrence counts and before/after values in **Save changes**. Keep the original PDF, CSV or Excel files to verify the source values or import them again.
 
 Run any analysis that used the edited database again to refresh its results.
 
 ### Match the command to the change you need
 
-- Use **Modify database** to correct the values Metroliza has already stored, such as a report reference. A measurement edit also changes the stored measurement used in future analyses.
+- Use **Modify Database** to correct the values Metroliza has already stored, such as a report reference. A measurement edit also changes the stored measurement used in future analyses.
 - Use [Characteristic Name Matching](characteristic_name_matching.md) to group different characteristic names under the same name for analysis or export while retaining the stored names.
 - Use [Export filtering](export_filtering.md) to include or exclude records for one export or analysis while retaining them in the database.
-- To replace source data, correct a copy of the original file in the appropriate editor and import it through Reports. Modify database writes to SQLite and leaves the source file intact.
+- To replace source data, correct a copy of the original file in the appropriate editor and import it through Reports. Modify Database writes to SQLite and leaves the source file intact.
 
 ### Do not rely on hidden controls
 
-The dialog contains an internal **Undo** button in code, but it is not part of the active visible layout. Treat **Apply changes** and **Cancel** as the real user actions available in this tool.
+The dialog contains an internal **Undo** button in code, but it is not part of the active visible layout. Treat **Save changes** and **Close** as the real user actions available in this tool.
 
 ## Export a legacy BOM
 
@@ -303,23 +304,22 @@ The export uses read-only SQLite access and includes committed data from the wri
 
 ## Pending edits
 
-Bold cells and their before/after tooltips mark unapplied changes. The footer counts
+Bold cells and their before/after tooltips mark unsaved changes. The footer counts
 record cells and normalization values separately: one normalization value can affect
 all its listed occurrences. Searches can hide pending edits without removing them.
 The database path above the tabs identifies the database owned by this editor.
 
-Apply validates every changed record field, then shows up to 12 changes with bounded
-values and record IDs or normalization occurrence counts. Apply includes every pending
+**Save changes** validates every changed record field, then shows up to 12 changes with bounded
+values and record IDs or normalization occurrence counts. The save includes every pending
 change, including entries outside that sample. Friendly headers keep the technical
-field name in their tooltip. A successful Apply saves and closes; a failed transaction
-keeps the edits. Close offers Discard or Cancel while edits remain.
+field name in their tooltip. A successful save closes the window. A failed transaction keeps the edits. Close offers Discard or Cancel while edits remain.
 
 If another operation changed a cell you are editing, changed the number of matches
 for a normalization, or replaced the selected database, reopen the editor to review
-the latest data. For overlapping normalizations that change the shown counts, apply
+the latest data. For overlapping normalizations that change the shown counts, save
 one replacement at a time.
 
-Each successful Apply stores a sample of up to 12 changes, including before and after
+Each successful save stores a sample of up to 12 changes, including before and after
 values where available, in the edited database. Metroliza keeps the latest 100 such
 records per database. Anyone who receives a copy of the database also receives its
 edit samples. Keep a separate backup if you need to restore an entire edit.

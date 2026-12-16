@@ -437,7 +437,7 @@ class _ReportOperations:
 
         # Initialize the widgets
         self.source_section_label = section_label("Source")
-        self.directory_label = QLabel("Reports directory or archive:")
+        self.directory_label = QLabel("Source (directory or archive):")
         self.directory_button = QPushButton("Browse folder")
         self.directory_button.clicked.connect(self.select_directory)
         self.archive_button = QPushButton("Browse archive")
@@ -447,7 +447,7 @@ class _ReportOperations:
         self.archive_button.setToolTip("Choose a supported archive file with PDF reports.")
 
         self.database_section_label = section_label("Destination")
-        self.database_label = QLabel("Database file:")
+        self.database_label = QLabel("Database:")
         self.database_button = QPushButton("Browse")
         self.database_button.clicked.connect(self.select_database)
         self.database_label.setToolTip("SQLite database that will receive parsed measurements.")
@@ -571,8 +571,11 @@ class _ReportOperations:
 
         self.setLayout(self.layout)
         self._sync_readiness_state()
-        configure_accessibility(self.directory_text_label, name="Reports directory or archive path")
-        configure_accessibility(self.database_text_label, name="Report database path")
+        if external_context:
+            self.directory_label.setText(f"{self.directory_label.text()} [Ctrl+Shift+D]")
+            self.database_label.setText(f"{self.database_label.text()} [Ctrl+D]")
+        configure_accessibility(self.directory_text_label, name=f"{self.directory_label.text().rstrip(':')} – report path")
+        configure_accessibility(self.database_text_label, name=f"{self.database_label.text().rstrip(':')} – report destination path")
         configure_accessibility(self.directory_button, name="Browse folder for reports")
         configure_accessibility(self.archive_button, name="Browse archive for reports")
         configure_accessibility(self.database_button, name="Browse parse database")
@@ -1532,24 +1535,34 @@ class _ReportOperations:
             self.parse_thread = self._create_parse_worker(execution_request, bind_destination=import_plan is not None)
             _operation.worker = self.parse_thread
             self._connect_parse_completion(self.parse_thread)
-            self.parse_thread.update_label.connect(self.loading_label.setText)
-            self.parse_thread.update_progress.connect(self.loading_bar.setValue)
-            self.parse_thread.update_progress.connect(self._on_operation_progress)
+            from metroliza.ui.ui_tasks import bind_workflow_task
+
+            bind_workflow_task(self, self.parse_thread,
+                               f"Source: {request.source_directory}\nDatabase: {request.db_file}",
+                               on_progress=self._on_operation_progress)
             self.parse_thread.error_occurred.connect(self.on_parse_error)
             self.parse_thread.start()
             self._sync_readiness_state()
             self.loading_dialog.show()
         except Exception as e:
-            _operation.failed = True
-            self._dismiss_progress("loading", rejected=True)
-            self._recover_worker_start_failure("parse_thread", "stop_parsing")
-            _operation.terminal = self.parse_thread is None
-            if _operation.terminal:
-                _operation.worker = None
-            self._invalidate_preflight("Import could not start. Review reports again before retrying.")
-            self._sync_readiness_state()
-            self.scan_button.setFocus()
-            self.log_and_exit(e)
+            self._recover_import_start_failure(_operation, e)
+
+    def _recover_import_start_failure(self, operation, error):
+        operation.failed = True
+        self._dismiss_progress("loading", rejected=True)
+        self._recover_worker_start_failure("parse_thread", "stop_parsing")
+        operation.terminal = self.parse_thread is None
+        if operation.terminal:
+            from metroliza.ui.ui_outcomes import fail_workflow_start
+
+            operation.worker = None
+            outcome = fail_workflow_start(self, "Import")
+            if outcome is not None:
+                self.report_planner.show_outcome(outcome.message + "\n\n" + outcome.context)
+        self._invalidate_preflight("Import could not start. Review reports again before retrying.")
+        self._sync_readiness_state()
+        self.scan_button.setFocus()
+        self.log_and_exit(error)
 
     def _recover_worker_start_failure(self, attribute, cancel_method):
         thread = getattr(self, attribute)
@@ -1571,6 +1584,8 @@ class _ReportOperations:
             # Request cooperative cancellation and return immediately to keep UI responsive
             self.parsing_canceled = True
             if self.parse_thread is not None and self.parse_thread.isRunning():
+                if getattr(self, "workflow_task", None) is not None:
+                    self.workflow_task.request_cancel()
                 self.parse_thread.stop_parsing()
                 loading_label = getattr(self, "loading_label", None)
                 if loading_label is not None:
@@ -1660,6 +1675,28 @@ class _ReportOperations:
         except Exception as e:
             self.log_and_exit(e)
 
+    def _finish_import(self, result, feedback, enrichment_requested, enrichment_result):
+        from metroliza.ui.ui_outcomes import finish_workflow
+
+        outcome_title, outcome_message = feedback[1:]
+        if result is None:
+            outcome_title = "Completion evidence unavailable"
+            outcome_message = "Import outcome unavailable. Review the destination before retrying."
+            if enrichment_requested:
+                outcome_message += "\n\n" + _enrichment_completion_group(enrichment_result)[1]
+        if self.parse_error_message:
+            outcome_title = "Import failed"
+        elif self.parsing_canceled and result is None:
+            outcome_title = "Import cancelled"
+
+        cancelled = bool(getattr(result, "cancelled_files", self.parsing_canceled))
+        return finish_workflow(
+            self, outcome_title, outcome_message, cancelled=cancelled,
+            failed=bool(self.parse_error_message) or (result is None and not cancelled)
+            or bool(getattr(result, "failed_files", 0) and not getattr(result, "imported_files", 0)),
+            warning=feedback[0] == "warning",
+        )
+
     def _complete_parse_operation(self, worker):
         """Present completion after verifying worker ownership."""
         try:
@@ -1688,19 +1725,15 @@ class _ReportOperations:
             )
             self._dismiss_progress("loading")
 
-            outcome_title, outcome_message = feedback[1:]
-            if result is None:
-                outcome_title = "Completion evidence unavailable"
-                outcome_message = "Import outcome unavailable. Review the destination before retrying."
-                if enrichment_requested:
-                    outcome_message += "\n\n" + _enrichment_completion_group(enrichment_result)[1]
-            if self.parse_error_message:
-                outcome_title = "Import failed"
-            elif self.parsing_canceled and result is None:
-                outcome_title = "Import cancelled"
-            self.report_planner.show_outcome(outcome_title + "\n\n" + outcome_message)
+            outcome = self._finish_import(result, feedback, enrichment_requested, enrichment_result)
+            if outcome is None:
+                return
+            self.report_planner.show_outcome("\n\n".join(filter(None, (outcome.title, outcome.message, outcome.context))))
             if not close_requested and not self._external_context:
-                self._show_parse_completion(feedback, enrichment_requested, should_request_modeless_enrichment)
+                self._show_parse_completion(
+                    ("warning" if outcome.issues else "info", outcome.title, outcome.message),
+                    enrichment_requested, should_request_modeless_enrichment,
+                )
 
             resume = self._confirmed_resume_plan(worker, close_requested=close_requested)
 

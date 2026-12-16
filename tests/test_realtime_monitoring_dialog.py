@@ -1166,7 +1166,7 @@ def test_poll_results_use_real_dashboard_worker_and_sqlite(dashboard_dialog, mon
         assert sip.isdeleted(worker)
         assert errors == []
         assert dialog.last_dashboard_path == output
-        assert "Real-time Industrial Monitoring" in output.read_text(encoding="utf-8")
+        assert "Realtime Monitor" in output.read_text(encoding="utf-8")
         assert len(idle) == 1
         assert not dialog.is_monitoring_active()
     finally:
@@ -1352,7 +1352,7 @@ def test_realtime_monitoring_dialog_writes_empty_dashboard(qapp, tmp_path):
 
         assert written == dashboard_path
         html = Path(written).read_text(encoding="utf-8")
-        assert "Real-time Industrial Monitoring" in html
+        assert "Realtime Monitor" in html
         assert 'data-section="summary-cards"' in html
     finally:
         dialog.close()
@@ -1454,7 +1454,7 @@ def test_realtime_parent_close_observes_dirty_modeless_source_editor(
     assert source_window.source_name_edit.text() == "Unsaved line source"
     assert dialog.source_window is source_window
     assert dialog._closing is False
-    assert "before closing realtime monitoring" in dialog.config_readiness_label.text()
+    assert "before closing Realtime Monitor" in dialog.config_readiness_label.text()
 
     assert dialog.close() is True
     qapp.processEvents()
@@ -1629,7 +1629,7 @@ def test_private_dashboard_storage_failure_allows_explicit_output_choice(qapp, t
         dialog.choose_dashboard_path()
         assert choices == ["realtime_industrial_monitoring.html"]
         assert dialog.write_dashboard() == destination
-        assert "Real-time Industrial Monitoring" in destination.read_text(encoding="utf-8")
+        assert "Realtime Monitor" in destination.read_text(encoding="utf-8")
     finally:
         assert dialog.close()
         dialog.deleteLater()
@@ -1820,7 +1820,7 @@ def test_realtime_monitoring_dialog_default_dashboard_directory_is_private(
                 assert output_directory.is_dir()
             output_path = dialog.write_dashboard()
             assert output_path == dialog._default_dashboard_path()
-            assert "Real-time Industrial Monitoring" in output_path.read_text(encoding="utf-8")
+            assert "Realtime Monitor" in output_path.read_text(encoding="utf-8")
             _assert_dashboard_privacy(output_directory, output_path)
         finally:
             assert dialog.close()

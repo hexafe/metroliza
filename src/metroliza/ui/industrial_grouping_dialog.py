@@ -24,6 +24,7 @@ from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugrep
 from metroliza.ui.shortcuts import install_button_commands, bind_search_shortcut
 from metroliza.ui.help_menu import attach_help_menu_to_layout
 from metroliza.ui.ui_foundation import (
+    add_workflow_footer,
     apply_metroliza_theme,
     configure_accessibility,
     configure_dialog_button_roles,
@@ -42,7 +43,7 @@ class IndustrialGroupingDialog(QDialog):
         self.state = state or IndustrialGroupingState()
         self._committed_state = self.state
         self._discard_gate_active = False
-        self.setWindowTitle("Industrial data grouping")
+        self.setWindowTitle("Industrial Data grouping")
         configure_window_size(self, minimum=(460, 360), initial=(560, 520))
 
         self.summary_label = status_chip(self.state.summary(), "neutral")
@@ -91,8 +92,7 @@ class IndustrialGroupingDialog(QDialog):
         actions.setSpacing(8)
         actions.addWidget(self.clear_button)
         actions.addStretch(1)
-        actions.addWidget(self.cancel_button)
-        actions.addWidget(self.apply_button)
+        add_workflow_footer(actions, cancel=self.cancel_button, apply=self.apply_button)
         layout.addLayout(actions)
 
         install_button_commands(self, "industrial_grouping")

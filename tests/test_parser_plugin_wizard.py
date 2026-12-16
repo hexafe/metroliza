@@ -613,7 +613,7 @@ print("STARTED -> QUIT -> FINISHED; artifact identical", len(expected), len(beat
 
         try:
             action_texts = [action.text() for action in window.tools_menu.actions()]
-            self.assertIn("Parser profiles...", action_texts)
+            self.assertIn("Parser Profiles...", action_texts)
 
             with patch("metroliza.ui.parser_plugin_wizard.ParserPluginWizardDialog", FakeDialog):
                 window.launch_parser_plugin_wizard()

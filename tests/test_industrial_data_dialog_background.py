@@ -219,7 +219,7 @@ def test_load_error_and_empty_cache_messages_are_unchanged(dialog_factory, fake_
     monkeypatch.setattr(industrial_data_dialog, "load_industrial_cache_tabular_result", failing)
     dialog.open_analytics_dialog()
     assert _wait_until(lambda: bool(warnings))
-    assert warnings == [("Industrial data", "Could not load industrial cache: synthetic failure")]
+    assert warnings == [("Industrial Data", "Could not load industrial cache: synthetic failure")]
     assert dialog.analyze_button.isEnabled()
     assert not dialog.is_loading_analytics_cache()
 
@@ -230,7 +230,7 @@ def test_load_error_and_empty_cache_messages_are_unchanged(dialog_factory, fake_
     dialog.open_analytics_dialog()
     assert _wait_until(lambda: bool(warnings))
     assert warnings == [(
-        "Industrial data",
+        "Industrial Data",
         "Fetch industrial data into the local cache before creating CSV Summary analytics.",
     )]
     assert not fake_analytics.created

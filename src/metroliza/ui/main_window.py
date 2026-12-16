@@ -56,6 +56,7 @@ from metroliza.ui.window_coordinator import (
 )
 from metroliza.ui.workspace_context import WorkspaceField
 from metroliza.ui.ui_foundation import (
+    workflow_action,
     apply_metroliza_theme,
     apply_metroliza_application_theme,
     configure_accessibility,
@@ -263,6 +264,7 @@ class MainWindow(QMainWindow):
         self.workspace_context.snapshot_changed.connect(self._on_workspace_snapshot_changed)
         self.window_coordinator = WindowCoordinator(self.workspace_context, parent=self)
         self.window_coordinator.window_closed.connect(self._on_coordinated_window_closed)
+        self.window_coordinator.database_switch_finished.connect(self._show_database_switch)
         self.window_coordinator.window_close_deferral_cancelled.connect(
             self._on_coordinated_close_deferral_cancelled
         )
@@ -308,6 +310,11 @@ class MainWindow(QMainWindow):
             "Next step: choose reports and create or select a database.",
             "warning",
         )
+        self.database_change_label = secondary_label("")
+        self.database_change_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.database_change_label.setAccessibleName("Last database change")
+        self.database_change_label.setWordWrap(True)
+        self.database_change_label.hide()
         self.workspace_notice_label = status_chip("Workspace ready", "neutral")
         self.workspace_notice_label.setVisible(False)
         self.parse_button = QPushButton("Parse Reports")
@@ -320,7 +327,7 @@ class MainWindow(QMainWindow):
         set_button_role(self.home_review_action, "secondary")
         self.home_report_result = secondary_label("")
         self.home_report_progress = secondary_label("")
-        self.home_cancel_report = QPushButton("Cancel report operation")
+        self.home_cancel_report = workflow_action(QPushButton("Cancel report operation"), "stop")
         self.modifydb_button = QPushButton("Modify Database")
         self.export_button = QPushButton("Export Workbook")
         self.export_import_batch_button = QPushButton("Export last import")
@@ -569,18 +576,26 @@ class MainWindow(QMainWindow):
         self.enrich_metadata_action = QAction("Enrich existing database metadata...", self)
         self.enrich_metadata_action.setToolTip("Run OCR metadata enrichment on reports already saved in the selected database")
         self.enrich_metadata_action.triggered.connect(self.launch_metadata_enrichment)
-        self.industrial_data_action = QAction("Industrial data...", self)
+        self.industrial_data_action = QAction("Industrial Data...", self)
         self.industrial_data_action.setToolTip("Configure, sync, link, and export cached Oznak industrial data")
         self.industrial_data_action.triggered.connect(lambda: self._activate_workspace("industrial_data"))
-        self.realtime_monitoring_action = QAction("Real-time Industrial Monitoring...", self)
+        self.realtime_monitoring_action = QAction("Realtime Monitor...", self)
         self.realtime_monitoring_action.setToolTip(
             "Configure and run realtime polling for industrial source databases."
         )
         self.realtime_monitoring_action.triggered.connect(lambda: self._activate_workspace("realtime_monitor"))
-        self.parser_profiles_action = QAction("Parser profiles...", self)
+        self.parser_profiles_action = QAction("Parser Profiles...", self)
         self.parser_profiles_action.setToolTip("Manage installed profiles or add a new format: Prepare → Check / Validate → Install / Enable.")
         self.parser_profiles_action.triggered.connect(lambda: self._activate_workspace("parser_profiles"))
+        for action, module in (
+            (self.csv_summary_action, "CSV Summary"), (self.industrial_data_action, "Industrial Data"),
+            (self.realtime_monitoring_action, "Realtime Monitor"), (self.parser_profiles_action, "Parser Profiles"),
+        ):
+            action.setIconText(module)
+            action.setStatusTip(f"Open or resume {module}")
+            action.setToolTip(f"{module} — {action.toolTip()}")
         self.tools_menu = self.menuBar().addMenu("&Tools")
+        self.tools_menu.setToolTipsVisible(True)
         self.tools_menu.setToolTip("Open work modules and database maintenance utilities.")
         self.tools_menu.addAction(self.csv_summary_action)
         self.tools_menu.addAction(self.enrich_metadata_action)
@@ -1129,7 +1144,12 @@ class MainWindow(QMainWindow):
         self.layout.addWidget(self.workspace_notice_label)
         self.navigation_combo = WorkspaceNavigationCombo()
         self.navigation_combo.setAccessibleName("Metroliza workspace navigation")
-        self.layout.addWidget(self.navigation_combo)
+        # Share the compact navigation row so a database switch leaves room
+        # for the planner's details or outcome. Longer notices can still wrap.
+        navigation_row = QHBoxLayout()
+        navigation_row.addWidget(self.navigation_combo)
+        navigation_row.addWidget(self.database_change_label, 1)
+        self.layout.addLayout(navigation_row)
         shell_row = QHBoxLayout()
         shell_row.setContentsMargins(0, 0, 0, 0)
         shell_row.setSpacing(8)
@@ -1390,8 +1410,6 @@ class MainWindow(QMainWindow):
             host.import_batch_finished.connect(self._on_report_import_batch_finished)
             host.shutdown_ready.connect(self._on_reports_shutdown_ready)
             self._reports_layout.insertWidget(0, host, 1)
-            host.directory_label.setText("Reports directory or archive: [Ctrl+Shift+D]")
-            host.database_label.setText("Database file: [Ctrl+D]")
             host.layout.addWidget(secondary_label("Review [Ctrl+R] · Import [Ctrl+S]"), 5, 0, 1, 2)
             for button in (self.modifydb_button, self.map_characteristics_button,
                            self.export_import_batch_button, self.export_button):
@@ -1446,11 +1464,11 @@ class MainWindow(QMainWindow):
             if title in ("Industrial Data", "Realtime Monitor", "Tools"):
                 self._database_workflow_buttons.append(button)
             layout.addWidget(button)
-        if title != "Tools":
-            context = secondary_label("CSV/Excel input is independent of the Reports database." if title == "CSV Summary"
-                                      else "Uses its own window; opening again resumes the current session.")
-            self._module_context_labels[page_id] = context
-            layout.addWidget(context)
+        context = secondary_label("Uses its own window; opening again resumes the current session.")
+        context.setTextFormat(Qt.TextFormat.PlainText)
+        context.setAccessibleName(f"{title} context")
+        self._module_context_labels[page_id] = context
+        layout.addWidget(context)
         layout.addStretch(1)
         return page
 
@@ -1460,10 +1478,19 @@ class MainWindow(QMainWindow):
                 csv = self.window_coordinator.get("csv_summary")
                 field = getattr(csv, "input_file_field", None)
                 path = field.text() if field is not None else "No CSV/Excel file selected"
-                label.setText(f"CSV session input: {path}. Independent of the Reports database.")
-            if page_id in ("industrial_data", "realtime_monitor"):
-                label.setText(f"Reports database: {self.db_file or 'not selected; choose a database in this module'}. "
-                              "Open again to resume its current window.")
+                context = csv.source_context() if hasattr(csv, "source_context") else ""
+                sheet = " · ".join(context.splitlines()[1:])
+                label.setText(f"Source: {path}" + (f" · {sheet}" if sheet else "")
+                              + "\nIndependent of the Reports database.")
+            elif page_id in ("industrial_data", "realtime_monitor"):
+                dialog = self.window_coordinator.get(page_id)
+                database = getattr(dialog, "db_file", None) if dialog is not None else self.db_file
+                kind = "Cache" if page_id == "industrial_data" else "Database"
+                label.setText(f"{kind}: {database or 'not selected; choose in this module'}"
+                              + ("\nResume the open window." if dialog is not None else ""))
+            elif page_id == "tools":
+                label.setText(f"Database: {self.db_file or 'not selected'}")
+            label.setAccessibleDescription(label.text())
         for page_id, controls in self._module_launch_buttons.items():
             active = (self._reports_workspace is not None if page_id == "reports"
                       else self.window_coordinator.get(page_id) is not None)
@@ -1471,6 +1498,27 @@ class MainWindow(QMainWindow):
                 caption = f"{'Resume' if active else 'Open'} {title}" if page_id != "tools" else "Database maintenance tools"
                 button.setText(caption)
                 visible_shortcut(button, WORKSPACE_SHORTCUTS[page_id])
+
+    def _show_database_switch(self, snapshot, dispositions):
+        names = {
+            "export": "Export", "modify_database": "Modify Database",
+            "characteristic_mapping": "Match Characteristic Names", "industrial_data": "Industrial Data",
+            "realtime_monitor": "Realtime Monitor", "csv_summary": "CSV Summary",
+            "backup_database": "Backup", "restore_database": "Restore",
+        }
+        parts = [f"{names[key]}: {action}" for key, action in dispositions.items() if key in names]
+        label = self.database_change_label
+        database = snapshot.database_file
+        heading = f"Last switch · Database: {Path(database).name if database else 'none'}"
+        reports = self._reports_workspace
+        if reports is not None:
+            action = "updated" if reports.db_file == database else "previous database"
+            parts.insert(0, f"Reports: {action}")
+        label.setText("  |  ".join((heading, *parts)))
+        label.setToolTip(database or "")
+        label.setAccessibleDescription(label.text() + "\n" + (database or ""))
+        label.setVisible(bool(parts))
+        self._sync_module_launchers()
 
     def _on_workspace_snapshot_changed(self, current, _previous) -> None:
         self.directory = current.source_directory
@@ -2118,17 +2166,21 @@ class MainWindow(QMainWindow):
         set_status_variant(self.workspace_notice_label, "warning")
         self.workspace_notice_label.setVisible(True)
 
-    def _update_realtime_window_context(self, widget, snapshot) -> None:
+    def _update_realtime_window_context(self, widget, snapshot) -> bool | WindowContextPolicy:
         database = snapshot.database_file
         if not database:
-            return
+            self._pending_realtime_database = self._pending_realtime_source = None
+            return WindowContextPolicy.KEEP
         if not self._rebind_realtime_dialog(widget, database):
             self.workspace_notice_label.setText(
                 "Realtime Monitor is still using its previous database. Stop it before "
                 "switching monitor context, or resolve its temporary session data."
             )
             set_status_variant(self.workspace_notice_label, "danger")
-        self.workspace_notice_label.setVisible(True)
+            self.workspace_notice_label.show()
+            return False
+        self.workspace_notice_label.show()
+        return True
 
     def launch_parsing_dialog(self):
         """Compatibility action: focus the one persistent Reports owner."""
@@ -2276,6 +2328,8 @@ class MainWindow(QMainWindow):
                 field = getattr(dialog, "input_file_field", None)
                 if field is not None:
                     field.textChanged.connect(self._sync_module_launchers)
+                if hasattr(dialog, "source_context_changed"):
+                    dialog.source_context_changed.connect(self._sync_module_launchers)
                 return dialog
 
             return self._open_coordinated_window(
@@ -2292,12 +2346,18 @@ class MainWindow(QMainWindow):
             from metroliza.ui.industrial_data_dialog import IndustrialDataDialog
 
             if self._is_qwidget_type(IndustrialDataDialog):
-                self.industrial_data_dialog = self._open_coordinated_window(
-                    "industrial_data",
-                    lambda snapshot: IndustrialDataDialog(
+                def create_industrial(snapshot):
+                    dialog = IndustrialDataDialog(
                         self, snapshot.database_file,
                         source_binding=self._database_source_binding(snapshot.database_file),
-                    ),
+                    )
+                    field = getattr(dialog, "database_field", None)
+                    if field is not None:
+                        field.textChanged.connect(self._sync_module_launchers)
+                    return dialog
+
+                self.industrial_data_dialog = self._open_coordinated_window(
+                    "industrial_data", create_industrial,
                     context_policy=WindowContextPolicy.UPDATE,
                     context_fields=frozenset({WorkspaceField.DATABASE_FILE}),
                     context_updater=lambda dialog, snapshot: dialog.update_db_file(
@@ -2388,11 +2448,11 @@ class MainWindow(QMainWindow):
             _bugreport_recorder.record(BugReportAction.REALTIME_MONITORING_OPENED)
             if using_session_db:
                 self.statusBar().showMessage(
-                    "Real-time industrial monitoring opened with temporary session DB.",
+                    "Realtime Monitor opened with temporary session database.",
                     5000,
                 )
             else:
-                self.statusBar().showMessage("Real-time industrial monitoring opened.", 5000)
+                self.statusBar().showMessage("Realtime Monitor opened.", 5000)
         except Exception as e:
             self.log_and_exit(e)
 
@@ -2609,6 +2669,7 @@ class MainWindow(QMainWindow):
             message = "Realtime Monitor moved to the active database."
         else:
             message = f"Realtime session saved to {saved_path}; monitor moved to the active database."
+        self._sync_module_launchers()
         self.workspace_notice_label.setText(message)
         set_status_variant(self.workspace_notice_label, "success")
         return True
@@ -2877,7 +2938,7 @@ class MainWindow(QMainWindow):
         elif dialog.update_db_file(db_file) is not False:
             return None, None
         self.workspace_notice_label.setText(
-            "Database change cancelled because temporary industrial data was not resolved."
+            "Industrial Data: database change cancelled. Resolve pending work or temporary cache data first."
         )
         set_status_variant(self.workspace_notice_label, "warning")
         self.workspace_notice_label.setVisible(True)

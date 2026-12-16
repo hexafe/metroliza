@@ -128,6 +128,7 @@ from metroliza.ui.ui_foundation import (
     set_status_variant,
     status_chip,
     update_path_field,
+    workflow_action,
 )
 
 
@@ -727,7 +728,7 @@ class ExportDialog(QDialog):
     def init_widgets(self):
         try:
             """Initialize the widgets"""
-            self.select_db_label = QLabel("Database file:")
+            self.select_db_label = QLabel("Database:")
             self.select_db_button = QPushButton("Browse")
             self.select_db_button.clicked.connect(self.select_db_file)
             self.select_db_label.setToolTip("Select the database used as the source for this export.")
@@ -1140,7 +1141,10 @@ class ExportDialog(QDialog):
             self.stop_export_button.clicked.connect(self._stop_active_export)
             self.stop_export_button.hide()
             self.layout.addLayout(action_footer(
-                self.save_recipe_button, self.stop_export_button, self.close_button, self.export_button,
+                self.save_recipe_button,
+                workflow_action(self.stop_export_button, "stop"),
+                workflow_action(self.close_button, "close"),
+                workflow_action(self.export_button, "run"),
             ))
 
             self.setLayout(self.layout)
@@ -1206,9 +1210,11 @@ class ExportDialog(QDialog):
         configure_accessibility(self.select_db_button, name=f"{plain_text(self.select_db_button.text())} for export database")
         configure_accessibility(self.select_excel_button, name=self._output_picker_name())
         configure_accessibility(self.database_text_label, name="Export source database")
-        configure_accessibility(self.excel_file_text_label, name="Export output path")
+        configure_accessibility(self.excel_file_text_label, name=self._output_path_name())
         configure_accessibility(self.filter_button, name=f"{plain_text(self.filter_button.text())} export filters")
+        configure_accessibility(self.clear_filter_button, name=f"{plain_text(self.clear_filter_button.text())} for export")
         configure_accessibility(self.group_button, name=f"{plain_text(self.group_button.text())} export grouping")
+        configure_accessibility(self.clear_group_button, name=f"{plain_text(self.clear_group_button.text())} for export")
         configure_accessibility(self.export_type_combobox, name="Export chart type")
         configure_accessibility(self.sort_measurements_combobox, name="Export sort order")
         configure_accessibility(self.include_google_sheets_checkbox, name="Create Google Sheets output")
@@ -1237,6 +1243,8 @@ class ExportDialog(QDialog):
     def _set_path_field_value(self, field, value, *, empty_text="None selected"):
         if hasattr(field, "setToolTip"):
             update_path_field(field, value, empty_text=empty_text)
+            label = "Database:" if field is self.database_text_label else self.select_excel_label.text()
+            field.setAccessibleDescription(f"{label} {field.text()}")
             return
         text = str(value or "").strip()
         if hasattr(field, "setText"):
@@ -1578,6 +1586,9 @@ class ExportDialog(QDialog):
     def _is_html_dashboard_only(self):
         return self._selected_preset_options().get("export_target") == "html_dashboard"
 
+    def _output_path_name(self):
+        return f"{self.select_excel_label.text().rstrip(':')} – export path"
+
     def _output_picker_name(self):
         target = "standalone HTML dashboard" if self._is_html_dashboard_only() else "output workbook"
         return f"{plain_text(self.select_excel_button.text())} for {target}"
@@ -1665,6 +1676,11 @@ class ExportDialog(QDialog):
             self.select_excel_button.setToolTip(self.select_excel_label.toolTip())
             configure_accessibility(self.select_excel_button, name=self._output_picker_name())
         self._coerce_output_path_for_mode()
+        if hasattr(self, "excel_file_text_label"):
+            self.excel_file_text_label.setAccessibleName(self._output_path_name())
+            self.excel_file_text_label.setAccessibleDescription(
+                f"{self.select_excel_label.text()} {self.excel_file_text_label.text()}"
+            )
         self._sync_dashboard_visual_controls()
         self._update_export_button_enabled_state()
 
@@ -2462,15 +2478,24 @@ class ExportDialog(QDialog):
             self._start_export_worker(export_request, action_started_at)
         except Exception as e:
             if not self._thread_is_running(self.export_thread):
-                self._dismiss_loading_progress(rejected=True)
-                thread, self.export_thread = self.export_thread, None
-                if callable(getattr(thread, "deleteLater", None)):
-                    thread.deleteLater()
+                self._release_failed_export_start()
             self.log_and_exit(e)
         finally:
             self._export_starting = False
             self._export_state_changed()
             self._complete_deferred_close_if_idle()
+
+    def _release_failed_export_start(self):
+        from metroliza.ui.ui_outcomes import fail_workflow_start
+
+        self._dismiss_loading_progress(rejected=True)
+        thread, self.export_thread = self.export_thread, None
+        if callable(getattr(thread, "deleteLater", None)):
+            thread.deleteLater()
+        outcome = fail_workflow_start(self, "Export")
+        if outcome is not None:
+            self.last_result_row.show_outcome(outcome, counts=outcome.message)
+        self._submitted_export_request = self._submitted_source_stamp = None
 
     def _allow_export_start(self):
         source = self._active_workspace_filter_source()
@@ -2500,17 +2525,22 @@ class ExportDialog(QDialog):
             set_modality(Qt.WindowModality.NonModal)
             self.loading_dialog.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self._cancel_requested = False
-        self._export_terminal_handled = False
+        self.export_error_message = None
         self._submitted_source_stamp = capture_source_stamp(request.paths.db_file)
         self.export_thread = create_export_data_thread(request)
         self._submitted_export_request = request
-        self.export_thread.update_label.connect(self.loading_label.setText)
-        self.export_thread.update_progress.connect(self.loading_bar.setValue)
-        self.export_thread.error_occurred.connect(self.on_export_error)
+        if hasattr(self.export_thread, "metaObject"):
+            from metroliza.ui.ui_tasks import bind_workflow_task
+
+            bind_workflow_task(self, self.export_thread, f"Database: {request.paths.db_file}")
+        else:  # Legacy callback-only workers have no Qt lifetime or signal sender.
+            self.export_thread.update_label.connect(self.loading_label.setText)
+            self.export_thread.update_progress.connect(self.loading_bar.setValue)
+        self.export_thread.error_occurred.connect(self._worker_export_error)
         completion_signal = getattr(self.export_thread, 'completed', self.export_thread.finished)
-        completion_signal.connect(self.on_export_finished)
-        self.export_thread.finished.connect(self.on_export_thread_stopped)
-        self.export_thread.canceled.connect(self.on_export_canceled)
+        completion_signal.connect(self._worker_export_completed)
+        self.export_thread.finished.connect(self._worker_stopped)
+        self.export_thread.canceled.connect(self._worker_export_cancelled)
         _record_export_option_states(
             request.options,
             filters_applied=bool(request.typed_report_scope
@@ -2622,6 +2652,8 @@ class ExportDialog(QDialog):
                 if self._cancel_requested:
                     return
                 self._cancel_requested = True
+                if getattr(self, "workflow_task", None) is not None:
+                    self.workflow_task.request_cancel()
                 self._set_loading_cancel_enabled(False)
                 self._refresh_background_controls()
                 self.export_thread.stop_exporting()
@@ -2631,60 +2663,109 @@ class ExportDialog(QDialog):
             self.log_and_exit(e)
 
 
+    def _current_export_signal(self):
+        # QObject.sender() is meaningful only during delivery of the signal.
+        return getattr(self, "workflow_task", None) is None or self.sender() is self.export_thread
+
+    def _worker_export_completed(self):
+        if self._current_export_signal():
+            self.on_export_finished()
+
+    def _worker_export_cancelled(self):
+        if self._current_export_signal():
+            self.on_export_canceled()
+
+    def _worker_export_error(self, message):
+        if self._current_export_signal():
+            self.on_export_error(message)
+
+    def _worker_stopped(self):
+        if self._current_export_signal():
+            self.on_export_thread_stopped()
+
     def on_export_error(self, message):
-        """Store export error details for finalization once the worker stops."""
+        """Keep diagnostic evidence, including cleanup errors after completion."""
         self.export_error_message = message
         if self.loading_label is not None:
             self.loading_label.setText(build_three_line_status("Export failed.", "See error details for context", "ETA --"))
 
     def on_export_canceled(self):
-        """Handle explicit worker cancelation and restore dialog state."""
+        """Finalize with worker-confirmed cancellation."""
+        self._finish_export(cancelled=True)
+
+    def on_export_finished(self):
+        """Finalize one export from its authoritative domain result."""
+        self._finish_export(cancelled=False)
+
+    def _finish_export(self, *, cancelled):
+        task = getattr(self, "workflow_task", None)
+        if task is not None and not task.is_active:
+            return
         try:
-            self._export_terminal_handled = True
-            self._dismiss_loading_progress(rejected=True)
+            kwargs = self._export_completion_evidence(cancelled)
+            level, title, message = build_export_completion_message(**kwargs)
+            outcome = self._retain_export_result(kwargs, title, message)
+            self._dismiss_loading_progress(rejected=cancelled)
             if not getattr(self, "_close_requested", False):
-                export_target = getattr(self.export_thread, 'export_target', 'excel_xlsx')
-                completion_metadata = getattr(self.export_thread, 'completion_metadata', {})
-                run_result = getattr(self.export_thread, "export_run_result", None)
-                result_path = (
-                    completion_metadata.get("html_dashboard_path")
-                    if export_target == "html_dashboard"
-                    else completion_metadata.get("published_output_path", self.excel_file)
-                )
-                outcome_kwargs = {
-                    "excel_file": result_path,
-                    "export_target": export_target,
-                    "completion_metadata": completion_metadata,
-                    "cancelled": True,
-                }
-                if run_result is not None:
-                    outcome_kwargs["run_result"] = run_result
-                level, title, message = build_export_completion_message(**outcome_kwargs)
-                diagnostics = build_export_completion_diagnostics(**outcome_kwargs)
-                paths = self._retain_export_result(outcome_kwargs)
-                show_kwargs = {"excel_file": result_path, "artifacts": paths, "modeless": True}
-                if diagnostics:
-                    show_kwargs["diagnostics"] = diagnostics
-                show_export_result_message(self, level, title, message, **show_kwargs)
+                self._present_export_outcome(outcome, level, kwargs)
             if not sip.isdeleted(self):
                 self._cancel_requested = False
                 self._set_loading_cancel_enabled(True)
         except Exception as e:
             self.log_and_exit(e)
+        finally:
+            if not sip.isdeleted(self):
+                self.export_error_message = None
 
-    def _retain_export_result(self, outcome_kwargs):
+    def _export_completion_evidence(self, cancelled):
+        target = getattr(self.export_thread, "export_target", "excel_xlsx")
+        metadata = getattr(self.export_thread, "completion_metadata", {})
+        result = getattr(self.export_thread, "export_run_result", None)
+        path = (metadata.get("html_dashboard_path") if target == "html_dashboard"
+                else metadata.get("published_output_path", self.excel_file))
+        kwargs = {"excel_file": path, "export_target": target, "completion_metadata": metadata}
+        if result is not None:
+            kwargs["run_result"] = result
+        if cancelled:
+            kwargs["cancelled"] = True
+        elif self.export_error_message:
+            kwargs["terminal_failure"] = self.export_error_message
+        return kwargs
+
+    def _present_export_outcome(self, outcome, level, kwargs):
+        show_kwargs = {"excel_file": kwargs["excel_file"], "artifacts": outcome.paths, "modeless": True}
+        if not kwargs.get("cancelled"):
+            show_kwargs.update(_completed_report_message_kwargs(
+                kwargs["completion_metadata"], kwargs.get("run_result"), kwargs.get("terminal_failure"),
+            ))
+        diagnostics = build_export_completion_diagnostics(**kwargs)
+        if diagnostics:
+            show_kwargs["diagnostics"] = diagnostics
+        try:
+            show_export_result_message(self, level, outcome.title, outcome.message, **show_kwargs)
+        except Exception:
+            logger.exception("Failed to show rich export completion dialog; falling back to basic message box.")
+            show = QMessageBox.warning if level in {"warning", "error"} else QMessageBox.information
+            show(self, outcome.title, outcome.message)
+
+    def _retain_export_result(self, outcome_kwargs, title, message):
+        from metroliza.ui.ui_outcomes import finish_workflow
+
         result = outcome_kwargs.get("run_result") or derive_export_run_result(
             **{key: value for key, value in outcome_kwargs.items() if key != "run_result"}
         )
-        outcome = {"complete": "completed", "complete_with_omissions": "completed with warnings"}.get(
-            result.status.value, result.status.value
+        status = result.status.value
+        outcome = finish_workflow(
+            self, title, message, paths=export_result_files(result),
+            failed=status == "failed", cancelled=status == "cancelled",
+            warning=status == "complete_with_omissions",
         )
-        paths = export_result_files(result)
-        completed = result.status.value in {"complete", "complete_with_omissions"}
+        paths = outcome.paths
+        completed = status in {"complete", "complete_with_omissions"}
         preview = ""
         if completed and not (outcome_kwargs.get("terminal_failure") or outcome_kwargs.get("cancelled")):
             preview = _group_preview_text(getattr(self.export_thread, "_report_group_analysis_preview", None), paths)
-        self.last_result_row.set_result(outcome, paths, counts=preview, accessible_description=preview)
+        self.last_result_row.show_outcome(outcome, preview=preview)
         request = getattr(self, "_submitted_export_request", None)
         source_stamp = getattr(self, "_submitted_source_stamp", None)
         self._submitted_export_request = None
@@ -2693,7 +2774,7 @@ class ExportDialog(QDialog):
             self._record_completed_analysis(
                 request, paths, outcome_kwargs.get("completion_metadata") or {}, source_stamp=source_stamp,
             )
-        return paths
+        return outcome
 
     def _record_completed_analysis(self, request, paths, metadata, *, source_stamp):
         published = {Path(metadata[key]) for key in ("published_output_path", "html_dashboard_path")
@@ -2718,83 +2799,45 @@ class ExportDialog(QDialog):
             "settings": dict(scope.entries) if isinstance(scope, ReportExportScope) else export_settings(request),
         })
 
-    def on_export_finished(self):
-        """Finalize export flow with success/error messaging and UI reset."""
+    def _finish_stopped_export(self):
         try:
-            self._export_terminal_handled = True
-            self._dismiss_loading_progress()
-            export_target = getattr(self.export_thread, 'export_target', 'excel_xlsx')
-            completion_metadata = getattr(self.export_thread, 'completion_metadata', {})
-            run_result = getattr(self.export_thread, "export_run_result", None)
-            result_path = (
-                completion_metadata.get('html_dashboard_path')
-                if export_target == 'html_dashboard'
-                else completion_metadata.get('published_output_path', self.excel_file)
-            )
-            outcome_kwargs = {
-                "excel_file": result_path,
-                "export_target": export_target,
-                "completion_metadata": completion_metadata,
-            }
-            if run_result is not None:
-                outcome_kwargs["run_result"] = run_result
-            if self.export_error_message:
-                outcome_kwargs["terminal_failure"] = self.export_error_message
-            level, title, message = build_export_completion_message(**outcome_kwargs)
-            diagnostics = build_export_completion_diagnostics(**outcome_kwargs)
-
-            paths = self._retain_export_result(outcome_kwargs)
-            if getattr(self, "_close_requested", False):
-                return
-            try:
-                show_kwargs = {"excel_file": result_path, "artifacts": paths, "modeless": True}
-                show_kwargs.update(_completed_report_message_kwargs(
-                    completion_metadata, run_result, self.export_error_message,
-                ))
-                if diagnostics:
-                    show_kwargs["diagnostics"] = diagnostics
-                show_export_result_message(self, level, title, message, **show_kwargs)
-            except Exception:
-                logger.exception("Failed to show rich export completion dialog; falling back to basic message box.")
-                if level in {"warning", "error"}:
-                    QMessageBox.warning(self, title, message)
-                else:
-                    QMessageBox.information(self, title, message)
-
-            if not sip.isdeleted(self):
-                self._cancel_requested = False
-                self._set_loading_cancel_enabled(True)
-        except Exception as e:
-            self.log_and_exit(e)
-        finally:
-            if not sip.isdeleted(self):
-                self.export_error_message = None
-
-    def on_export_thread_stopped(self):
-        """Restore export UI when the worker stops without a success/cancel signal."""
-        from PyQt6.QtCore import QThread, QTimer
-
-        stopped_thread = self.export_thread
-        if stopped_thread is None:
-            return
-        if isinstance(stopped_thread, QThread) and not native_thread_done_now(stopped_thread):
-            QTimer.singleShot(10, self.on_export_thread_stopped)
-            return
-        try:
-            if getattr(self, '_export_terminal_handled', False):
+            task = getattr(self, "workflow_task", None)
+            if task is not None and task.is_terminal:
                 return
             if self.export_error_message:
                 self.on_export_finished()
                 return
-            if getattr(self, '_cancel_requested', False):
-                self.on_export_canceled()
-                return
+            if task is not None:
+                from metroliza.ui.ui_outcomes import finish_workflow
+
+                outcome = finish_workflow(self, "Export stopped", "No completion evidence was received.", failed=True)
+                self.last_result_row.show_outcome(outcome, counts=outcome.message)
             if getattr(self, 'loading_dialog', None) is not None:
                 self._dismiss_loading_progress()
             self._cancel_requested = False
             self._set_loading_cancel_enabled(True)
         except Exception as e:
             self.log_and_exit(e)
+
+    def on_export_thread_stopped(self):
+        """Restore export UI when the worker stops without a success/cancel signal."""
+        self._retire_export_worker(self.export_thread)
+
+    def _retire_export_worker(self, stopped_thread):
+        from PyQt6.QtCore import QThread, QTimer
+
+        if stopped_thread is None or stopped_thread is not self.export_thread:
+            return
+        if isinstance(stopped_thread, QThread) and not native_thread_done_now(stopped_thread):
+            # PyQt6 has no singleShot(msec, context, callback) overload.
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.timeout.connect(timer.deleteLater)
+            timer.timeout.connect(lambda: self._retire_export_worker(stopped_thread))
+            timer.start(10)
+            return
+        try:
+            self._finish_stopped_export()
         finally:
             if stopped_thread is self.export_thread:
                 delete_later = getattr(stopped_thread, 'deleteLater', None)

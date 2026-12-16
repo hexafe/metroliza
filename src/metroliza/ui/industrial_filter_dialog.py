@@ -41,6 +41,7 @@ from metroliza.ui.worker_progress_dialog import (
     dismiss_worker_progress_dialog,
 )
 from metroliza.ui.ui_foundation import (
+    add_workflow_footer,
     apply_metroliza_theme,
     configure_accessibility,
     configure_dialog_button_roles,
@@ -212,8 +213,7 @@ class IndustrialFilterDialog(QDialog):
         actions.addWidget(self.load_db_references_button)
         actions.addWidget(self.clear_button)
         actions.addStretch(1)
-        actions.addWidget(self.cancel_button)
-        actions.addWidget(self.apply_button)
+        add_workflow_footer(actions, cancel=self.cancel_button, apply=self.apply_button)
         layout.addLayout(actions)
 
         install_button_commands(self, "industrial_filter")
