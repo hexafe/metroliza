@@ -214,19 +214,26 @@ def run_report_group_analysis(
     group_descriptors=(), progress_callback=None, should_cancel=None,
 ) -> ReportGroupAnalysisResult:
     """Build the analysis payload and expose Reports warnings and skips as diagnostics."""
+    from metroliza.analytics.group_analysis_service import (
+        LARGE_EXPORT_DISTRIBUTION_FIT_POLICY,
+        analysis_issues,
+        build_group_analysis_payload,
+        group_result,
+    )
+
     if prepared.has_unmatched_assignments:
         payload = _unmatched_assignments_payload(prepared.analysis_level, prepared.requested_scope)
         reason = payload['skip_reason']
+        payload['analysis_result'] = group_result(
+            requested_scope=prepared.requested_scope, effective_scope=None, level=prepared.analysis_level,
+            descriptors=group_descriptors, fit_policy=LARGE_EXPORT_DISTRIBUTION_FIT_POLICY,
+            options=None, skip=reason['code'],
+        )
         skip = ReportGroupAnalysisDiagnostic(
             reason['code'], reason['message'], (('requested_scope', prepared.requested_scope),),
         )
         _append_report_warnings(payload, prepared, (skip,), group_descriptors, alias_db_path, alias_connection)
         return ReportGroupAnalysisResult(payload, (skip,), skip)
-
-    from metroliza.analytics.group_analysis_service import (
-        LARGE_EXPORT_DISTRIBUTION_FIT_POLICY,
-        build_group_analysis_payload,
-    )
 
     payload = build_group_analysis_payload(
         prepared.measurements,
@@ -263,9 +270,12 @@ def run_report_group_analysis(
     skip = ReportGroupAnalysisDiagnostic(
         reason['code'], reason['message'], tuple(reason['diagnostics'].items()),
     ) if reason else None
+    result = ReportGroupAnalysisResult(payload, tuple(warnings), skip)
+    if 'analysis_result' in payload:
+        payload['analysis_result']['issues'] = analysis_issues(d.code for d in result.diagnostics)
     if warnings:
         _append_report_warnings(payload, prepared, warnings, group_descriptors, alias_db_path, alias_connection)
-    return ReportGroupAnalysisResult(payload, tuple(warnings), skip)
+    return result
 
 
 def analyze_report_groups(

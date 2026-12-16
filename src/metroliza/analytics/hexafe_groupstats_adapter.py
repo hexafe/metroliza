@@ -743,6 +743,28 @@ def _keep_emptied_groups(
     return sorted(combined, key=lambda row: order.get(str(row.get('group')), len(order)))
 
 
+def resolve_group_options(
+    *, alpha, correction_method, posthoc_method, include_effect_size_ci, ci_level,
+    ci_bootstrap_iterations, capability_benchmark, simulation_validation_iterations,
+    simulation_random_seed, backend, enable_rust_in_auto, distribution_diagnostics,
+):
+    """Resolve the same public options for the engine and its result identity."""
+    return dict(
+        alpha=float(alpha),
+        correction_method=_normalize_correction_method(correction_method),
+        posthoc_method=_normalize_posthoc_method(posthoc_method),
+        include_effect_size_ci=bool(include_effect_size_ci),
+        ci_level=float(ci_level),
+        ci_bootstrap_iterations=int(ci_bootstrap_iterations),
+        capability_benchmark=float(capability_benchmark),
+        simulation_validation_iterations=int(simulation_validation_iterations),
+        simulation_random_seed=int(simulation_random_seed),
+        backend=_normalize_backend(backend),
+        enable_rust_in_auto=bool(enable_rust_in_auto),
+        distribution_diagnostics=bool(distribution_diagnostics),
+    )
+
+
 def analyze_group_metric(
     metric_identity: str,
     grouped_values: Mapping[str, Sequence[Any]],
@@ -765,24 +787,18 @@ def analyze_group_metric(
 
     grouped_values, removed_values = _finite_grouped_values(grouped_values)
     normalized_spec_records = [_normalize_spec_record(record) for record in spec_records]
-    normalized_correction_method = _normalize_correction_method(correction_method)
-    normalized_posthoc_method = _normalize_posthoc_method(posthoc_method)
-    normalized_backend = _normalize_backend(backend)
     AnalysisConfig, analyze_metric, describe_correction_policy, format_correction_method = _load_engine()
-    config = AnalysisConfig(
-        alpha=float(alpha),
-        correction_method=normalized_correction_method,
-        posthoc_method=normalized_posthoc_method,
-        include_effect_size_ci=bool(include_effect_size_ci),
-        ci_level=float(ci_level),
-        ci_bootstrap_iterations=int(ci_bootstrap_iterations),
-        capability_benchmark=float(capability_benchmark),
-        simulation_validation_iterations=int(simulation_validation_iterations),
-        simulation_random_seed=int(simulation_random_seed),
-        backend=normalized_backend,
-        enable_rust_in_auto=bool(enable_rust_in_auto),
-        distribution_diagnostics=bool(distribution_diagnostics),
-    )
+    config = AnalysisConfig(**resolve_group_options(
+        alpha=alpha, correction_method=correction_method, posthoc_method=posthoc_method,
+        include_effect_size_ci=include_effect_size_ci, ci_level=ci_level,
+        ci_bootstrap_iterations=ci_bootstrap_iterations, capability_benchmark=capability_benchmark,
+        simulation_validation_iterations=simulation_validation_iterations,
+        simulation_random_seed=simulation_random_seed, backend=backend,
+        enable_rust_in_auto=enable_rust_in_auto, distribution_diagnostics=distribution_diagnostics,
+    ))
+    normalized_correction_method = config.correction_method
+    normalized_posthoc_method = config.posthoc_method
+    normalized_backend = config.backend
     result = analyze_metric(
         metric_identity,
         grouped_values,
@@ -868,4 +884,4 @@ def analyze_group_metric(
     }
 
 
-__all__ = ['analyze_group_metric']
+__all__ = ['analyze_group_metric', 'resolve_group_options']

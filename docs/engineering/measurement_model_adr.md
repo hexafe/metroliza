@@ -1,27 +1,47 @@
 # Measurement and analysis model
 
-**Status:** proposed for [#915](https://github.com/hexafe/metroliza/issues/915).
-Acceptance precedes migration of additional consumers.
+**Status** — Selected for the internal Python contract of [#915](https://github.com/hexafe/metroliza/issues/915).
+Formal ADR acceptance is pending. Before migrating another consumer, the
+product/architecture owner must review the decision and the #912 fixture below,
+record acceptance against the reviewed revision in #915 and update this status.
+No database migration, new replay format or change to published reports follows
+from introducing this projection.
 
-Keep the typed parser, storage and analysis boundaries separate. Use the
-existing representations at those boundaries and convert explicitly between
-them. DataFrames remain useful inside analytical implementations. SQLite rows
-retain the accepted database format.
+## Decision and migration map
 
-Two alternatives were considered. A shared DataFrame at every boundary would
-leave types, units and provenance implicit. Replacing the parser, storage and
-analysis models in one migration would tie unrelated version changes together
-and make existing database compatibility harder to verify. Explicit adapters let
-each contract evolve independently while keeping established formats readable.
+Use one typed representation per concept at each boundary. An adapter maps a
+source record to the next boundary while retaining the evidence needed to
+identify it. Keep DataFrames inside analytical implementations and SQLite rows
+in their existing format.
 
-| Boundary | Proposed canonical representation | Migration seam |
-| --- | --- | --- |
-| Source and parser output | [`ParseResultV2`](../../src/metroliza/parsing/parser_plugin_contracts.py), with parser provenance in `ParseMetaV2` and report identifiers in `ReportInfoV2` | The [V2 persistence adapter](../../src/metroliza/parsing/parse_result_v2_persistence.py) binds the inspected digest when it receives a `SourceInspectionContext` and builds the persisted report identity. It keeps row order, block identity, original tokens and line references. |
-| Persistent report and measurement | [`CanonicalReportMetadata`](../../src/metroliza/reports/report_metadata_models.py) and the [versioned Reports schema](../../src/metroliza/reports/report_schema.py) | Repository queries project stored rows to a named analysis input. Tolerances and status codes remain distinct from measurement availability. |
-| Selection and configuration | [`FilterState`](../../src/metroliza/shared/filter_state.py), stable [Reports grouping rules](../../src/metroliza/reports/report_grouping_rules.py), and [`ExportRequest`](../../src/metroliza/exporting/contracts.py) | `FilterState` and `ExportRequest` are in-memory contracts. Reuse the versioned [filter presets](../../src/metroliza/ui/report_filter_presets.py), [grouping presets](../../src/metroliza/reports/report_grouping_rules.py) and [recipe definitions](../../src/metroliza/recipes/contracts.py) for persistence. Resolve Reports rule membership at report level before computing statistics on eligible rows. |
-| Analytical result and reports | The payload from [`build_group_analysis_payload`](../../src/metroliza/analytics/group_analysis_service.py) and [`ReportExportScope`](../../src/metroliza/exporting/report_export_context.py) | Project structured results and provenance into GUI, workbook and dashboard views under [#917](https://github.com/hexafe/metroliza/issues/917), [#933](https://github.com/hexafe/metroliza/issues/933) and [#934](https://github.com/hexafe/metroliza/issues/934). |
+### Alternatives considered
 
-The first typed analysis input should distinguish a finite value, an absent
+**A shared DataFrame at every boundary.** This would simplify some analytical
+calls, but a column name and inferred dtype cannot establish the source unit,
+the difference between invalid and missing readings, or which occurrence was
+selected. Every consumer would have to reconstruct those rules.
+
+**One replacement model for parsing, storage and analysis.** A single class
+would remove several adapters. It would also tie changes in parser evidence
+to SQLite migrations and report compatibility. The existing contracts can
+instead evolve at separate rates, with each adapter tested against its inputs.
+
+### Canonical representations and migration seams
+
+| Concept | Canonical representation and migration seam |
+| --- | --- |
+| Source occurrence | [`SourceInspectionContext`](../../src/metroliza/parsing/source_inspection.py) binds inspected bytes. The [V2 adapter](../../src/metroliza/parsing/parse_result_v2_persistence.py) verifies the digest when supplied. Preserve ordered occurrences even for identical bytes. |
+| Parser output and provenance | [`ParseResultV2`](../../src/metroliza/parsing/parser_plugin_contracts.py) carries `ParseMetaV2` (plugin ID/version, template and parse time), `ReportInfoV2`, ordered blocks, tokens and line references. |
+| Report metadata | [`CanonicalReportMetadata`](../../src/metroliza/reports/report_metadata_models.py) holds selected fields, with `MetadataCandidate` evidence in the [Reports schema](../../src/metroliza/reports/report_schema.py). |
+| Characteristic and sample | `MeasurementBlockV2.header_normalized` and `MeasurementV2.axis_code` project to header and axis. Keep the original header for display. Resolve aliases within the reference before analysis. Identify samples within the report occurrence by sample number, with optional report date/time and stored row order. |
+| Observation, availability and exclusion | [`ReportMeasurementSelection`](../../src/metroliza/reports/report_measurement_selection.py) joins the snapshot-local report and measurement IDs to source identity, source state, unit, current value, tolerance status and selection reason. Use `row_order` then measurement ID. |
+| Requested selection and grouping rationale | [`FilterState`](../../src/metroliza/shared/filter_state.py) and ordered [`ReportGroupRule`](../../src/metroliza/reports/report_grouping_rules.py) predicates define selection and assignment. Resolve at report level. [`GroupDescriptor`](../../src/metroliza/shared/grouping_labels.py) identifies each effective group by ID and role, retaining label and color for display. Legacy manual assignments use their snapshot group keys. |
+| Effective analytical configuration | [`GroupAnalysisConfiguration`](../../src/metroliza/analytics/group_analysis_result.py) identifies the method, options and scope. Keep the existing versioned [filter presets](../../src/metroliza/ui/report_filter_presets.py), grouping presets and [recipes](../../src/metroliza/recipes/contracts.py) as persistence formats for their respective inputs. |
+| Validation and warnings | `AnalysisIssue` has code, severity and recovery. The containing run, metric, group or pair supplies context. Parser `ParseWarning` and `ParseError` and metadata `MetadataWarning` retain their source field and detail locally. A parse error blocks that import, a warning requires review. |
+| Statistical results | `GroupAnalysisResult` contains ordered `GroupMetricResult` records with `GroupStatistics`, `AssumptionCheck`, `OmnibusComparison` and `PairComparison`. Project from the actual engine run once. |
+| Report context | [`ReportExportScope`](../../src/metroliza/exporting/report_export_context.py) freezes population, presentation metadata and rendered warnings from the [export request](../../src/metroliza/exporting/contracts.py) and snapshot. Existing workbook and dashboard projections continue to read the compatibility payload. |
+
+The typed analysis input distinguishes a finite value, an absent
 source value and a present value that failed validation. The decision for
 [#912](https://github.com/hexafe/metroliza/issues/912) retains both unavailable
 states in the measurement records. The generic V2 persistence adapter accepts an
@@ -34,7 +54,7 @@ the field remain unclassified. The field describes the imported source value;
 the current numeric value can be edited separately.
 
 The existing tolerance status of `ok`, `nok` or `unknown` keeps its own meaning.
-Selection also keeps its own meaning. Record a row excluded by selection with a
+Selection also keeps its own meaning. The selection records an excluded row with a
 reason, distinct from the existing metric-level `metric_excluded` comparability
 status.
 
@@ -57,13 +77,12 @@ objects that lack the field. The `meas` column still holds `10.02` in the exampl
 The change uses the existing SQLite schema and leaves source digest binding,
 tolerance outcomes, current value edits and row selection independent of the unit.
 
-Treat the stored label as source evidence. A future typed analysis consumer must
-establish compatible units before combining or converting observations from
-different sources. The unit vocabulary, aliases, conversion precision and handling
-of unknown or incompatible units in comparison results are open. This slice
-carries unit provenance through the supported parser write path. The current
-Reports query, workbook, dashboard and statistical calculations continue to use
-the accepted #912 projection.
+Keep unit labels verbatim. No implicit conversion, alias expansion or
+inference from magnitude is permitted. A new unit-aware comparison must
+establish compatibility before pooling values. Unknown or different units
+require exclusion or explicit validation. [Baseline comparison](../../src/metroliza/analytics/baseline_comparison.py)
+already requires exclusion for a changed unit. Existing Reports calculations
+retain the #912 numeric population and make no unit compatibility claim.
 
 In the current Reports schema, Modify Database accepts a numeric `MEAS` correction
 in the existing row context. The edit service passes the numeric value to the
@@ -206,45 +225,97 @@ Resolve the following before approving wider migration under #915.
 - Define the edited unit and conversion provenance before supporting unit changes or cross-unit corrections.
 - Validate the proposed analysis-run identity and version rules before adopting a
   persisted run format.
-- Define report-ready result fields for values, warnings, assumptions, validation
-  severity and recoverability. Specify error and version mapping at the Python and
-  Rust boundary, with deterministic order and parity on the accepted fixture.
 
-## Proposed Group Analysis diagnostics for the reference fixture
+## Group Analysis result v1
 
-Use the committed #912/#1089 synthetic Reports journey as the first acceptance
-case for an internal Python projection. The X filter selects five rows. Two
-`REF-SHARED` readings (`10.01` and `10.07`) feed the reference chart, and `9.94`
-feeds the chart for the report without a reference. SQLite retains `missing`
-and `invalid` as distinct source states with `NULL` values. The Y row is outside
-the selection. Group Analysis uses the two finite `REF-SHARED` readings, with
-one observation each in Batch A and Batch B. The omission of the report without
-a reference already has an export warning. [Fixture inputs](../../src/metroliza/app/release_smoke.py#L28-L47) [Stored source states](../../src/metroliza/app/release_smoke.py#L68-L97) [Selection and grouping](../../tests/test_1089_acceptance_analytics.py#L222-L258) [Chart assertions](../../tests/test_1089_acceptance_analytics.py#L133-L165) [Publication assertions](../../tests/test_1089_acceptance_analytics.py#L273-L334) [Reference omission](../../src/metroliza/exporting/report_group_analysis.py#L107-L118)
+Read `payload["analysis_result"]` from
+[`build_group_analysis_payload`](../../src/metroliza/analytics/group_analysis_service.py).
+[`run_report_group_analysis`](../../src/metroliza/exporting/report_group_analysis.py)
+also includes Reports-level issues such as missing reference metadata. The
+[typed schema](../../src/metroliza/analytics/group_analysis_result.py) uses
+ordinary JSON values and requires no Qt, worksheet or engine objects.
 
-| Existing evidence | Proposed mapping and acceptance check |
-| --- | --- |
-| `readiness.runnable`, `effective_scope`, `skip_reason`, `status`, `diagnostics.execution_status` | Keep `True`, `single_reference`, `None`, `ready` and `ran` for this fixture. A readiness skip uses `skipped` and its `skip_reason.code`. The low sample size limits a pairwise result within a completed run. [Readiness](../../src/metroliza/analytics/group_analysis_service.py#L1568-L1647) [Skipped result](../../src/metroliza/analytics/group_analysis_service.py#L1967-L1992) [Ready result](../../src/metroliza/analytics/group_analysis_service.py#L2112-L2139) |
-| `metric`, `spec_status`, `descriptive_stats` and `pairwise_rows` | For `SMOKE FEATURE - X`, keep `EXACT_MATCH` for the shared specification and retain `n` and `mean` for Batch A (`1`, `10.01`) and Batch B (`1`, `10.07`). The pair has `n_a = n_b = 1`, `delta_mean = -0.06`, `test_used = insufficient_n`, and `None` for `p_value`, `adjusted_p_value` and `effect_size`. Preserve `LOW N` as the existing display flag. An unavailable number stays empty in presentation. [Pairwise fields](../../src/metroliza/analytics/group_analysis_service.py#L975-L1039) [Metric fields](../../src/metroliza/analytics/group_analysis_service.py#L1831-L1869) [Published pair](../../tests/test_1089_acceptance_analytics.py#L308-L316) |
-| Structured assumption outcomes and warnings | Use the assumption check status and nullable `p_value` where the analytical source supplies them. The Python `group_stats_tests` helper's control for these inputs yields `normality` status `skipped_n_lt_3` for both groups, with `p_value` and `passed` both `None`, and `selection_mode = unavailable` with `contains_group_with_n_lt_2`. Its `variance_homogeneity` can carry `status = failed` with a null p-value. Interpret evidence of heterogeneity only when a check computed a p-value. These are helper fields. The Group Analysis service gets its metric results from the engine adapter. [Python helper](../../src/metroliza/analytics/group_stats_tests.py#L149-L230) [Engine adapter](../../src/metroliza/analytics/hexafe_groupstats_adapter.py#L678-L695) |
-| Reason, severity and recovery | Use the `MetadataWarning` severity vocabulary `info`, `warning`, `error`. On the pair, use `insufficient_n` from `test_used` and `warnings` as one `warning`. Keep the descriptive values usable and leave inference unavailable for these inputs. Retry the pair only when both groups have at least two finite eligible observations. On a group assumption check, `skipped_n_lt_3` is `info` and needs at least three eligible observations before Shapiro–Wilk can check it. These thresholds permit re-evaluation. Other assumptions can still limit the result. [Severity precedent](../../src/metroliza/reports/report_metadata_models.py#L70-L76) [Severity names](../../src/metroliza/reports/report_schema.py#L49) [Pairwise threshold](../../src/metroliza/analytics/comparison_stats.py#L387-L394) [Normality threshold](../../src/metroliza/analytics/group_stats_tests.py#L70-L82) |
+- `configuration_id` is the lowercase SHA-256 of `configuration` encoded with
+  Python `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)`
+  and ASCII. Method `reports.group_analysis` version 1 binds the installed
+  `hexafe_groupstats.__version__` as `engine_version`, requested and
+  effective scope, level, ordered group IDs and roles, eligible metric set,
+  fit policy and [resolved engine options](../../src/metroliza/analytics/hexafe_groupstats_adapter.py)
+  including alpha, correction, CI, simulation seed and requested backend.
+  Chart inclusion, palette and output path stay outside this identity.
+  The actual backend belongs to the metric. A grouping mismatch stops before
+  resolution and records null effective scope and options.
+- `input_digest` identifies data separately from the configuration. SHA-256
+  starts with the same compact JSON encoding of the array
+  `[canonical metric name, specification status, ordered field names]`.
+  Keep only present columns, in this order — `REPORT_ID`, `MEASUREMENT_ID`,
+  `PARSER_ID`, `REFERENCE`, `SAMPLE_NUMBER`, `HEADER`, `AX`, `ROW_ORDER`,
+  `SOURCE_IDENTITY`, `SOURCE_UNIT`, `MEAS`, `LSL`, `NOMINAL`, `USL`.
+  Stream finite eligible occurrences in projection order, including duplicates.
+  Each tuple starts with the resolved group key followed by those field values.
+  Non-SQL callers may supply unsupported scalars such as decimal sample
+  numbers. Convert those scalars to text before encoding.
+  Encode lists of up to 256 entries with Python `marshal.dumps(batch, 2)`
+  to retain scalar types and nulls without encoding object sharing. Only the
+  digest survives. These local bytes are never loaded or used as a replay format.
+- The [Reports group query](../../src/metroliza/reports/report_query_service.py)
+  joins the selected measurement and report IDs to the stored file identity
+  (`source_files.sha256`) and verbatim text `source_unit` in
+  `report_measurements.raw_measurement_json` in the same read. Missing joins,
+  malformed JSON or a non-text unit yield null for the affected evidence.
+  The grouped export snapshot and database CLI keep these fields private.
+  The raw worksheet and public CLI measurement shape stay unchanged. Custom
+  selections and inline jobs may lack these columns. A digest cannot establish
+  unit compatibility or authorize replay. The proposed persisted request above
+  requires more evidence.
+- Read `status`, run `issues`, `excluded_measurements` and `skipped_metrics`
+  before reading the ordered `metrics`. A readiness skip has no metric results.
+  A completed run can omit individual metrics. Exclusion counts describe
+  current numeric eligibility. Options and nested exclusion counts are copied
+  so edits to the compatibility payload cannot change the result. Use the
+  typed selection for imported states.
+- Keep service metric order and descriptor order, falling back to ordered
+  group keys. Sort pairs by lower then higher rank while preserving the
+  evaluated orientation, signed difference and unrounded probabilities.
+  Interpret unavailable quantities as null. A variance status of `failed`
+  without a computed p-value leaves `passed` null. Use the engine's actual
+  checks and selection mode. No second statistical test is run.
+- Within each subject, order distinct codes lexically. `info` marks a
+  small-sample normality skip, `warning` a limitation, and `error` a failed
+  test or input mismatch. Recovery names the condition for re-evaluation.
+  `review_inputs` requires inspection before retry. Exception detail stays
+  internal. Only known codes are exposed. Only `test_error` and `posthoc_error`
+  accept engine error details. Unrecognized text, including a metric name
+  followed by a removal warning, becomes `engine_warning`. A skip or warning
+  never supplies a substitute number.
+- Decode schema 1 only. Reject an unknown schema until a lossless adapter
+  exists. Bump the method version for changes to eligibility, calculation
+  or effective defaults, independently of changes to the result shape.
+  The measurement chart method in `ReportExportScope` has its own version.
 
-Put run-level diagnostics first, followed by diagnostics in the service's
-canonical metric order. Use the resolved group order and stable group IDs where
-supplied. For legacy inputs keep the service's ordered group keys. Within a
-metric, put group checks before pairs. Sort pairs by lower group rank, then
-higher rank, preserving the evaluated orientation and signed estimate. Within
-each subject sort reason codes lexically and emit each once. Use
-`diagnostics.warning_summary` for the existing rendered summary and skip counts.
-`ReportExportScope` projects presentation entries and bounded warning strings
-for output. [Metric order](../../src/metroliza/analytics/group_analysis_service.py#L2028-L2043) [Group keys](../../src/metroliza/analytics/group_analysis_service.py#L1680-L1684) [Group IDs](../../src/metroliza/analytics/group_analysis_service.py#L1762-L1777) [Diagnostics](../../src/metroliza/analytics/group_analysis_service.py#L1405-L1445) [Presentation](../../src/metroliza/exporting/report_export_context.py#L115-L154)
+The [reference regression](../../tests/test_group_analysis_result.py) imports
+the [#912 synthetic Reports fixture](../../tests/report_analysis_fixtures.py)
+and filters axis X. Five rows remain. Two have unavailable readings and
+one lacks a reference. Batch A and B contribute one reading each to
+`SMOKE FEATURE - X` at `REF-SHARED`. The result is ready with means 10.01
+and 10.07. Each normality check has status `skipped_n_lt_3` and recovery
+`at_least_3_per_group`. The following excerpt shows the pair before display
+rounding. Both groups need at least two finite eligible observations to retry.
 
-Bind diagnostics in Python to the analytical request's stable method identity,
-semantic version and resolved analytical options, using the proposed analysis-run
-identity above. Retain the engine's `method_family` and `test_used` as evidence
-of the result path. The current Reports scope's `Analysis method` label and
-version `1` describe measurement chart aggregation. Keep those presentation
-fields separate from the pairwise method identity. Record backend and build
-information as execution provenance when comparing parity. [Pairwise method fields](../../src/metroliza/analytics/hexafe_groupstats_adapter.py#L450-L469) [Reports scope method](../../src/metroliza/exporting/report_export_context.py#L138-L154)
+```json
+{
+  "group_a": "Batch A", "group_b": "Batch B", "n_a": 1, "n_b": 1,
+  "delta_mean": -0.0600000000000005, "test_used": "insufficient_n",
+  "p_value": null, "adjusted_p_value": null, "effect_size": null,
+  "issues": [{"code": "insufficient_n", "severity": "warning", "recovery": "at_least_2_per_group"}]
+}
+```
+
+The [publication journey](../../tests/test_1089_acceptance_analytics.py)
+retains the two chart populations of size two and one. The pair keeps its
+existing low-sample display and empty inference cells.
+
+## Native boundary and separate qualification
 
 At the native boundary, the Rust group coercer reads a `float64` vector or
 applies Python `float()` semantics to each element. Scalar `TypeError` and
@@ -253,7 +324,7 @@ The helper drops `NaN`, and Reports separately admits only finite `MEAS` values.
 The bridge raises `RuntimeError` for a forced, unavailable native backend, and
 the Python preprocessing caller has a defensive fallback. Derive a report
 reason from the actual condition after fallback and eligibility checks. Keep
-the helper's `test_error:<exception text>` diagnostic internal. [Rust coercion](../../src/metroliza/native/group_stats_coercion/src/lib.rs#L6-L46) [Python bridge](../../src/metroliza/native_bridges/group_stats_native.py#L29-L71) [Fallback](../../src/metroliza/analytics/group_stats_tests.py#L28-L57) [Finite eligibility](../../src/metroliza/analytics/group_analysis_service.py#L1517-L1565) [Exception string](../../src/metroliza/analytics/group_stats_tests.py#L270-L275)
+the helper's `test_error:<exception text>` diagnostic internal. [Rust coercion](../../src/metroliza/native/group_stats_coercion/src/lib.rs) [Python bridge](../../src/metroliza/native_bridges/group_stats_native.py) [Fallback](../../src/metroliza/analytics/group_stats_tests.py) [Finite eligibility](../../src/metroliza/analytics/group_analysis_service.py) [Exception string](../../src/metroliza/analytics/group_stats_tests.py)
 
 The distribution fit bridges supply optional fitted parameters and numerical
 primitives, including NLL, AIC, BIC and AD/KS statistics. Candidate flags describe
@@ -264,12 +335,12 @@ assigning a reason. Apply the existing Python fallback and map any remaining
 unavailable value from the resulting condition. Keep raw flags, native candidate
 names and exception text internal. Python's fit service handles candidate
 selection and exits early for fewer than three observations in this fixture.
-Severity and recovery for other conditions need their own evidence. [Candidate bridge](../../src/metroliza/native_bridges/distribution_fit_candidate_native.py#L84-L92) [Unavailable kernel](../../src/metroliza/native_bridges/distribution_fit_candidate_native.py#L178-L193) [Parameter fallback](../../src/metroliza/native_bridges/distribution_fit_candidate_native.py#L260-L310) [Rust metrics](../../src/metroliza/native/distribution_fit_ad/src/lib.rs#L1476-L1527) [Python metrics fallback](../../src/metroliza/analytics/distribution_fit_service.py#L675-L724) [Fit sample gate](../../src/metroliza/analytics/distribution_fit_service.py#L1105-L1110) [Python selection](../../src/metroliza/analytics/distribution_fit_service.py#L1183-L1210)
+Severity and recovery for other conditions need their own evidence. [Candidate bridge](../../src/metroliza/native_bridges/distribution_fit_candidate_native.py) [Unavailable kernel](../../src/metroliza/native_bridges/distribution_fit_candidate_native.py) [Parameter fallback](../../src/metroliza/native_bridges/distribution_fit_candidate_native.py) [Rust metrics](../../src/metroliza/native/distribution_fit_ad/src/lib.rs) [Python metrics fallback](../../src/metroliza/analytics/distribution_fit_service.py) [Fit sample gate](../../src/metroliza/analytics/distribution_fit_service.py) [Python selection](../../src/metroliza/analytics/distribution_fit_service.py)
 
-Approval of this projection and compiled Python/Rust parity remain pending.
+Compiled Python/Rust parity remains pending.
 Compare the same fixture in confirmed Python and compiled runs for exact status,
 reason codes, severity, recovery, row identity, ordering and unavailable values.
 Use the fixture's numeric tolerance for finite values. Cover each reached native
 boundary with confirmed backend execution. This low-sample fixture exits before
 candidate fitting, so separate synthetic cases are needed to verify that
-boundary. [Fixture tolerance](../../tests/test_1089_acceptance_analytics.py#L133-L165) [Native qualification](../project/architecture.md#8-native-architecture)
+boundary. [Fixture tolerance](../../tests/test_1089_acceptance_analytics.py) [Native qualification](../project/architecture.md#8-native-architecture)

@@ -28,7 +28,13 @@ import numpy as np
 from metroliza.shared.extension_interfaces import AnalysisRequest, analyze
 
 from metroliza.analytics.grouping_labels import GroupDescriptor, normalize_default_group_label, normalize_group_labels
-from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric
+from metroliza.analytics.group_analysis_result import (
+    analysis_issues as analysis_issues,
+    group_result,
+    project_group_metric,
+    resolve_distribution_fit_policy,
+)
+from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric, resolve_group_options
 from metroliza.analytics.row_table import RowTable, coerce_to_row_table
 from metroliza.reports.characteristic_alias_service import resolve_characteristic_aliases_bulk
 
@@ -2194,6 +2200,13 @@ def _assemble_metric_payload(
     return metric_payload
 
 
+def _freeze_eligible_metrics(eligible_metrics):
+    """Share one selection across readiness, exclusions, filtering and result identity."""
+    if eligible_metrics is None:
+        return None
+    return frozenset(name for value in eligible_metrics if (name := str(value).strip()))
+
+
 def build_group_analysis_payload(
     grouped_df,
     *,
@@ -2232,6 +2245,7 @@ def build_group_analysis_payload(
     group_index = {group.label: (rank, group.group_id) for rank, group in enumerate(group_descriptors)}
     provenance = {'group_descriptors': group_descriptors} if group_descriptors else {}
     grouped_table = _filter_known_reference_rows(grouped_df)
+    eligible_metrics = _freeze_eligible_metrics(eligible_metrics)
 
     _check_cancelled(should_cancel=should_cancel, cancel_check=cancel_check)
     _emit_progress(progress_callback, 'Preparing Group Analysis...')
@@ -2258,6 +2272,20 @@ def build_group_analysis_payload(
     else:
         group_count = 0
 
+    distribution_fit_policy = resolve_distribution_fit_policy(distribution_fit_policy)
+    options = resolve_group_options(
+        alpha=alpha, correction_method=correction_method, posthoc_method=posthoc_method,
+        include_effect_size_ci=include_effect_size_ci, ci_level=ci_level,
+        ci_bootstrap_iterations=ci_bootstrap_iterations, capability_benchmark=capability_benchmark,
+        simulation_validation_iterations=simulation_validation_iterations,
+        simulation_random_seed=simulation_random_seed, backend=backend,
+        enable_rust_in_auto=enable_rust_in_auto, distribution_diagnostics=distribution_diagnostics,
+    )
+    result_settings = dict(
+        requested_scope=requested_scope, effective_scope=effective_scope, level=normalized_level,
+        descriptors=group_descriptors, eligible_metrics=eligible_metrics, fit_policy=distribution_fit_policy,
+        options=options,
+    )
     if not readiness['runnable']:
         _emit_progress(progress_callback, 'Group Analysis skipped.')
         diagnostics = build_group_analysis_diagnostics_payload(
@@ -2276,6 +2304,7 @@ def build_group_analysis_payload(
         )
         return {
             **provenance,
+            'analysis_result': group_result(**result_settings, skip=readiness['skip_reason']['code']),
             'status': 'skipped',
             'analysis_level': normalized_level,
             'readiness': readiness,
@@ -2316,8 +2345,7 @@ def build_group_analysis_payload(
     metric_frame = _filter_table(metric_frame, lambda row: bool(row.get(metric_column)))
 
     if eligible_metrics is not None:
-        allowed = {str(value).strip() for value in eligible_metrics if str(value).strip()}
-        metric_frame = _filter_table(metric_frame, lambda row: row.get(metric_column) in allowed)
+        metric_frame = _filter_table(metric_frame, lambda row: row.get(metric_column) in eligible_metrics)
 
     group_count = int(_nunique(_column_values(metric_frame, 'GROUP'), dropna=True))
     unmatched_metrics_summary = _build_unmatched_metrics_summary(
@@ -2330,6 +2358,7 @@ def build_group_analysis_payload(
     if effective_scope == 'multi_reference' and reference_column is not None:
         grouping_columns.append(reference_column)
 
+    result_metrics = []
     distribution_fit_cache = {}
     metric_groups = list(_group_table(metric_frame, grouping_columns, sort=True))
     total_metrics = len(metric_groups)
@@ -2358,18 +2387,7 @@ def build_group_analysis_payload(
             reference_column=reference_column,
             spec_columns=spec_columns,
             analysis_level=analysis_level,
-            alpha=alpha,
-            correction_method=correction_method,
-            posthoc_method=posthoc_method,
-            include_effect_size_ci=include_effect_size_ci,
-            ci_level=ci_level,
-            ci_bootstrap_iterations=ci_bootstrap_iterations,
-            capability_benchmark=capability_benchmark,
-            simulation_validation_iterations=simulation_validation_iterations,
-            simulation_random_seed=simulation_random_seed,
-            backend=backend,
-            enable_rust_in_auto=enable_rust_in_auto,
-            distribution_diagnostics=distribution_diagnostics,
+            **options,
         )
         _check_cancelled(should_cancel=should_cancel, cancel_check=cancel_check)
         if not metric_partition['analysis_policy']['include_metric']:
@@ -2420,6 +2438,7 @@ def build_group_analysis_payload(
                 group_index=group_index,
             )
         )
+        result_metrics.append(project_group_metric(metric_rows_df, metric_partition, metrics[-1]))
         _emit_progress(progress_callback, f'Completed metric {metric_index}/{total_metrics}: {metric_identity}')
 
     _check_cancelled(should_cancel=should_cancel, cancel_check=cancel_check)
@@ -2447,6 +2466,9 @@ def build_group_analysis_payload(
 
     return {
         **provenance,
+        'analysis_result': group_result(
+            **result_settings, metrics=result_metrics, skipped=skipped_metrics, excluded=excluded_measurements,
+        ),
         'status': 'ready',
         'analysis_level': normalized_level,
         'readiness': readiness,
