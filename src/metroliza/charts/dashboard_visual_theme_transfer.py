@@ -66,7 +66,13 @@ def _portable_visuals(settings: Mapping[str, Any]) -> dict[str, Any]:
         }
         for key in ("lsl", "usl", "nominal")
     }
-    portable["stat_lines"] = {key: settings["stat_lines"][key] for key in ("accent_by_stat", "width")}
+    portable["stat_lines"] = {
+        key: settings["stat_lines"][key]
+        for key in ("accent_by_stat", "width", "global_color", "opacity")
+        if key in settings["stat_lines"]
+    }
+    if "marker_opacity" in settings:
+        portable["marker_opacity"] = settings["marker_opacity"]
     return portable
 
 
@@ -98,6 +104,8 @@ def _same_visual_values(value: Any, normalized: Any) -> bool:
 def _validate_dialog_styles(settings: Mapping[str, Any]) -> None:
     references = settings["reference_lines"].values()
     colors = [settings["anchor_color"], *settings["palette"]]
+    if "global_color" in settings["stat_lines"]:
+        colors.append(settings["stat_lines"]["global_color"])
     colors.extend(style["color"] for style in references)
     for role in ("population_baseline", "comparison_focus"):
         colors.extend(
@@ -135,7 +143,7 @@ def _apply_portable_palette(settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def _validated_visuals(settings: Any) -> dict[str, Any]:
-    if not isinstance(settings, dict) or settings.keys() != set(_V1_VISUAL_FIELDS):
+    if not isinstance(settings, dict) or settings.keys() - {"marker_opacity"} != set(_V1_VISUAL_FIELDS):
         raise ValueError(_INVALID_SETTINGS)
     # Validate explicit swatches independently of the current recipe's defaults.
     try:
