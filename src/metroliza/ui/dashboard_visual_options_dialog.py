@@ -282,6 +282,9 @@ class DashboardVisualOptionsDialog(QDialog):
     def visual_settings(self) -> dict[str, Any]:
         """Return normalized settings represented by the current controls."""
 
+        return normalize_dashboard_visual_settings(self._control_settings())
+
+    def _control_settings(self) -> dict[str, Any]:
         settings = default_dashboard_visual_settings()
         settings.pop("color_source", None)
         settings["theme_id"] = str(self.theme_combo.currentData() or "")
@@ -296,7 +299,10 @@ class DashboardVisualOptionsDialog(QDialog):
         settings["gradient_spread"] = str(self.gradient_spread_combo.currentData() or "normal")
         settings["distinguish"] = str(self.distinguish_combo.currentData() or "when_similar")
         settings["marker_size"] = self.marker_size_spin.value()
+        if "marker_opacity" in self._loaded_settings:
+            settings["marker_opacity"] = self._loaded_settings["marker_opacity"]
         settings["stat_lines"] = {
+            **self._loaded_settings["stat_lines"],
             "accent_by_stat": self.stat_accent_combo.currentData() == "accent",
             "width": self.stat_width_spin.value(),
         }
@@ -340,7 +346,7 @@ class DashboardVisualOptionsDialog(QDialog):
                 "opacity": self._reference_line_opacity("nominal"),
             },
         }
-        return normalize_dashboard_visual_settings(settings)
+        return settings
 
     def accept(self) -> None:
         self._settings = self.visual_settings()
@@ -455,7 +461,7 @@ class DashboardVisualOptionsDialog(QDialog):
         self.palette_mode_combo = self._combo(_PALETTE_MODE_ITEMS)
         self.gradient_spread_combo = self._combo(_SPREAD_ITEMS)
         self.anchor_color_button = self._color_button("#facc15")
-        self.palette_preset_combo.currentIndexChanged.connect(self._handle_palette_preset_changed)
+        self.palette_preset_combo.currentIndexChanged.connect(self._handle_control_changed)
         self.palette_mode_combo.currentIndexChanged.connect(self._handle_control_changed)
         self.gradient_spread_combo.currentIndexChanged.connect(self._handle_control_changed)
         self.anchor_color_button.clicked.connect(lambda: self._choose_color(self.anchor_color_button))
@@ -726,6 +732,9 @@ class DashboardVisualOptionsDialog(QDialog):
             self._sync_custom_controls()
 
     def _populate_from_settings_unchecked(self, settings: Mapping[str, Any]) -> None:
+        # Qt has already changed the combo when currentIndexChanged fires.
+        # Keep the source recipe independently of the newly selected item.
+        self._loaded_settings = settings
         self._series_overrides = dict(settings.get("series_overrides") or {})
         self._stat_line_overrides = dict(settings.get("stat_line_overrides") or {})
         self._population_baseline = dict(settings.get("population_baseline") or {})
@@ -823,7 +832,7 @@ class DashboardVisualOptionsDialog(QDialog):
         if self._populating_controls:
             return
         preset = str(self.preset_combo.currentData() or "auto")
-        settings = dashboard_visual_recipe_settings(preset, base=self.visual_settings())
+        settings = dashboard_visual_recipe_settings(preset, base=self._loaded_settings)
         self._prefer_resolved_selection_style = True
         try:
             self._populate_from_settings(settings)
@@ -1076,14 +1085,6 @@ class DashboardVisualOptionsDialog(QDialog):
         self.theme_name_edit.clear()
         self._handle_control_changed()
 
-    def _handle_palette_preset_changed(self, *_args) -> None:
-        if self._populating_controls:
-            return
-        self.preset_combo.blockSignals(True)
-        self._set_combo_data(self.preset_combo, "custom")
-        self.preset_combo.blockSignals(False)
-        self._handle_control_changed()
-
     def _mark_custom_from_element_controls(self, *, edited_width: float | None = None) -> None:
         if self._updating_selection_controls:
             return
@@ -1100,15 +1101,7 @@ class DashboardVisualOptionsDialog(QDialog):
         if self.preset_combo.currentData() == "custom":
             return
         selected_target = dict(self._selected_target) if self._selected_target else None
-        base_settings = self.visual_settings()
-        effective_palette = dashboard_visual_swatch_palette(
-            base_settings,
-            count=max(6, len(self._preview_series_labels)),
-        )
-        settings = dashboard_visual_recipe_settings("custom", base=base_settings)
-        settings["palette_preset"] = "custom"
-        settings["palette_mode"] = "fixed"
-        settings["palette"] = effective_palette
+        settings = self._custom_settings_from_controls()
         if reload_selection_controls:
             self._populate_from_settings(settings)
         else:
@@ -1120,6 +1113,33 @@ class DashboardVisualOptionsDialog(QDialog):
             self._sync_custom_controls()
         self._selected_target = selected_target
         self._populate_element_combo()
+
+    def _custom_settings_from_controls(self) -> dict[str, Any]:
+        source = self._loaded_settings
+        current = self._control_settings()
+        settings = self._editable_selection_settings(source)
+        # Only the user's changes should supersede the resolved presentation.
+        for key in ("theme_name", "marker_size", "distinguish", "palette_mode", "palette_preset"):
+            if current[key] != source[key]:
+                settings[key] = current[key]
+        settings["stat_lines"].update(current["stat_lines"])
+        for key, line in current["reference_lines"].items():
+            for field, value in line.items():
+                if value != source["reference_lines"][key].get(field):
+                    settings["reference_lines"][key][field] = value
+        return normalize_dashboard_visual_settings(settings)
+
+    def _editable_selection_settings(self, source: Mapping[str, Any]) -> dict[str, Any]:
+        # A standalone selection can arrive before a preview is rendered.
+        # Honor a trace explicitly styled with the portable swatches in that case.
+        target = self._selected_target or {}
+        if not self._preview_targets and target.get("role") == "series":
+            style = target.get("style")
+            if isinstance(style, Mapping) and style.get("color") in (
+                source["population_baseline"].get("color", ""), *source["palette"],
+            ):
+                source = {**source, "recipe": "custom", "preset": "custom"}
+        return dashboard_visual_recipe_settings("custom", base=source)
 
     def _extract_visual_targets(self, spec: Mapping[str, Any] | None) -> list[dict[str, Any]]:
         if not isinstance(spec, Mapping):
@@ -1417,9 +1437,10 @@ class DashboardVisualOptionsDialog(QDialog):
     def _selected_element_style(self, target: Mapping[str, Any]) -> dict[str, Any]:
         role = str(target.get("role") or "")
         trace_style = target.get("style") if isinstance(target.get("style"), Mapping) else {}
+        settings = self._editable_selection_settings(self.visual_settings())
         if role == "reference":
             key = str(target.get("key") or "").casefold()
-            reference = self.visual_settings()["reference_lines"].get(key, {})
+            reference = settings["reference_lines"].get(key, {})
             style = dict(reference)
             style.setdefault("color", trace_style.get("color") or "#245a5a")
             style.setdefault("opacity", trace_style.get("opacity") or 1.0)
@@ -1429,7 +1450,6 @@ class DashboardVisualOptionsDialog(QDialog):
         if role == "stat":
             key = self._stat_override_key(target)
             style = dict(self._stat_line_overrides.get(key) or {})
-            settings = self.visual_settings()
             style.setdefault("width", settings["stat_lines"]["width"])
             style.setdefault("dash", trace_style.get("dash") or "solid")
             style.setdefault("opacity", trace_style.get("opacity") or 1.0)
@@ -1440,13 +1460,13 @@ class DashboardVisualOptionsDialog(QDialog):
             return style
         label = str(target.get("label") or "")
         if role == "series" and _is_population_preview_label(label, self._population_baseline):
-            style = dict(self._population_baseline)
+            style = dict(settings["population_baseline"])
             resolved_style = self._resolved_preview_series_style(label, target)
             raw_opacity = style.get("opacity")
             trace_opacity = trace_style.get("opacity")
             if isinstance(raw_opacity, Mapping):
                 chart_kind = self._selected_target_chart_kind(target)
-                mapped_opacity = raw_opacity.get(chart_kind)
+                mapped_opacity = raw_opacity.get(chart_kind, raw_opacity.get("default"))
                 if mapped_opacity is None:
                     mapped_opacity = raw_opacity.get("grouped_histogram")
                 if mapped_opacity is None:
@@ -1467,7 +1487,6 @@ class DashboardVisualOptionsDialog(QDialog):
             return style
         key = _preview_label_key(label)
         style = dict(self._series_overrides.get(key) or {})
-        settings = self.visual_settings()
         resolved_style = self._resolved_preview_series_style(label, target)
         first_style = resolved_style if self._prefer_resolved_selection_style else trace_style
         second_style = trace_style if self._prefer_resolved_selection_style else resolved_style
