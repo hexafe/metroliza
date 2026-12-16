@@ -292,9 +292,9 @@ def compute_candidate_fit_batch(
                     for offset, idx in enumerate(unresolved):
                         fallback_flag = int(fallback_output.error_flags[offset])
                         fallback_params = fallback_output.fitted_params_batch[offset]
-                        if fallback_flag == ERROR_NONE and fallback_params is not None:
-                            merged_params[idx] = fallback_params
-                            merged_flags[idx] = ERROR_NONE
+                        # Once the reference fitter ran, its failure reason is authoritative too.
+                        merged_params[idx] = fallback_params
+                        merged_flags[idx] = fallback_flag
                     return CandidateBatchFitOutput(
                         fitted_params_batch=tuple(merged_params),
                         error_flags=tuple(merged_flags),

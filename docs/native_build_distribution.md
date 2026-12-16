@@ -117,6 +117,24 @@ Advisory timings and forced-mode parity cover the measured scenario. See the
 [candidate decisions and promotion gates](roadmaps/rust_acceleration_scope.md)
 and the [benchmark and parity work](https://github.com/hexafe/metroliza/issues/918).
 
+### Required compiled parity
+
+After installing all five locked release wheels, run the same selection as
+the native-artifacts CI job from the repository root.
+
+```bash
+METROLIZA_REQUIRE_NATIVE_PARITY=1 PYTHONPATH=src:. python -m pytest -q \
+  tests/test_comparison_stats.py tests/test_918_performance_evidence.py \
+  tests/test_cmm_parser_parity.py tests/test_918_native_contracts.py
+```
+
+The [compiled contract tests](../tests/test_918_native_contracts.py) pin each
+implementation separately and require actual extension functions. A missing
+backend fails this job. Local source runs without the flag may skip unavailable
+extensions. The two legacy SQLite writer cases remain conditional. The
+[stage measurements](perf_baseline.md#native-call-stage-measurements)
+exercise the five entry points independently of the wheel job.
+
 ## Runtime backend + fallback behavior
 
 The CMM block parser uses Python in frozen `auto` mode. Set
@@ -131,6 +149,15 @@ flag alone leave the default on Python. Each path has its own native opt-in.
 - `auto` (default): use native backend when available; if extension import is unavailable, use pure Python.
 - `native`: require native backend and raise if unavailable.
 - `python`: force pure-Python backend (controlled operational rollback).
+
+For [fixture parity](../tests/test_cmm_parser_parity.py), pin this setting separately for
+each arm. Passing `use_native=False` in `auto` can still select the installed parser.
+Compare serialized blocks, including the integer zero for inferred numeric defaults and
+the text `"0"` for omitted bonuses in six-value DF and A rows. Explicit numeric inputs
+remain floats. Compare normalized rows by serialized type and value independently
+of writer availability. If the extension cannot extract a list of text lines, it
+passes the original input to the Python parser before parsing. This preserves the
+reference exception class and reason for malformed input.
 
 Reports with measurement-status tokens use Python block parsing before backend
 selection, including when `native` is requested. The single-stage and two-stage
@@ -150,6 +177,16 @@ targets the legacy schema and is outside the current import route.
 - Both paths are experimental. The default `auto` and explicit `python` return
   `None` so callers run their Python implementations.
 - In `native`, unavailable symbols raise `RuntimeError`.
+
+When effect-size intervals are requested, `compute_metric_pairwise_stats` requires a finite
+`ci_level` strictly between 0 and 1 and a positive integer `ci_bootstrap_iterations`
+no greater than `sys.maxsize` (booleans are invalid). This bound fits both the native
+index width and signed NumPy dimensions. Invalid settings raise `ValueError` naming the field before backend
+selection. Disabled intervals ignore these settings. Empty groups retain their pair rows without
+an interval. Other pairs keep their seeded intervals, even when a group has only missing values.
+The [comparison regression tests](../tests/test_918_performance_evidence.py) run alongside
+[reference comparisons](../tests/test_comparison_stats.py) in the native wheel job with
+`METROLIZA_REQUIRE_NATIVE_PARITY=1`, which requires all five extensions.
 
 The compatibility bootstrap kernel uses NumPy's generator with the reference seed and draw order.
 Cohen's d, eta squared and omega squared draw one group at a time. Cliff's delta draws both
@@ -172,6 +209,9 @@ tests compare the returned percentile endpoints with the Python implementation f
 - Native rollout selection is controlled per chart kind by `METROLIZA_CHART_RENDERER_ROLLOUT_CHARTS` (comma-separated allowlist such as `histogram,distribution,iqr,trend`); when unset, all supported chart kinds are enabled whenever `auto` or `native` is selected.
 - Native chart rendering is shipped when `_metroliza_chart_native` is available in the packaged build environment.
 - The current native module covers histogram, distribution, IQR, and trend summary charts through the `_metroliza_chart_native` extension surface.
+- The extension calls the Python compositor for these four charts. Its entry points return
+  identical PNG bytes and propagate compositor exceptions with their original type and
+  reason. The outer renderer retains its separate fallback policy.
 - The native chart path is a payload-driven non-matplotlib compositor intended for workbook/export rendering, not an HTML/interactive chart stack.
 - The optional HTML dashboard sidecar remains a separate Python-side export artifact rather than part of the native chart extension.
 - The dashboard copies a vendored Plotly runtime into each exported `*_dashboard_assets/` folder, so interactive hover/zoom works offline and survives frozen Windows builds without a CDN dependency; the saved page also ships an Auto/Light/Dark theme control.
@@ -356,6 +396,10 @@ that raw exception details stay private. The field set and the archive schema ar
 - `_metroliza_distribution_fit_native` now exports native candidate metric kernels and native batch fit-parameter estimation.
 - The low-level native fit-parameter symbol (`compute_candidate_fit_params_batch`) accepts
   `norm`, `skewnorm`, `halfnorm`, `foldnorm`, `gamma`, `weibull_min`, `lognorm`, and `johnsonsu`.
+- When reference fitters are supplied, the bridge retries only unresolved native fits.
+  The reference result determines both parameters and the final error flag for those
+  entries, including unsupported distributions and failed fits. Raw kernel flags remain
+  available from the low-level symbol.
 - In native batch mode, the analysis service fits Johnson SU parameters per group with
   `scipy.stats.johnsonsu.fit` and uses the configured backend for its metrics. This preserves
   ranking parity on the default synthetic distribution benchmark. The remaining candidates

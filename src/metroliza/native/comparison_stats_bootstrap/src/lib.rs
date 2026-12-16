@@ -377,13 +377,18 @@ fn bootstrap_percentile_ci_batch(
         }
     }
 
-    if iterations == 0 || groups.iter().any(|g| g.is_empty()) {
+    if iterations == 0 {
         return Ok(vec![None; pairs.len()]);
     }
 
     let rng_factory = py.import_bound("numpy.random")?.getattr("default_rng")?;
     let mut out = Vec::with_capacity(pairs.len());
     for (offset, &(left, right)) in pairs.iter().enumerate() {
+        // An unrelated group can be empty after removing missing measurements.
+        if groups[left].is_empty() || groups[right].is_empty() {
+            out.push(None);
+            continue;
+        }
         let pair_seed = pair_seed(seed, offset, advance_seed)
             .ok_or_else(|| PyValueError::new_err("pair seed out of range"))?;
         let pair_groups: [&[f64]; 2] = [groups[left].as_slice(), groups[right].as_slice()];

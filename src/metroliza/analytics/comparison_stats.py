@@ -15,8 +15,10 @@ Fallback behavior:
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from itertools import combinations
+from numbers import Integral, Real
 from typing import Any, Callable
 
 import numpy as np
@@ -38,6 +40,17 @@ class ComparisonStatsConfig:
     ci_level: float = 0.95
     ci_bootstrap_iterations: int = 1000
     multi_group_effect: str = 'eta_squared'
+
+
+def _validate_requested_intervals(config: ComparisonStatsConfig) -> None:
+    """Reject invalid settings before NumPy or PyO3 can interpret them differently."""
+    if not config.include_effect_size_ci:
+        return
+    if not isinstance(config.ci_level, Real) or not 0 < config.ci_level < 1:
+        raise ValueError('ci_level must be strictly between 0 and 1')
+    iterations = config.ci_bootstrap_iterations
+    if isinstance(iterations, bool) or not isinstance(iterations, Integral) or not 1 <= int(iterations) <= sys.maxsize:
+        raise ValueError('ci_bootstrap_iterations must be a positive integer no larger than sys.maxsize')
 
 
 def _cohen_d(sample_a: np.ndarray, sample_b: np.ndarray) -> float | None:
@@ -471,6 +484,7 @@ def compute_metric_pairwise_stats(
         downstream rendering.
     """
     config = config or ComparisonStatsConfig()
+    _validate_requested_intervals(config)
 
     labels = list(grouped_values.keys())
     numeric_groups = {label: _coerce_float64_contiguous_non_nan(values) for label, values in grouped_values.items()}

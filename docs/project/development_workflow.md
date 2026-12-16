@@ -98,6 +98,10 @@ new PRs and the next safe update of an existing PR:
    routing/authority and closeout controls, with applicable evidence or explicit pending status.
    Check repository links in the PR-body context; absolute `blob/dev/...` links are used in
    the template. Bind acceptance evidence separately to immutable commits, not those moving links.
+4. Verify the published **Performance evidence** section. For each speed, throughput or memory
+   claim, check the [measurement record](../perf_baseline.md#performance-claims) against the
+   actual baseline and candidate. Remove unsupported claims before handoff. If no claim remains,
+   write **No performance claim**. This does not waive applicable benchmark or parity gates.
 
 Default-branch template synchronization is tracked in #1061. The separately admitted 2026-11-13
 cleanup packet permits synchronizing this accepted governance template to `main` without promoting

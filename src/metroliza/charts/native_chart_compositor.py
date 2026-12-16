@@ -1161,7 +1161,11 @@ def render_histogram_png(payload: dict[str, Any]) -> bytes:
             x0 = _map_linear(left_edge, x_min, x_max, plot_left, plot_right)
             x1 = _map_linear(right_edge, x_min, x_max, plot_left, plot_right)
             y0 = _map_linear(float(count), 0.0, max_count, plot_bottom, plot_top)
-            draw.rectangle((x0 + 1, y0, x1 - 1, plot_bottom - 1), fill=bar_fill, outline=bar_outline)
+            # A positive tail count can be shorter than the baseline inset.
+            # Keep even a subpixel bin inside its own horizontal bounds.
+            inset = min(1.0, (x1 - x0) / 2)
+            bounds = (x0 + inset, min(y0, plot_bottom - 1), x1 - inset, plot_bottom - 1)
+            draw.rectangle(bounds, fill=bar_fill, outline=bar_outline)
 
     for overlay in overlay_rows:
         kind = str(overlay.get("kind") or "").strip().lower()
@@ -1608,13 +1612,13 @@ def render_distribution_png(payload: dict[str, Any]) -> bytes:
     violin_groups = resolved_render_spec.get("violin_groups") if isinstance(resolved_render_spec.get("violin_groups"), list) else None
     if violin_groups is None:
         positions = list(payload.get("positions") or list(range(len(series_list))))
-        numeric_series_list = [_finite_array(series) for series in series_list]
+        series_list = [_finite_array(series) for series in series_list]
         violin_groups = [
             {
                 "position": float(position),
                 "values": [float(item) for item in series.tolist()],
             }
-            for position, series in zip(positions, numeric_series_list)
+            for position, series in zip(positions, series_list)
         ]
     else:
         series_list = [_finite_array(group.get("values") or []) for group in violin_groups if isinstance(group, dict)]
