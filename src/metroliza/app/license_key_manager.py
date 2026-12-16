@@ -147,8 +147,8 @@ class LicenseKeyManager:
                 hashes.SHA256()
             )
             return True
-        except Exception as e:
-            logger.warning("Signature verification failed: %s", e)
+        except Exception:
+            logger.warning("Signature verification failed")
             return False
 
     @staticmethod
