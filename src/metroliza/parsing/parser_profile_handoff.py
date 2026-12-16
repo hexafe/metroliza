@@ -611,6 +611,7 @@ def write_profile_diagnose_artifact(workspace: HandoffWorkspace) -> Path:
 
 _SHAREABLE_REPAIR_CHECKS = frozenset("""
     profile_yaml_readable schema_version_supported plugin_section_present plugin_id_slug
+    interface_version_supported unsupported_interface parse_result_no_blocking_errors
     display_name_present version_semver source_format_supported template_ids_present priority_range
     probe_required_markers_present probe_confidence_range report_field_patterns_present
     row_patterns_present row_pattern_count_within_limit profile_contract_validation profile_parser_class_builds

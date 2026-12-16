@@ -9,7 +9,11 @@ from numbers import Real
 from pathlib import Path
 from typing import Any
 
-from metroliza.parsing.parser_plugin_contracts import MeasurementV2, MeasurementValueState, ParseResultV2
+from metroliza.shared.extension_interfaces import require_interface
+from metroliza.parsing.parser_plugin_contracts import (
+    MeasurementBlockV2, MeasurementV2, MeasurementValueState, ParseError, ParseMetaV2,
+    ParseResultV2, ParseWarning, ReportInfoV2,
+)
 from metroliza.parsing.source_inspection import SourceInspectionContext
 from metroliza.reports.report_identity import build_report_identity_hash
 from metroliza.reports.report_metadata_models import CanonicalReportMetadata, MetadataWarning
@@ -386,6 +390,63 @@ def checked_measurement_source_unit(measurement: MeasurementV2) -> str | None:
     return unit
 
 
+def _typed_tuple(items, item_type):
+    return isinstance(items, tuple) and all(isinstance(item, item_type) for item in items)
+
+
+def _validate_report_fields(result):
+    meta, report = result.meta, result.report
+    text = (meta.source_file, meta.source_format, meta.plugin_id, meta.plugin_version, meta.parse_timestamp,
+            report.reference, report.report_date, report.sample_number, report.file_name, report.file_path)
+    if not all(isinstance(value, str) for value in text) or type(meta.confidence) is not int:
+        raise ParseResultContractError("Expected text in V2 report and parser metadata and integer confidence.")
+    if any(value is not None and not isinstance(value, str) for value in (meta.template_id, meta.locale_detected)):
+        raise ParseResultContractError("Expected optional V2 template and locale text.")
+    for item in (*result.warnings, *result.errors):
+        if (not isinstance(item.code, str) or not isinstance(item.message, str)
+                or item.field is not None and not isinstance(item.field, str)):
+            raise ParseResultContractError("Expected V2 diagnostic code, message and optional field text.")
+
+
+def _validate_v2_structure(result):
+    if (not isinstance(result, ParseResultV2) or not isinstance(result.meta, ParseMetaV2)
+            or not isinstance(result.report, ReportInfoV2) or not _typed_tuple(result.blocks, MeasurementBlockV2)
+            or not _typed_tuple(result.warnings, ParseWarning) or not _typed_tuple(result.errors, ParseError)):
+        raise ParseResultContractError("Expected ParseResultV2 with typed metadata, report, blocks and diagnostics.")
+    _validate_report_fields(result)
+    for block in result.blocks:
+        if (type(block.block_index) is not int or block.block_index < 0
+                or not _typed_tuple(block.header_raw, str) or not isinstance(block.header_normalized, str)
+                or not _typed_tuple(block.dimensions, MeasurementV2)):
+            raise ParseResultContractError("Invalid MeasurementBlockV2 header, index or dimensions.")
+        for row in block.dimensions:
+            _validate_dimension(row)
+
+
+def _finite_number(value):
+    try:
+        return isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _validate_dimension(row):
+    if not isinstance(row.axis_code, str) or not row.axis_code.strip():
+        raise ParseResultContractError("MeasurementV2 requires a nonempty axis code.")
+    numbers = (row.nominal, row.tol_plus, row.tol_minus, row.bonus, row.measured, row.deviation, row.out_of_tolerance)
+    if any(value is not None and not _finite_number(value) for value in numbers):
+        raise ParseResultContractError("MeasurementV2 numeric fields must be finite or absent.")
+    if not _typed_tuple(row.raw_tokens, str) or not isinstance(row.raw_line_refs, tuple):
+        raise ParseResultContractError("Invalid MeasurementV2 tokens or references.")
+    if any(type(ref) is not int for ref in row.raw_line_refs):
+        raise ParseResultContractError("Expected integer MeasurementV2 line references.")
+    if not isinstance(row.extensions, dict) or not all(isinstance(key, str) for key in row.extensions):
+        raise ParseResultContractError("Invalid MeasurementV2 tokens, references or extensions.")
+    for value in row.extensions.values():
+        if value is not None and type(value) not in (str, bool) and not _finite_number(value):
+            raise ParseResultContractError("MeasurementV2 extensions require finite scalar values.")
+
+
 def measurements_from_parse_result_v2(parse_result: ParseResultV2) -> tuple[dict[str, Any], ...]:
     """Convert V2 measurement blocks into repository measurement dictionaries."""
 
@@ -454,6 +515,10 @@ def build_persistence_payload(
 ) -> ParseResultV2PersistencePayload:
     """Build the full repository payload and reject blocking parser errors."""
 
+    interface = getattr(manifest, "interface_version", 1)
+    require_interface("parser", interface)
+    if interface == 2:
+        _validate_v2_structure(parse_result)
     _raise_for_errors(parse_result)
     _validate_parse_result_identity(
         parse_result,
@@ -478,6 +543,9 @@ def build_persistence_payload(
         source_path=source_path,
         measurement_count=len(measurements),
     )
+    if manifest is not None:
+        raw_report_json["parser_interface_version"] = getattr(manifest, "interface_version", None)
+        raw_report_json["parser_sha256"] = getattr(manifest, "content_sha256", None)
     return ParseResultV2PersistencePayload(
         metadata=metadata,
         warnings=metadata.warnings,

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Protocol
 
+from metroliza.shared.extension_interfaces import Extension
 from metroliza.recipes.contracts import ResolvedRunPlan, StepSpec
 
 
@@ -67,6 +68,7 @@ class StepResult:
     artifact_verified: bool = False
     duplicate_count: int = 0
     dashboard_assets_path: str = field(default="", repr=False, compare=False)
+    extensions: tuple[Extension, ...] = field(default=(), repr=False, compare=False, kw_only=True)
     report_folder_revision: str | None = field(default=None, repr=False, compare=False)
 
 
