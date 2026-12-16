@@ -694,13 +694,18 @@ def _run_uiux_slice(child, fixtures, receipt):
 
 
 def _run_main_html_slice(child, receipt):
-    from metroliza.app.windows_candidate_main_html import FACETS, run_main_html_checks
+    from metroliza.app.windows_candidate_main_html import (
+        FACETS, PlotstatsFailure, PlotstatsPngError, run_main_html_checks,
+    )
 
     try:
         artifact = run_main_html_checks(
             child, child / "reports.sqlite", source_sha=receipt["source_sha"],
             packaged=receipt["packaged"],
         )
+    except (PlotstatsFailure, PlotstatsPngError) as error:
+        receipt["main_html_failure"] = str(error)
+        raise ScenarioFailure("main_html_checks_failed") from None
     except Exception:
         raise ScenarioFailure("main_html_checks_failed") from None
     receipt["artifacts"]["main_html"] = artifact
@@ -814,6 +819,14 @@ def _require_inference_result(receipt, inference):
 
 
 def _failed_core_receipt(receipt: dict, failure: str) -> dict:
+    # Keep the slice's generic exception contract and the v1 receipt shape.
+    # Only the closed probe codes may replace the public failure identifier.
+    if failure == "main_html_checks_failed" and receipt["stage"] == "main_html":
+        from metroliza.app.windows_candidate_main_html import PLOTSTATS_FAILURES
+
+        code = receipt.get("main_html_failure")
+        if type(code) is str and code in PLOTSTATS_FAILURES:
+            failure = code
     failed = {
         key: receipt[key] for key in ("schema", "schema_version", "scenario", "status", "stage", "source_sha")
     } | {"failure": failure}

@@ -98,11 +98,11 @@ def _industrial_sync_runs_table_statement(table_name: str = "industrial_sync_run
     )"""
 
 
+_APP_SCHEMA_DDL = """CREATE TABLE IF NOT EXISTS app_schema (
+    key TEXT PRIMARY KEY, value TEXT NOT NULL
+)"""
 SCHEMA_TABLE_STATEMENTS = (
-    """CREATE TABLE IF NOT EXISTS app_schema (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-    )""",
+    _APP_SCHEMA_DDL,
     """CREATE TABLE IF NOT EXISTS industrial_source_profiles (
         id INTEGER PRIMARY KEY,
         profile_key TEXT NOT NULL UNIQUE,
@@ -464,7 +464,7 @@ def ensure_industrial_data_schema(
         return
 
     def _ensure_schema(cursor) -> None:
-        for statement in SCHEMA_TABLE_STATEMENTS:
+        for statement in _target_statements(cursor, SCHEMA_TABLE_STATEMENTS):
             cursor.execute(statement)
         _ensure_source_profile_columns(cursor)
         _ensure_sync_run_columns(cursor)
@@ -476,7 +476,7 @@ def ensure_industrial_data_schema(
         )
         _ensure_sync_run_status_constraint(cursor)
         _ensure_realtime_stream_event_idempotency_scope(cursor)
-        for statement in SCHEMA_INDEX_STATEMENTS:
+        for statement in _target_statements(cursor, SCHEMA_INDEX_STATEMENTS):
             cursor.execute(statement)
         # Opening a current database must leave its workspace fingerprint intact.
         cursor.execute(
@@ -768,3 +768,22 @@ def _ensure_sync_run_status_constraint(cursor) -> None:
         """
     )
     cursor.execute("DROP TABLE IF EXISTS temp._metroliza_sync_run_links")
+
+
+def _target_statements(cursor, statements):
+    """Keep the paired schema for report databases and all legacy stores."""
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('app_schema', 'parsed_reports')")
+    tables = {row[0] for row in cursor.fetchall()}
+    if tables != {"app_schema"}:
+        return statements
+    cursor.execute("SELECT 1 FROM app_schema WHERE key='industrial_cache_only' AND value='1'")
+    if cursor.fetchone() is None:
+        return statements
+    return tuple(sql for sql in statements
+                 if "industrial_join_rules" not in sql and "industrial_link_candidates" not in sql)
+
+
+def initialize_standalone_cache(connection) -> None:
+    """Mark a newly created standalone target before schema bootstrap."""
+    connection.execute(_APP_SCHEMA_DDL)
+    connection.execute("INSERT INTO app_schema (key, value) VALUES ('industrial_cache_only', '1')")

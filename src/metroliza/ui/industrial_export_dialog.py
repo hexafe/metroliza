@@ -285,7 +285,8 @@ class IndustrialExportDialog(QDialog):
             self._live_profile_load_error = f"Could not load source config: {exc}"
             return
         for profile in profiles:
-            self.profile_combo.addItem(profile.profile_name, profile)
+            if profile.is_enabled:
+                self.profile_combo.addItem(profile.profile_name, profile)
         self._load_stored_credentials_for_current_profile()
 
     def _sync_ui_state(self) -> None:
@@ -459,6 +460,7 @@ class IndustrialExportDialog(QDialog):
             if self.remember_credentials_checkbox.isChecked():
                 self._pending_credentials_to_save = (profile.profile_key, username, password)
             return IndustrialLiveExportThread(
+                config_path=self.config_path,
                 profile=profile,
                 username=username,
                 password=password,

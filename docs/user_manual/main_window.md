@@ -188,6 +188,9 @@ The command reads the job and the database, including saved characteristic
 aliases. It rejects a changed snapshot before returning results. It writes only
 to the terminal, without importing, migrating or exporting.
 
+For one report selected by SHA-256, see [Reproduce a scheduled result](local_jobs.md#reproduce-a-single-report-from-a-closed-database).
+The following instructions cover group comparisons.
+
 The version 1 job uses the same limits and group rules as `analyze-reports`.
 Replace `measurements` with one exact `axis`. Assign every report selected by
 that axis exactly once, including reports with only null readings. For example,

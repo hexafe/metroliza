@@ -105,6 +105,10 @@ _PRIVATE_CORE_STAGES = frozenset({
     "fresh_reopen_input", "fresh_reopen_copy", "fresh_reopen_oracle", "package_integrity",
     "retained_artifacts", "uiux_retention", "evidence_receipts", "cleanup",
 })
+_PLOTSTATS_FAILURES = frozenset({
+    "main_html_plotstats_dashboard", "main_html_plotstats_bins", "main_html_plotstats_workbook",
+    "main_html_plotstats_dimensions", "main_html_plotstats_png",
+})
 _CLOSED_CHILD_FAILURES = frozenset({
     "completed_import_reopen_failed", "database_observation_sidecars_present",
     "export_failed", "export_failed_or_cancelled", "fixture_dir_invalid",
@@ -153,11 +157,14 @@ CLEANUP_FAILURES = frozenset({
     "candidate_report_worker_join_deadline", "candidate_report_owner_close_refused", "candidate_report_cleanup_failed",
 })
 
-_CLOSED_CHILD_FAILURES |= IMPORT_FAILURES | CLEANUP_FAILURES | _PROFILE_REVIEW_FAILURES
+_CLOSED_CHILD_FAILURES |= IMPORT_FAILURES | CLEANUP_FAILURES | _PROFILE_REVIEW_FAILURES | _PLOTSTATS_FAILURES
 
 
 def _child_failure_details(payload, base_fields, failure):
     """Validate every optional field before accepting any producer detail."""
+    if failure in _PLOTSTATS_FAILURES and payload["stage"] != "main_html":
+        return None
+
     from metroliza.app.windows_candidate_inference import FAILURE_CODES, FAILURE_STAGES
     from metroliza.app.windows_candidate_xlsx import _SAFE_FAILURE_CODES, _SAFE_FAILURE_STAGES
 

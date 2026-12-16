@@ -132,7 +132,10 @@ Ctrl+Alt/AltGr combinations remain available to editors.
 The monitor uses the same production source YAML config and source editor as the manual
 Industrial Data fetch workflow. In **Sources**, confirm the **Production source config
 file**, use **Reload Config** after the file changes, or open **Production Sources...** to
-edit the shared source definitions.
+edit the shared source definitions. Each poll checks the selected YAML approval
+before retrieving credentials. For an older database-only source, follow
+[Approve or disable a source](industrial_data.md#approve-or-disable-a-source),
+reload the source configuration and restart monitoring.
 
 The dialog has three operator areas:
 
@@ -147,7 +150,8 @@ The dialog has three operator areas:
   fetched rows, inserted samples, detector events, source lag, and safe
   diagnostics.
 
-Keep the query timeout less than or equal to the polling interval. Keep row
+Choose a per-query timeout of 1 to 86,400 seconds, at most the polling
+interval. The manual fetch dialog has a separate 3,600-second limit. Keep row
 limits bounded. Signal columns use `signal_name=source_column` entries, one per
 line or separated by commas. Use **raw** dashboard mode to review recent samples
 directly, or **aggregated** mode when operators need CSV Summary-style sample
