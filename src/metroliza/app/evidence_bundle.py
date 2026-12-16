@@ -15,7 +15,7 @@ from metroliza.app.bundle_resources import (
 INDEX = "metroliza-results.json"
 RUN = "run-manifest.json"
 INDEX_VERSION = 2
-RUN_VERSION = 1
+RUN_VERSION = 2
 README = "README.txt"
 EXTRACT = "data/sanitized.csv"
 EXTRACT_LABEL = "Include a sanitized CSV… You are responsible for sanitizing all data and identifiers."
@@ -71,6 +71,8 @@ class BundlePlan:
             lines.append(f"{file.name} · {file.stamp[2]} bytes · SHA-256 {file.sha256}")
         for name, payload in self.generated:
             lines.append(f"\n{name} · {len(payload)} bytes")
+            if name == RUN:
+                lines.extend(inventory_notices(json.loads(payload)))
             if name != INDEX:
                 lines.append(payload.decode("utf-8"))
             else:
@@ -83,6 +85,7 @@ def valid_run_identity(run):
         isinstance(run.get("run_id"), str) and re.fullmatch("[0-9a-f]{32}", run["run_id"])
         and isinstance(run.get("application_version"), str) and _VERSION.fullmatch(run["application_version"])
         and run.get("method") in _METHODS
+        and (run.get("version") == 1 or _valid_inventory(run, portable=True))
         and type(run.get("source_changed_during_run")) is bool
     )
 
@@ -90,7 +93,8 @@ def valid_run_identity(run):
 def _identity(receipt):
     # Project only typed, allowlisted values. Never serialize settings or a private receipt.
     return {
-        "version": RUN_VERSION,
+        "version": RUN_VERSION if "extensions" in receipt else 1,
+        **(_portable_inventory(receipt) if "extensions" in receipt else {}),
         "run_id": receipt.get("run_id"),
         "application_version": receipt.get("application_version"),
         "method": receipt.get("kind"),
@@ -260,3 +264,154 @@ def make_plan(receipt, outputs, sanitized_data, projections, metadata_limit):
     if any(len(payload) > metadata_limit for payload in generated.values()):
         raise ValueError("Results manifest exceeds the size limit.")
     return BundlePlan(files, (*projections.items(), *generated.items()))
+
+
+_EXTENSION_KEYS = {"kind", "id", "version", "interface_version", "sha256"}
+_DIGEST = re.compile("[0-9a-f]{64}")
+_PARSER_ID = re.compile("[a-z][a-z0-9_.-]{0,127}")
+_PUBLIC_VERSION = re.compile(r"[0-9]{1,10}(?:\.[0-9]{1,10}){0,3}(?:-(?:dev|rc)\.[0-9]{1,10})?")
+
+
+def _valid_parser_record(row, portable):
+    name, version, digest = row["id"], row["version"], row["sha256"]
+    pattern = _DIGEST if portable else _PARSER_ID
+    return (
+        isinstance(name, str) and pattern.fullmatch(name)
+        and (version is None or (isinstance(version, str) and 0 < len(version) <= 128
+                                 and (not portable or _PUBLIC_VERSION.fullmatch(version))))
+        and (digest is None or isinstance(digest, str) and _DIGEST.fullmatch(digest))
+    )
+
+
+# Original v2 rows predate the self-contained identity checksum. Preserve
+# the published fingerprints independently of the installed method catalog.
+_ORIGINAL_DIGESTS = {
+    ("analysis", "pooled-descriptive"): "3be9d33ca4f324c79aba360863575e9fbcbe8a7bc7d6d2962b936b41866535db",
+    ("report", "combined-sample"): "21d21cc8bba251bc4cbbdc23ecbe94cda69311c247fcb63433eefe2028baa5d5",
+}
+_BUNDLED_KEYS = _EXTENSION_KEYS | {"identity_sha256"}
+
+
+def _identity_digest(row):
+    fields = [row[key] for key in sorted(_EXTENSION_KEYS)]
+    return hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
+
+
+def _record(extension):
+    return {key: getattr(extension, key) for key in sorted(_EXTENSION_KEYS)}
+
+
+def _valid_bundled_record(row):
+    kind, name, version, digest = row["kind"], row["id"], row["version"], row["sha256"]
+    if not (kind in ("analysis", "report") and isinstance(name, str) and _PARSER_ID.fullmatch(name)
+            and isinstance(version, str) and _VERSION.fullmatch(version) and len(version) <= 64
+            and isinstance(digest, str) and _DIGEST.fullmatch(digest)):
+        return False
+    if row.keys() == _EXTENSION_KEYS:
+        return (version == "1.0.0" and row["interface_version"] == 1
+                and digest == _ORIGINAL_DIGESTS.get((kind, name)))
+    return row.keys() == _BUNDLED_KEYS and row["identity_sha256"] == _identity_digest(row)
+
+
+def _valid_record(row, portable):
+    if type(row) is not dict or not _EXTENSION_KEYS <= row.keys():
+        return False
+    api = row["interface_version"]
+    if row["kind"] == "parser":
+        return (row.keys() == _EXTENSION_KEYS and (api is None or type(api) is int and api in (1, 2))
+                and _valid_parser_record(row, portable))
+    return type(api) is int and api > 0 and _valid_bundled_record(row)
+
+
+def _valid_issues(issues):
+    if type(issues) is not dict or not issues or not issues.keys() <= {"invalid_rows", "truncated"}:
+        return False
+    if "truncated" in issues and issues["truncated"] is not True:
+        return False
+    positions = issues.get("invalid_rows", [])
+    return (type(positions) is list and len(positions) <= 256
+            and ("invalid_rows" not in issues or bool(positions))
+            and all(type(i) is int and 1 <= i <= 65536 for i in positions))
+
+
+def _valid_inventory(document, *, portable):
+    rows = document.get("extensions")
+    if type(rows) is not list or len(rows) > 256:
+        return False
+    if "extension_issues" in document:
+        if not _valid_issues(document["extension_issues"]):
+            return False
+    elif not rows:
+        return False
+    return all(_valid_record(row, portable) for row in rows)
+
+
+def inventory_notices(run):
+    """Compare only for display. Catalog changes cannot invalidate run evidence."""
+    from metroliza.shared.extension_interfaces import discover_extensions
+
+    if run.get("extension_issues"):
+        yield "Extension inventory is incomplete. See extension_issues for omitted rows."
+    current = tuple(map(_record, discover_extensions()))
+    for row in run.get("extensions", ()):
+        if row["kind"] != "parser" and {key: row[key] for key in _EXTENSION_KEYS} not in current:
+            yield "Recorded extension identity is different from current build."
+            break
+
+
+def _observed_row(extension):
+    from metroliza.shared.extension_interfaces import Extension, discover_extensions
+
+    if type(extension) is not Extension:
+        return None
+    row = _record(extension)
+    if row["kind"] != "parser":
+        # Only the writer admits active bundled methods. Readers use recorded data.
+        if row not in tuple(map(_record, discover_extensions())):
+            return None
+        row["identity_sha256"] = _identity_digest(row)
+    return row if _valid_record(row, portable=False) else None
+
+
+def extension_records(extensions):
+    """Keep good revisions and bounded, one-based positions without private values."""
+    rows, issues, seen = [], {}, set()
+    for position, extension in enumerate(extensions, 1):
+        if position > 65536:
+            issues["truncated"] = True
+            break
+        row = _observed_row(extension)
+        if row is None:
+            invalid = issues.setdefault("invalid_rows", [])
+            if len(invalid) == 256:
+                issues["truncated"] = True
+                break
+            invalid.append(position)
+            continue
+        key = tuple(row.values())
+        if key in seen:
+            continue
+        if len(rows) == 256:
+            issues["truncated"] = True
+            break
+        seen.add(key)
+        rows.append(row)
+    return {"extensions": rows, **({"extension_issues": issues} if issues else {})}
+
+
+def _portable_inventory(receipt):
+    if not _valid_inventory(receipt, portable=False):
+        return {"extensions": None}
+    projected = []
+    for row in receipt["extensions"]:
+        if row["kind"] == "parser":
+            version = row["version"]
+            row = {
+                **row, "id": hashlib.sha256(row["id"].encode()).hexdigest(),
+                "version": version if version and _PUBLIC_VERSION.fullmatch(version) else None,
+            }
+        projected.append(row)
+    result = {"extensions": projected}
+    if "extension_issues" in receipt:
+        result["extension_issues"] = receipt["extension_issues"]
+    return result

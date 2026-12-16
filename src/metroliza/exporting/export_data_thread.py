@@ -4261,6 +4261,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                     rule_source.require_snapshot(self._db_connection, snapshot_query)
                 self._index_export_snapshot(snapshot_table_name)
                 snapshot_source = prepare_snapshot_partition_source(self._db_connection, snapshot_table_name)
+                self._capture_parser_extensions(snapshot_table_name)
         except Exception:
             if typed is not None or rule_source is not None or workspace_source is not None:
                 self._discard_failed_export_snapshot(snapshot_table_name)
@@ -4287,9 +4288,22 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         self._partition_header_counts_cache = None
         self._sql_measurement_summary_cache.clear()
 
+    def _capture_parser_extensions(self, snapshot_table_name):
+        from metroliza.exporting.report_export_context import parser_extensions_from_snapshot
+
+        try:
+            self.completion_metadata["extensions"] = parser_extensions_from_snapshot(
+                self._db_connection, snapshot_table_name,
+            )
+        except sqlite3.Error:
+            logger.warning("Parser revision metadata is unavailable for this snapshot.")
+            self.completion_metadata["extensions"] = ()
+
     def _execute_export_snapshot(self, statement, typed):
         connection = self._db_connection
         if typed is None:
+            if not connection.in_transaction:
+                connection.execute("BEGIN")
             connection.execute(statement)
             return
 
@@ -6236,6 +6250,20 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             (('requested_scope', requested_scope), ('exception_type', type(exception).__name__)),
         ))
 
+    def _capture_group_extensions(self, payload):
+        from metroliza.shared.extension_interfaces import discover_extensions
+
+        analysis, report = discover_extensions()
+        used = ()
+        for metric in payload.get("metric_rows", ()):
+            if summary := metric.get("pooled_descriptive_stats"):
+                used = (analysis,)
+                if summary["n"]:
+                    used = (analysis, report)
+                    break
+        if used:
+            self.completion_metadata["extensions"] = self.completion_metadata.get("extensions", ()) + used
+
     def _write_group_analysis_outputs(self, excel_writer):
         mode = str(self.group_analysis_level or 'off').strip().lower()
         if mode == 'off':
@@ -6327,6 +6355,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         )
         if payload.get("status") == "ready":
             self._effective_group_scope = payload.get("effective_scope")
+            self._capture_group_extensions(payload)
             self._report_group_analysis_preview = project_report_group_analysis_preview(
                 payload,
                 workbook_sheet_name=group_sheet_name if self.export_target != "html_dashboard" else None,

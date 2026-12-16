@@ -2711,6 +2711,7 @@ class ExportDialog(QDialog):
         scope = metadata.get(REPORT_SCOPE_KEY)
         self.analysis_completed.emit({
             "kind": "reports",
+            "extensions": metadata.get("extensions", ()),
             "source": request.paths.db_file,
             "source_stamp": source_stamp,
             "artifacts": artifacts,

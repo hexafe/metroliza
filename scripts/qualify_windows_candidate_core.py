@@ -132,6 +132,7 @@ _CLOSED_CHILD_FAILURES = frozenset({
     "uiux_reports_failed", "uiux_tabular_failed", "uiux_controls_failed", "uiux_deadline", "uiux_unexpected",
     "profile_probe_home_mismatch", "profile_probe_reports_context", "profile_probe_sample_path_unavailable",
     "profile_probe_approval", "profile_probe_import_count", "profile_probe_input_changed",
+    "profile_probe_extension_contract",
     "profile_probe_unapproved_parse_enabled",
     "TypeError", "ValueError", "KeyError", "OSError", "RuntimeError",
     "AssertionError", "OperationalError", "FileNotFoundError", "PermissionError",
@@ -931,7 +932,7 @@ def _verify_main_html(path, *, source, packaged):
         raise CandidateFailure("main_html_retained_verification_failed") from None
 
 
-def _verify_profile_database(database: Path, source_sha256: str) -> dict:
+def _verify_profile_database(database: Path, source_sha256: str, profile_sha256: str) -> dict:
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as connection:
         connection.execute("PRAGMA trusted_schema=OFF")
         if connection.execute("PRAGMA integrity_check").fetchone() != ("ok",):
@@ -939,7 +940,9 @@ def _verify_profile_database(database: Path, source_sha256: str) -> dict:
         reports = connection.execute("""
             SELECT pr.parser_id, pr.parser_version, pr.template_variant, pr.measurement_count,
                    pr.has_nok, pr.nok_count, rm.reference, rm.report_date, rm.sample_number,
-                   loc.file_name, src.sha256
+                   loc.file_name, src.sha256, json_type(pr.raw_report_json, '$.parser_interface_version'),
+                   json_extract(pr.raw_report_json, '$.parser_interface_version'),
+                   json_extract(pr.raw_report_json, '$.parser_sha256')
             FROM parsed_reports AS pr
             JOIN report_metadata AS rm ON rm.report_id = pr.id
             JOIN source_files AS src ON src.id = pr.source_file_id
@@ -950,7 +953,8 @@ def _verify_profile_database(database: Path, source_sha256: str) -> dict:
             FROM report_measurements ORDER BY row_order
         """).fetchmany(3)
         if reports != [("synthetic_package_profile", "0.1.0", "synthetic_package_template", 2, 1, 1,
-                        "REF-A", "2026-01-05", "0007", "profile-sample.pdf", source_sha256)] or rows != [
+                        "REF-A", "2026-01-05", "0007", "profile-sample.pdf", source_sha256,
+                        "integer", 1, profile_sha256)] or rows != [
             ("TEST FEATURE", "X", 10.0, 0.2, -0.2, None, 10.09, 0.09, 0.0, "ok", 0),
             ("TEST FEATURE", "Y", 20.0, 0.2, -0.2, 0.01, 20.35, 0.35, 0.14, "nok", 1),
         ]:
@@ -996,7 +1000,7 @@ def _verify_profile_import_probe(work: Path, payload: dict) -> dict:
     if database_hash != probe["database_sha256"]:
         raise CandidateFailure("profile_probe_database_hash_mismatch")
     sidecars = _inert_import_guard_sidecars(database, "profile_probe_database_not_closed")
-    observation = _verify_profile_database(database, inputs["sample"])
+    observation = _verify_profile_database(database, inputs["sample"], inputs["profile"])
     _assert_import_guard_unchanged(database, database_hash, sidecars, "profile_probe_database_changed")
     return {
         "observation": observation,

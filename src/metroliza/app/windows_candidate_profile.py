@@ -133,6 +133,17 @@ def _require_review(
         raise ScenarioFailure(f"profile_probe_{phase}_database_exists")
 
 
+def _verify_bundled_extensions():
+    from metroliza.shared.extension_interfaces import AnalysisRequest, analyze, discover_extensions, project_section
+
+    analysis, report = discover_extensions()
+    result = analyze(AnalysisRequest(((1.0, 2.0), (3.0,))))
+    section = project_section(result)
+    if (result.method != analysis or section.extension != report
+            or section.table.values != (3, 2.0, 1.0, 1.0, 3.0)):
+        raise ScenarioFailure("profile_probe_extension_contract")
+
+
 def run_profile_probe(scratch: Path, profile_home: Path, app) -> dict:
     """Use the actual default store and Reports workflow inside an already isolated process."""
     from importlib import import_module
@@ -146,6 +157,7 @@ def run_profile_probe(scratch: Path, profile_home: Path, app) -> dict:
     UiPreferences = import_module("metroliza.ui.ui_preferences").UiPreferences
 
     approved = verify_profile_probe_home(profile_home)
+    _verify_bundled_extensions()
     profile, expected, sample = _prepare_inputs(scratch)
     try:
         source = sample.resolve(strict=True)

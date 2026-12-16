@@ -354,6 +354,32 @@ The generated plugin must:
 - implement `parse_to_v2(self) -> ParseResultV2`,
 - implement `to_legacy_blocks(parse_result_v2)`.
 
+### Interface compatibility
+
+Omitting `interface_version` retains the original parser v1 contract. Select an
+integer revision in the Python `PluginManifest` or YAML `plugin.interface_version`.
+Keep `version` for the parser's own release. The loader supplies `content_sha256`.
+Parser interface revision, profile schema and the `ParseResultV2` data model evolve
+independently. Both parser interfaces return `ParseResultV2`.
+
+| Revision | Accepted data and migration |
+| --- | --- |
+| 1 (default) | Existing parsers may omit reference, date or sample number, use an empty axis and supply lists of blocks, dimensions, raw tokens or line references. An unstated measurement state keeps the legacy repository conversion. For example, numeric text can become a number and nonnumeric text can become SQL NULL. Existing explicit state and source unit checks still apply. |
+| 2 (opt in) | Supply typed metadata and report text, immutable tuples, integer line references, nonempty axes and finite numbers or absent values. Use explicit missing or invalid states with no numeric value. Capture the axis in each profile row pattern. Test the converted parser with expected rows before declaring `interface_version=2` or `plugin.interface_version: 2`. |
+
+Use literal declarations in drop-in files for a check before import. An entry-point
+distribution can declare `Metroliza-Parser-Interface` with the text `1` or `2`.
+Unsupported literal revisions and package headers prevent loading. Dynamic expressions
+are checked on the actual manifest after trusted Python import, before registration
+and probe. Disabling a parser ID prevents selection. Remove the file or distribution
+to prevent import. Treat all Python modules as executable during discovery.
+
+Authoring runs the specific identity, row count, blocking diagnostic and expected-row
+checks before the shared persistence gate. Use the resulting repair codes to correct
+the parser, then repeat validation. Restore the last approved revision to roll back.
+No parser v1 retirement has been scheduled.
+See [lifecycle and retirement rules](../project/architecture.md#71-stable-extension-interfaces-revision-1).
+
 ### Runtime Selection Model
 
 The parser factory evaluates a report in this order:

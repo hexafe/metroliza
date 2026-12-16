@@ -7,7 +7,7 @@ Metroliza code. Generated Python plugins remain an operator-only extension path.
 from __future__ import annotations
 
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -170,8 +170,11 @@ def sha256_file(path: str | Path) -> str:
 
 
 def load_profile_payload(path: str | Path) -> dict[str, Any]:
-    profile_path = Path(path)
-    payload = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    return _decode_profile(Path(path).read_bytes())
+
+
+def _decode_profile(content: bytes) -> dict[str, Any]:
+    payload = yaml.safe_load(content.decode("utf-8"))
     if not isinstance(payload, dict):
         raise ValueError("Profile must be a YAML mapping.")
     return payload
@@ -238,6 +241,7 @@ def profile_manifest(payload: dict[str, Any]) -> PluginManifest:
         template_ids=profile_template_ids(payload),
         priority=profile_priority(payload),
         capabilities={"declarative_profile": True},
+        interface_version=plugin.get("interface_version", 1),
     )
 
 
@@ -269,6 +273,9 @@ def _profile_policy_checks(payload: dict[str, Any]) -> list[ProfileCheck]:
         )
     )
     checks.append(_check("plugin_section_present", bool(plugin), "plugin section is required"))
+    interface = plugin.get("interface_version", 1)
+    checks.append(_check("interface_version_supported", type(interface) is int and interface in (1, 2),
+                         "Parser interface version must be integer 1 or 2."))
     checks.append(
         _check(
             "plugin_id_slug",
@@ -1253,7 +1260,9 @@ def install_profile(
     return ProfileInstallResult(plugin_id, target_dir, target_profile, target_approval, backup_dir, profile_hash)
 
 
-def _approval_matches(profile_path: Path, approval_path: Path) -> tuple[bool, str]:
+def _approval_matches(
+    profile_path: Path, approval_path: Path, *, content: bytes | None = None,
+) -> tuple[bool, str]:
     if not approval_path.exists():
         return False, "approval sidecar missing"
     try:
@@ -1262,18 +1271,21 @@ def _approval_matches(profile_path: Path, approval_path: Path) -> tuple[bool, st
         return False, f"approval sidecar is not valid JSON: {exc}"
     if not isinstance(payload, dict):
         return False, "approval sidecar must be an object"
-    if payload.get("schema_version") != PROFILE_APPROVAL_SCHEMA_VERSION:
+    version = payload.get("schema_version")
+    if type(version) is not int or version != PROFILE_APPROVAL_SCHEMA_VERSION:
         return False, "approval schema version is unsupported"
     if payload.get("validation_passed") is not True:
         return False, "approval does not record a passing validation"
     try:
-        profile_payload = load_profile_payload(profile_path)
+        if content is None:
+            content = profile_path.read_bytes()
+        profile_payload = _decode_profile(content)
     except Exception as exc:
         return False, f"profile YAML is unreadable: {exc}"
     if str(payload.get("plugin_id") or "") != profile_plugin_id(profile_payload):
         return False, "approval plugin id does not match profile"
     expected_hash = str(payload.get("sha256") or "")
-    actual_hash = sha256_file(profile_path)
+    actual_hash = hashlib.sha256(content).hexdigest()
     if expected_hash != actual_hash:
         return False, "approval checksum mismatch"
     return True, "approved"
@@ -1536,12 +1548,13 @@ def _load_approved_profile_parsers_unlocked(
     errors: list[str] = []
     for profile_path in _approved_profile_paths_unlocked(home=home):
         approval_path = profile_path.parent / APPROVAL_FILE_NAME
-        approved, detail = _approval_matches(profile_path, approval_path)
-        if not approved:
-            errors.append(f"{profile_path}: {detail}")
-            continue
         try:
-            payload = load_profile_payload(profile_path)
+            content = profile_path.read_bytes()
+            approved, detail = _approval_matches(profile_path, approval_path, content=content)
+            if not approved:
+                errors.append(f"{profile_path}: {detail}")
+                continue
+            payload = _decode_profile(content)
             plugin_id = profile_plugin_id(payload)
             if plugin_id in disabled_ids:
                 continue
@@ -1550,7 +1563,9 @@ def _load_approved_profile_parsers_unlocked(
                 failed = ", ".join(check.name for check in report.checks if not check.passed)
                 errors.append(f"{profile_path}: validation failed: {failed}")
                 continue
-            loaded.append((plugin_id, build_parser_class_from_profile(payload, origin_path=profile_path)))
+            parser = build_parser_class_from_profile(payload, origin_path=profile_path)
+            parser.manifest = replace(parser.manifest, content_sha256=hashlib.sha256(content).hexdigest())
+            loaded.append((plugin_id, parser))
         except Exception as exc:
             errors.append(f"{profile_path}: {exc}")
     return tuple(loaded), tuple(errors)

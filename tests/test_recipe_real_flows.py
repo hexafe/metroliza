@@ -57,6 +57,9 @@ def test_real_microflow_numeric_and_output_contract(tmp_path, definition, suffix
         record = runner.start(plan)
         assert record.state in (RunState.COMPLETED, RunState.COMPLETED_WITH_WARNINGS), record
         assert plan.database_file == tmp_path / "Pomiar.db"
+        revisions = {item for step in record.steps for item in step.result.extensions}
+        assert {(item.kind, item.id) for item in revisions} == {("parser", "cmm_pdf_header_box")}
+        assert all(item.version for item in revisions)
         with closing(sqlite3.connect(str(plan.database_file))) as connection:
             assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert connection.execute("SELECT COUNT(*) FROM parsed_reports").fetchone() == (5,)

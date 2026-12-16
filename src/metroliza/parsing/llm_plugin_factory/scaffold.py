@@ -186,6 +186,8 @@ class PluginManifest:
     template_ids: tuple[str, ...] = ()
     priority: int = 100
     capabilities: dict[str, Any] = field(default_factory=dict)
+    interface_version: int = field(default=1, kw_only=True)
+    content_sha256: str | None = field(default=None, kw_only=True)  # supplied by the loader
 
 class ProbeOutcome(str, Enum):
     MATCH = "match"
@@ -755,6 +757,7 @@ def build_plugin_scaffold() -> PluginScaffoldArtifacts:
             "        supported_locales=(\"*\",),\n"
             "        template_ids=(\"default\",),\n"
             "        priority=100,\n"
+            "        interface_version=1,\n"
             "        capabilities={\"ocr_required\": False},\n"
             "    )\n\n"
             "    @classmethod\n"

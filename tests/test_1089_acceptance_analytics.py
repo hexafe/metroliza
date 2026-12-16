@@ -265,6 +265,11 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         assert records[0]["source"] == str(database)
         assert records[0]["source_stamp"] == submitted_stamp
         assert records[0]["kind"] == "reports"
+        revisions = records[0]["extensions"]
+        assert {item.kind for item in revisions} == {"parser", "analysis", "report"}
+        assert {item.id for item in revisions if item.kind == "parser"} == (
+            {parser_id for _, parser_id, _ in imported_sources} | {"synthetic-value-states"}
+        )
         assert records[0]["settings"]["Filters"] == "AX: X"
         assert "Batch A" in records[0]["settings"]["Grouping"]
         workbook, dashboard, assets = map(Path, records[0]["artifacts"])

@@ -2281,7 +2281,8 @@
     {
       "id": "shared-compatibility-boundaries",
       "include": [
-        "src/metroliza/shared/**"
+        "src/metroliza/shared/**",
+        "src/metroliza/shared/extension_interfaces.py"
       ],
       "exclude": [
         "src/metroliza/shared/custom_logger.py",
@@ -2751,6 +2752,8 @@
         "tests/test_939_bounded_analysis.py",
         "tests/test_939_review.py",
         "tests/test_export_dialog_shortcuts.py",
+        "tests/test_extension_compatibility.py",
+        "tests/test_extension_interfaces.py",
         "tests/test_industrial_acceptance_940.py",
         "tests/test_industrial_review_940.py",
         "tests/test_licensing_policy.py",

@@ -86,6 +86,7 @@ class RecipeExecutionAdapter:
             return RecipeExportResult(
                 result.status, result.artifacts, result.stages, result.diagnostics, result.failure_diagnostic,
                 str(worker.completion_metadata.get("html_dashboard_assets_path") or ""),
+                extensions=worker.completion_metadata.get("extensions", ()),
             )
         finally:
             with self._lock:

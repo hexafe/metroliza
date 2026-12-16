@@ -137,7 +137,7 @@ sensitive native capture require separate gates; neither S1a nor V1 grants compl
 | Capability | Issue | Current maturity | Target phase | Strict prerequisites |
 |---|---:|---|---|---|
 | Privacy-reviewed LLM-assisted parser-profile generation and deterministic repair loop | [#950](https://github.com/hexafe/metroliza/issues/950) | Experimental foundation | 6 | #928, #944, #951, #906 |
-| Stable parser, analysis, and report extension interfaces with explicit trust levels | [#951](https://github.com/hexafe/metroliza/issues/951) | Parser path advanced; analysis/report planned | 6 | #915, #917, #928, #907, #908 |
+| Stable parser, analysis, and report extension interfaces with explicit trust levels | [#951](https://github.com/hexafe/metroliza/issues/951) | Parser v1 compatibility, opt-in v2 and bundled combined-sample contracts implemented, packaged qualification pending | 6 | #915, #917, #928, #907, #908 |
 | Predictable large-dataset and long-running workflow behavior | [#952](https://github.com/hexafe/metroliza/issues/952) | Release-candidate, cross-cutting | 1–7 | #912, #914, #918, #908, #903, #904 |
 
 ## 9. Product lifecycle decisions

@@ -28,6 +28,8 @@ class PluginManifest:
     template_ids: tuple[str, ...] = ()
     priority: int = 100
     capabilities: dict[str, Any] = field(default_factory=dict)
+    interface_version: int = field(default=1, kw_only=True)
+    content_sha256: str | None = field(default=None, kw_only=True)
 
 
 class ProbeOutcome(str, Enum):

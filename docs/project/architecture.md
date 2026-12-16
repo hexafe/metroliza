@@ -504,6 +504,102 @@ Required concepts:
 Built-in parsers are appropriate only when the format is a maintained core format or when a shared
 resolver/parser interface must change.
 
+### 7.1 Stable extension interfaces, revision 1
+
+The supported catalog is deliberately small. The parser registry admits reviewed local
+formats. Group Analysis uses one bundled numerical method and one offline presentation
+specification. No general-purpose extension installer or external renderer runs here.
+See [parser authoring](../parser_plugins/parser_plugin_specification.md#required-implementation-contract)
+and the [contract fixtures](../../tests/test_extension_interfaces.py).
+
+| Kind | Discovery and minimum interface | Activation and rollback |
+| --- | --- | --- |
+| Parser | `metroliza.parsing.report_parser_factory.list_plugins()` returns manifests for the active generation. A parser advertises formats, priority, ID, version and capabilities. Use `probe(input_ref, context)`, `parse_to_v2()` and `to_legacy_blocks(result)`. | Prefer validated YAML. Install through Parser profiles, verify the expected rows and approval checksum, then enable, disable or restore the previous approved generation and rescan. For reviewed Python, stop the application, replace or remove the approved file or distribution, restart and repeat the sample checks. |
+| Analysis | `metroliza.shared.extension_interfaces.discover_extensions()` exposes `pooled-descriptive` with its method version and assumptions. Pass `AnalysisRequest` to `analyze` and consume the validated `AnalysisResult`. | Included in the application. Reports requests this method for the combined sample when Group Analysis runs. Turn Group Analysis off to omit it. Restore the previous qualified build to revert a method change. |
+| Report | The same catalog exposes `combined-sample`. Call `project_section(result)` for a typed section containing a table and a range chart specification. | Bundled with the analysis. XLSX and offline HTML project the combined table for nonempty results. No additional chart is inserted. Omit the analysis or restore the previous qualified build to revert the presentation. |
+
+A minimal offline call uses only the standard library and the application package.
+
+```python
+from metroliza.shared.extension_interfaces import AnalysisRequest, analyze, project_section
+
+result = analyze(AnalysisRequest(((1.0, 2.0), (3.0,))))
+section = project_section(result)
+assert section.table.values == (3, 2.0, 1.0, 1.0, 3.0)
+assert section.chart.values == (1.0, 2.0, 3.0)
+```
+
+The caller supplies one metric in compatible units after selection, exclusion and grouping.
+Each eligible finite float contributes once. The in-process adapter can also pass immutable
+blocks of native binary64 bytes. The packed path uses NumPy reductions when available
+and falls back to the same finite-value rules in Python. Never persist these
+machine-specific blocks. The API accepts
+no widgets, data frames, mutable containers, callbacks or coercible objects. The pooled
+sample uses the arithmetic mean and sample SD with denominator N−1. Empty input yields
+count zero and absent statistics. SD is absent for a singleton or an unrepresentable
+spread. `ExtensionError.code` distinguishes `unsupported_interface`, `invalid_request`,
+`invalid_result` and `unknown_extension`. Pass the catalog ID as `AnalysisRequest.method_id`
+or `project_section(..., report_id=...)` to pin the implementation. Each defaults to
+the sole approved ID for its family. Correct a rejected request before retrying. No automatic method
+substitution occurs. The report takes only validated result fields, without raw observations,
+formulas or calculation hooks. Fit-risk fields cannot replace the descriptive statistics.
+
+**Admission and compatibility.** Analysis and report interfaces support revision 1.
+Parsers retain revision 1 by default and can opt into stricter output validation with
+revision 2. Follow the [parser migration table](../parser_plugins/parser_plugin_specification.md#interface-compatibility).
+Use exact integers. Boolean, float, text and unknown manifest revisions are rejected.
+The package entry-point header is text and uses the literal `1` or `2`. Profile schema versions
+1 and 2, the approval schema, parser release versions, numerical method versions and the
+application release evolve independently. Additive fields need compatible defaults.
+For breaking changes, publish the successor, migration instructions, last supported release
+and first rejecting release together. Maintain both readers and conformance fixtures through
+at least one full minor release, then remove the retired interface on the announced boundary.
+No open-ended alias or silent downgrade is allowed. No v1 retirement has been scheduled.
+Keep historical receipt readers and reviewed manifest identities when changing implementations.
+
+**Review and distribution.** A new family requires an explicit reviewed catalog entry,
+reference fixtures including failures, method and assumption metadata, an offline consumer,
+and packaging and rollback proof. Review dependency pins, licenses, notices, input bounds,
+side effects and security before approval. For externally supplied artifacts verify the
+publisher and compare SHA-256 with a separately approved manifest before installation.
+A hash alone cannot authenticate a publisher. There is no automatic download, signing
+service or sandbox. A missing optional import must isolate that parser with a discovery
+diagnostic. The two bundled extensions require no optional renderer or native module.
+
+**Run evidence.** The V2 writer keeps the loader's hash of the exact approved YAML or
+drop-in Python bytes with the report. Reports reads the selected parser revisions in the
+export snapshot transaction. A later replacement cannot change the recorded revision.
+The private history receipt deduplicates these revisions and includes the bundled methods
+used in that run, also for recipe exports. The bundled SHA-256 covers the compact JSON array
+of kind, ID, implementation version, interface version and assumptions. It identifies the
+reviewed declaration. The release artifact has separate checksums. Historical, built-in
+or entry-point parsers can lack a file digest or interface declaration. Preserve unknown
+values as null and never substitute the currently installed version. Custom queries without
+report and parser IDs cannot establish this provenance. Keep the receipt and up to 256
+distinct validated revisions. Record one-based positions of rejected rows in
+`extension_issues.invalid_rows` without copying their values. Set `extension_issues.truncated`
+when the revision or diagnostic limit is exceeded. A receipt with no usable revisions
+can still verify its published files and explicitly reports incomplete provenance.
+
+Results ZIPs with inventory use run-manifest v2 inside the existing v2 ZIP index. The
+portable projection hashes parser IDs, includes only numeric release versions with optional
+dev/rc counters and rejects unknown fields. New bundled records include `identity_sha256`
+over the compact JSON array of ID, interface version, kind, declaration SHA-256 and
+implementation version, in that order. The original five-field records use the frozen
+release fingerprints. Verification checks these recorded identities and the ZIP index
+independently of installed methods. A catalog difference is informational in the preview
+and verification log. Inventory describes the run even when the recipient gets only a
+subset of the outputs. Runs without inventory retain the v1 run manifest. Legacy ZIPs
+remain readable. Verification cannot authenticate an unsigned archive.
+
+**Windows qualification.** Run the [candidate core lane](../../.github/workflows/ci.yml)
+on the exact EXE with `--dpi-scale 1.0 --native-mode default --profile-import-probe`.
+Check the independent database oracle against the approved profile digest and verify
+`profile-import-probe.json`. Repeat on the same bytes with `--native-mode unavailable`
+and a fresh output directory. In an isolated test home, exercise an approved parser with
+a missing optional dependency beside a valid one. Confirm a load diagnostic for the former
+and successful discovery and import for the latter. Source tests alone cannot qualify an EXE.
+
 ## 8. Native architecture
 
 Native acceleration is optional and policy-controlled.
