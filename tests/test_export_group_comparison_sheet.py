@@ -10,7 +10,7 @@ import pandas as pd
 from metroliza.exporting import export_group_comparison_writer
 from metroliza.exporting.export_query_service import RowTable
 from metroliza.reports.characteristic_alias_service import ensure_characteristic_alias_schema, upsert_characteristic_alias
-from modules.export_group_comparison_writer import (
+from metroliza.exporting.export_group_comparison_writer import (
     _build_insights,
     _build_pairwise_display_rows,
     _build_pairwise_group_matrices,

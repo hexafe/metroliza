@@ -1,4 +1,4 @@
-from modules.base_report_parser import BaseReportParser
+from metroliza.parsing.base_report_parser import BaseReportParser
 
 
 class _Parser(BaseReportParser):

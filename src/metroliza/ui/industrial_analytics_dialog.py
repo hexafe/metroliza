@@ -1482,7 +1482,9 @@ class IndustrialAnalyticsDialog(QDialog):
         self.database_row_label.setVisible(show_database)
         self.database_field.setVisible(show_database)
         self.grouping_row_label.setText("Group by" if self.is_production_source else "Groups")
-        show_rules = show_tabular and not self.is_preloaded_tabular_source
+        show_rules = show_tabular and (
+            not self.is_preloaded_tabular_source or self.is_industrial_cache_presentation
+        )
         self.group_rule_label.setVisible(show_rules)
         self.group_field_combo.setVisible(self.is_production_source or show_rules)
         self.grouping_summary_label.setVisible(show_tabular)
@@ -2116,7 +2118,8 @@ class IndustrialAnalyticsDialog(QDialog):
             self._open_typed_tabular_filter()
             return
         typed_available = (
-            not self.is_preloaded_tabular_source and supports_tabular_typed_filter(self.tabular_load_result)
+            (not self.is_preloaded_tabular_source or self.is_industrial_cache_presentation)
+            and supports_tabular_typed_filter(self.tabular_load_result)
         )
         dialog = TabularAnalyticsFilterDialog(
             self,
@@ -2144,7 +2147,9 @@ class IndustrialAnalyticsDialog(QDialog):
 
     def _open_typed_tabular_filter(self) -> None:
         loaded = self.tabular_load_result
-        if self.is_preloaded_tabular_source or not supports_tabular_typed_filter(loaded):
+        if self.is_preloaded_tabular_source and not self.is_industrial_cache_presentation:
+            return
+        if not supports_tabular_typed_filter(loaded):
             return
         blocker = self._typed_filter_blocker()
         if blocker:
@@ -3370,7 +3375,7 @@ class IndustrialAnalyticsDialog(QDialog):
         )
 
     def _tabular_publication_scope(self) -> tuple:
-        group_field = None if self.is_preloaded_tabular_source else self.group_field_combo.currentData()
+        group_field = self.group_field_combo.currentData()
         return (self._selected_input_files(), self.output_dashboard_file,
                 self.output_workbook_file if self.workbook_checkbox.isChecked() else "",
                 self._tabular_filter_state_key(), self._tabular_typed_filter,

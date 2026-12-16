@@ -6,7 +6,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from modules.hexafe_plotstats_adapter import (
+from metroliza.charts.hexafe_plotstats_adapter import (
     PLOTSTATS_EXPORT_CHARTS_ENV_VAR,
     _fallback_dashboard_plotly_spec,
     _is_histogram_plotly_spec,

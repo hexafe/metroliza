@@ -4,11 +4,11 @@ import pandas as pd
 import pytest
 
 try:
-    from modules import industrial_workers
-    from modules.contracts import DashboardInteractivityOptions
-    from modules.industrial_analytics_workflow import AnalyticsCancelled
-    from modules.industrial_workers import IndustrialAnalyticsThread, TabularAnalyticsLoadThread
-    from modules.tabular_analytics_service import (
+    from metroliza.industrial import industrial_workers
+    from metroliza.shared.dashboard_interactivity import DashboardInteractivityOptions
+    from metroliza.industrial.industrial_analytics_workflow import AnalyticsCancelled
+    from metroliza.industrial.industrial_workers import IndustrialAnalyticsThread, TabularAnalyticsLoadThread
+    from metroliza.tabular.tabular_analytics_service import (
         TabularAnalyticsLoadResult,
         TabularColumnFilter,
         TabularLoadCancelled,

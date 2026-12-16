@@ -5,9 +5,9 @@ import zipfile
 import pandas as pd
 import pytest
 
-from modules.industrial_data_repository import IndustrialDataRepository
-import modules.industrial_export_service as industrial_export_service
-from modules.industrial_export_service import (
+from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
+import metroliza.industrial.industrial_export_service as industrial_export_service
+from metroliza.industrial.industrial_export_service import (
     IndustrialExportCancelled,
     build_industrial_summary,
     export_cached_industrial_workbook,
@@ -16,13 +16,13 @@ from modules.industrial_export_service import (
     industrial_records_to_export_dataframe,
     load_cached_industrial_dataframe,
 )
-from modules.industrial_source_config import build_source_profile
-from modules.industrial_workflow_state import (
+from metroliza.industrial.industrial_source_config import build_source_profile
+from metroliza.industrial.industrial_workflow_state import (
     IndustrialFilterState,
     IndustrialGroupingState,
     IndustrialQueryFilter,
 )
-from modules.oznak_adapter import OznakAdapterFetchResult, OznakAdapterStatus
+from metroliza.industrial.oznak_adapter import OznakAdapterFetchResult, OznakAdapterStatus
 
 
 def _seed_cached_industrial_rows(db_path: str):

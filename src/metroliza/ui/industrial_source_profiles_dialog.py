@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import re
 
@@ -69,6 +69,7 @@ class _SourceFormSnapshot:
     record_key: str
     timestamp_column: str
     order_by_enabled: bool
+    is_enabled: bool
 
     def draft_values(self) -> tuple[object, ...]:
         """Return editable values without the profile-navigation key."""
@@ -85,6 +86,7 @@ class _SourceFormSnapshot:
             self.record_key,
             self.timestamp_column,
             self.order_by_enabled,
+            self.is_enabled,
         )
 
 
@@ -131,6 +133,7 @@ class IndustrialSourceProfilesDialog(QDialog):
         self.columns_edit = QLineEdit()
         self.record_key_edit = QLineEdit()
         self.timestamp_column_edit = QLineEdit()
+        self.approval_checkbox = QCheckBox("Approve read-only access on save")
         self.order_by_checkbox = QCheckBox("Use server-side ORDER BY")
         self.order_by_checkbox.setChecked(True)
         self.order_by_checkbox.setToolTip(
@@ -192,6 +195,7 @@ class IndustrialSourceProfilesDialog(QDialog):
         form.addRow("Record key / paging column", self.record_key_edit)
         form.addRow("Timestamp column", self.timestamp_column_edit)
         form.addRow("Server ordering", self.order_by_checkbox)
+        form.addRow("Source approval", self.approval_checkbox)
 
         self.form_scroll = QScrollArea()
         self.form_scroll.setWidgetResizable(True)
@@ -282,11 +286,11 @@ class IndustrialSourceProfilesDialog(QDialog):
         self.profile_combo.clear()
         self.profile_combo.addItem("New source", None)
         profiles_by_key: "OrderedDict[str, IndustrialSourceProfile]" = OrderedDict()
-        loaded_from_config = 0
         config_error = ""
         try:
-            config_profiles = load_source_profiles_from_config(self.config_path)
-            loaded_from_config = len(config_profiles)
+            entry_errors = []
+            config_profiles = load_source_profiles_from_config(self.config_path, entry_errors=entry_errors)
+            config_error = " ".join(entry_errors)
             if self.db_file and config_profiles:
                 _bugreport_recorder.record(
                     BugReportAction.INDUSTRIAL_SOURCE_PROFILE_IMPORT_STARTED
@@ -329,7 +333,7 @@ class IndustrialSourceProfilesDialog(QDialog):
                         f"{exc}"
                     )
         for profile in db_profiles:
-            profiles_by_key.setdefault(profile.profile_key, profile)
+            profiles_by_key.setdefault(profile.profile_key, replace(profile, is_enabled=False))
 
         selected_index = 0
         for profile in profiles_by_key.values():
@@ -338,22 +342,9 @@ class IndustrialSourceProfilesDialog(QDialog):
                 selected_index = self.profile_combo.count() - 1
         self.profile_combo.setCurrentIndex(selected_index)
         self._loading_profile = False
+        self._populate_selected_profile()
         if config_error:
             self.status_label.setText(config_error)
-        elif profiles_by_key:
-            suffix = (
-                " and synchronized with the active local cache"
-                if self.db_file
-                else ""
-            )
-            self.status_label.setText(
-                f"Loaded {len(profiles_by_key)} production source(s) from config file/cache{suffix}."
-            )
-        elif loaded_from_config == 0:
-            self.status_label.setText(
-                "No production sources yet. Create one and save it to the config file."
-            )
-        self._populate_selected_profile()
         self._capture_committed_form_state()
 
     def _select_profile_key(self, profile_key: str) -> None:
@@ -410,7 +401,9 @@ class IndustrialSourceProfilesDialog(QDialog):
         self.record_key_edit.setText(profile.default_pagination_column or "")
         self.timestamp_column_edit.setText(profile.timestamp_column or "")
         self.order_by_checkbox.setChecked(profile.order_by_enabled)
-        self.status_label.setText(f"Editing production source: {profile.profile_name}")
+        self.approval_checkbox.setChecked(profile.is_enabled)
+        self.status_label.setText(f"Editing production source: {profile.profile_name}" if profile.is_enabled else
+                                  "Disabled. Review and approve this source before live access.")
 
     def on_database_type_changed(self) -> None:
         selected_type = self.db_type_combo.currentData()
@@ -450,7 +443,8 @@ class IndustrialSourceProfilesDialog(QDialog):
             widget.clear()
         self.port_spin.setValue(1433 if self.db_type_combo.currentData() == "mssql" else 3306)
         self.order_by_checkbox.setChecked(True)
-        self.status_label.setText("New production source profile.")
+        self.approval_checkbox.setChecked(False)
+        self.status_label.setText("New production source. Review and approve to enable live access. Unchecked saves a disabled draft.")
 
     def save_source(self) -> None:
         try:
@@ -510,6 +504,7 @@ class IndustrialSourceProfilesDialog(QDialog):
             record_key=self.record_key_edit.text(),
             timestamp_column=self.timestamp_column_edit.text(),
             order_by_enabled=self.order_by_checkbox.isChecked(),
+            is_enabled=self.approval_checkbox.isChecked(),
         )
 
     def _capture_committed_form_state(self) -> None:
@@ -560,6 +555,7 @@ class IndustrialSourceProfilesDialog(QDialog):
         self.record_key_edit.setText(committed.record_key)
         self.timestamp_column_edit.setText(committed.timestamp_column)
         self.order_by_checkbox.setChecked(committed.order_by_enabled)
+        self.approval_checkbox.setChecked(committed.is_enabled)
 
     def _discard_draft_if_allowed(self, *, title: str, message: str) -> bool:
         if self._discard_gate_active:
@@ -609,6 +605,8 @@ class IndustrialSourceProfilesDialog(QDialog):
                 "Fetch to cache or Fetch to CSV Summary."
             )
         )
+        if not profile.is_enabled:
+            next_step = "Disabled. Review and enable before live access. " + next_step
         return f"Saved production source: {profile.profile_name}. {next_step}"
 
     def profile_from_form(self) -> IndustrialSourceProfile:
@@ -628,8 +626,8 @@ class IndustrialSourceProfilesDialog(QDialog):
             allowed_columns=columns,
             timestamp_column=self.timestamp_column_edit.text().strip() or None,
             default_pagination_column=self.record_key_edit.text().strip() or None,
-            is_enabled=True,
             order_by_enabled=self.order_by_checkbox.isChecked(),
+            is_enabled=self.approval_checkbox.isChecked(),
         )
 
     def _columns_from_form(self) -> tuple[str, ...]:

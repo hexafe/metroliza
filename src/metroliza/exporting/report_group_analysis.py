@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from metroliza.analytics.row_table import RowTable
 from metroliza.exporting.export_grouping_utils import apply_group_assignments, get_default_group_label
 from metroliza.exporting.export_query_service import ensure_sample_number_column
+from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
 
 
 _PREVIEW_LABEL_LIMIT = 80  # Keep the full label length supported by Reports grouping presets.
@@ -29,6 +30,30 @@ class ReportGroupAnalysisPreview:
 
     text: str
     workbook_sheet_name: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReportGroupAnalysisRows:
+    """Desktop rows for one characteristic, in the order supplied by the analysis."""
+
+    metric: str
+    groups: tuple[dict, ...]
+    pooled: dict | None
+    pairs: tuple[dict, ...]
+
+
+def iter_report_group_analysis_rows(payload):
+    """Project one characteristic at a time without rerunning tests or rounding numbers."""
+    for metric in payload.get('metric_rows', ()):
+        yield ReportGroupAnalysisRows(
+            metric=metric.get('metric'),
+            groups=tuple(metric.get('descriptive_stats') or ()),
+            pooled=metric.get('pooled_descriptive_stats'),
+            pairs=tuple(
+                {**pair, 'effect_size_ci': format_pairwise_effect_size_interval(pair)}
+                for pair in metric.get('pairwise_rows') or ()
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,24 +116,28 @@ def _preview_outcome(pair):
 
 def project_report_group_analysis_preview(payload, *, workbook_sheet_name):
     """Show the first comparison if each displayed group is unambiguous in its characteristic."""
-    for metric in payload.get("metric_rows", ()):
-        pairs = metric.get("pairwise_rows")
-        if not pairs:
+    for metric in iter_report_group_analysis_rows(payload):
+        if not metric.pairs:
             continue
-        pair = pairs[0]
+        pair = metric.pairs[0]
         pair_names = (pair.get("group_a"), pair.get("group_b"))
         label_a, label_b = map(_preview_label, pair_names)
         if label_a == label_b or any(
             _preview_label(row["group"]) in (label_a, label_b)
-            for row in metric.get("descriptive_stats", ())
+            for row in metric.groups
             if row["group"] not in pair_names
         ):
             return None
         group_a = _preview_group(label_a, pair.get("n_a"))
         group_b = _preview_group(label_b, pair.get("n_b"))
         outcome = _preview_outcome(pair)
-        characteristic = _preview_label(metric.get("metric"))
-        text = f"Group Analysis preview · one pair\n{characteristic}\n{group_a} vs {group_b}\n{outcome}"
+        characteristic = _preview_label(metric.metric)
+        evidence = [_preview_label(pair.get('test_used'))]
+        for label, key in (('Delta mean', 'delta_mean'), ('Adj p', 'adjusted_p_value'), ('Effect size', 'effect_size')):
+            if pair.get(key) is not None:
+                evidence.append(f'{label} {pair[key]}')
+        text = (f"Group Analysis preview · one pair\n{characteristic}\n{group_a} vs {group_b}\n"
+                f"{' · '.join(evidence)}\n{outcome}")
         return ReportGroupAnalysisPreview(text, workbook_sheet_name)
     return None
 
@@ -129,7 +158,7 @@ def _unmatched_assignments_payload(mode, requested_scope):
             'metric_count': 0,
             'group_count': 0,
             'reference_count': 0,
-            'warning_summary': {'count': 1, 'messages': [message]},
+            'warning_summary': {'count': 0, 'messages': [], 'details': []},
         },
         'metric_rows': [],
     }
@@ -164,6 +193,22 @@ def prepare_report_group_analysis(
     )
 
 
+def _append_report_warnings(payload, prepared, warnings, group_descriptors, alias_db_path, alias_connection):
+    from metroliza.analytics.group_analysis_service import report_warning_scopes
+
+    summary = payload.setdefault('diagnostics', {}).setdefault('warning_summary', {'count': 0, 'messages': []})
+    for warning in warnings:
+        scopes = report_warning_scopes(
+            prepared.measurements, code=warning.code, effective_scope=payload.get('effective_scope'),
+            default_group_label=prepared.default_group_label, group_descriptors=group_descriptors,
+            alias_db_path=alias_db_path, alias_connection=alias_connection,
+        )
+        summary.setdefault('details', []).append({'code': warning.code, 'message': warning.message, 'scopes': scopes})
+        summary.setdefault('messages', []).append(warning.message)
+        # Skipped metrics are counted independently of the legacy messages.
+        summary['count'] = int(summary.get('count') or 0) + 1
+
+
 def run_report_group_analysis(
     prepared: ReportGroupAnalysisInput, *, alias_db_path=None, alias_connection=None,
     group_descriptors=(), progress_callback=None, should_cancel=None,
@@ -175,6 +220,7 @@ def run_report_group_analysis(
         skip = ReportGroupAnalysisDiagnostic(
             reason['code'], reason['message'], (('requested_scope', prepared.requested_scope),),
         )
+        _append_report_warnings(payload, prepared, (skip,), group_descriptors, alias_db_path, alias_connection)
         return ReportGroupAnalysisResult(payload, (skip,), skip)
 
     from metroliza.analytics.group_analysis_service import (
@@ -217,15 +263,9 @@ def run_report_group_analysis(
     skip = ReportGroupAnalysisDiagnostic(
         reason['code'], reason['message'], tuple(reason['diagnostics'].items()),
     ) if reason else None
-    result = ReportGroupAnalysisResult(payload, tuple(warnings), skip)
     if warnings:
-        warning_summary = payload.setdefault('diagnostics', {}).setdefault(
-            'warning_summary', {'count': 0, 'messages': []}
-        )
-        warning_summary['messages'] = [*warning_summary.get('messages', []), *result.warning_messages]
-        # The count also includes skipped metrics, so add to it rather than recounting the messages.
-        warning_summary['count'] = int(warning_summary.get('count') or 0) + len(warnings)
-    return result
+        _append_report_warnings(payload, prepared, warnings, group_descriptors, alias_db_path, alias_connection)
+    return ReportGroupAnalysisResult(payload, tuple(warnings), skip)
 
 
 def analyze_report_groups(

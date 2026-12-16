@@ -153,7 +153,12 @@ targets the legacy schema and is outside the current import route.
 
 The compatibility bootstrap kernel uses NumPy's generator with the reference seed and draw order.
 Cohen's d, eta squared and omega squared draw one group at a time. Cliff's delta draws both
-samples per replicate. Each call in a batch starts a fresh stream for its pair. The native kernel
+samples per replicate. Each call in a batch starts a fresh stream for its pair. The low-level
+batch API reuses the supplied seed by default. Group analysis requests `advance_seed=True`
+to match the pinned package, starting at 42 and advancing once per estimable pair. Older
+extensions use the scalar kernel with explicit seeds. Rebuild the comparison extension
+to pick up the `insufficient_n` result for groups with fewer than two observations.
+The native kernel
 processes one pair at a time and draws at most 32,768 indices per chunk, or one larger replicate
 when a sample exceeds that size. Eta and omega squared replay the same draws to calculate
 between-group sums of squares in the reference order after finding the grand means. The parity

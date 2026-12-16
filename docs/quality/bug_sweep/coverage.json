@@ -1352,7 +1352,8 @@
     {
       "id": "active-documentation",
       "include": [
-        "docs/**"
+        "docs/**",
+        "docs/user_manual/local_jobs.md"
       ],
       "exclude": [
         "docs/archive/**",
@@ -1501,6 +1502,9 @@
       "id": "application-lifecycle",
       "include": [
         "src/metroliza/app/**",
+        "src/metroliza/app/local_job_files.py",
+        "src/metroliza/app/local_job_reports.py",
+        "src/metroliza/app/local_jobs.py",
         "src/metroliza/app/qt_teardown.py"
       ],
       "exclude": [
@@ -2734,7 +2738,12 @@
       "id": "test-and-audit-code",
       "include": [
         "tests/**",
+        "tests/test_local_job_review.py",
+        "tests/test_local_jobs.py",
         "tests/test_export_dialog_shortcuts.py",
+        "tests/industrial_approval.py",
+        "tests/test_industrial_acceptance_940.py",
+        "tests/test_industrial_review_940.py",
         "tests/test_modify_csv_shortcuts.py",
         "tests/test_qt_teardown.py",
         "tests/test_qt_teardown_calls.py"

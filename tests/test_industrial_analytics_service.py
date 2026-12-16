@@ -7,8 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import modules.industrial_analytics_service as industrial_analytics_service
-from modules.industrial_analytics_service import (
+import metroliza.industrial.industrial_analytics_service as industrial_analytics_service
+from metroliza.industrial.industrial_analytics_service import (
     ProductionGroupstatsCancelled,
     aggregate_production_frame,
     analyze_production_groupstats,
@@ -18,14 +18,14 @@ from modules.industrial_analytics_service import (
     discover_production_metric_candidates,
     load_production_analytics_frame,
 )
-from modules.industrial_analytics_state import (
+from metroliza.industrial.industrial_analytics_state import (
     DynamicFieldFilter,
     ProductionAggregationState,
     ProductionFilterState,
     ProductionMetricSelection,
     ReferenceCohortState,
 )
-from modules.industrial_data_repository import IndustrialDataRepository
+from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
 from tests.industrial_analytics_fixtures import seed_production_analytics_cache
 
 
@@ -550,7 +550,7 @@ def test_groupstats_analysis_reuses_prepared_numpy_groups(monkeypatch) -> None:
         }
 
     monkeypatch.setattr(
-        "modules.industrial_analytics_service.analyze_group_metric",
+        "metroliza.industrial.industrial_analytics_service.analyze_group_metric",
         fake_analyze_group_metric,
     )
 
@@ -607,7 +607,7 @@ def test_groupstats_analysis_coerces_duplicate_metric_field_once(monkeypatch) ->
 
     monkeypatch.setattr(industrial_analytics_service.pd, "to_numeric", count_to_numeric)
     monkeypatch.setattr(
-        "modules.industrial_analytics_service.analyze_group_metric",
+        "metroliza.industrial.industrial_analytics_service.analyze_group_metric",
         fake_analyze_group_metric,
     )
 
@@ -657,7 +657,7 @@ def test_groupstats_analysis_skips_to_numeric_for_numeric_metric_columns(monkeyp
 
     monkeypatch.setattr(industrial_analytics_service.pd, "to_numeric", fail_to_numeric)
     monkeypatch.setattr(
-        "modules.industrial_analytics_service.analyze_group_metric",
+        "metroliza.industrial.industrial_analytics_service.analyze_group_metric",
         fake_analyze_group_metric,
     )
 
@@ -704,7 +704,7 @@ def test_groupstats_reports_progress_and_cancels_between_metrics(monkeypatch) ->
         return any("Completed metric 1/2: Length" in message for message in progress_messages)
 
     monkeypatch.setattr(
-        "modules.industrial_analytics_service.analyze_group_metric",
+        "metroliza.industrial.industrial_analytics_service.analyze_group_metric",
         fake_analyze_group_metric,
     )
 

@@ -17,6 +17,7 @@ from metroliza.industrial.oznak_adapter import OznakAdapterFetchResult, OznakAda
 from metroliza.industrial import industrial_workers as workers
 from metroliza.tabular.tabular_analytics_service import cleanup_tabular_load_result
 from metroliza.ui import detached_threads, industrial_data_dialog as data, industrial_sync_dialog as sync
+from tests.industrial_approval import approved_file
 from tests.qt_key_input import activate_for_key, observe_key, press_key
 from tests.test_report_planner_integration import wait_until
 
@@ -58,11 +59,13 @@ def cached_sources(tmp_path):
     profiles = []
     for key, name, count in (('uiux_a', 'Synthetic A', 1200), ('uiux_b', 'Synthetic B', 800)):
         profile = repository.upsert_source_profile(profile_key=key, profile_name=name,
-                    source_db_alias=key, database_type='sqlite', source_object_name='events')
+                    source_db_alias=key, database_type='mssql', source_object_name='events',
+                    host='mes.example.invalid', port=1433, database_name='plantdb')
         repository.upsert_industrial_records_from_rows(source_profile_id=profile.id,
             source_db_alias=key, rows=({'source_record_key': f'{key}-{i}', 'reference': f'REF-{i % 4}',
                                        'value': i} for i in range(count)))
         profiles.append(profile)
+    approved_file(tmp_path, *profiles)
     failed = repository.create_sync_run(source_profile_id=profiles[0].id)
     repository.finish_sync_run(sync_run_id=failed, status='failed', row_count=0,
                                error_summary='Synthetic remote access denied')
@@ -280,6 +283,7 @@ def test_missing_source_configure_key_uses_existing_saved_profile_controller(ui,
         child.columns_edit.setText('event_id, event_at, reference')
         child.record_key_edit.setText('event_id')
         child.timestamp_column_edit.setText('event_at')
+        child.approval_checkbox.setChecked(True)
         child.save_source()
         child.reject()
 

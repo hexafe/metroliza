@@ -19,7 +19,7 @@ def test_rapidocr_backend_is_lazy_and_normalizes_common_result_shapes(tmp_path, 
     guard = _RapidocrGuardFinder()
     sys.meta_path.insert(0, guard)
     try:
-        backend_module = importlib.import_module("modules.header_ocr_backend")
+        backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
     finally:
         sys.meta_path.remove(guard)
 
@@ -84,7 +84,7 @@ def test_rapidocr_backend_is_lazy_and_normalizes_common_result_shapes(tmp_path, 
 
 
 def test_ocr_stage_observer_restores_previous_scope_after_error():
-    backend_module = importlib.import_module("modules.header_ocr_backend")
+    backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
     outer = []
     inner = []
     with backend_module.observe_ocr_qualification_stages(outer.append):
@@ -100,7 +100,7 @@ def test_ocr_stage_observer_restores_previous_scope_after_error():
 
 
 def test_rapidocr_backend_coerces_string_defaults_to_rapidocr_enums(tmp_path, monkeypatch):
-    backend_module = importlib.import_module("modules.header_ocr_backend")
+    backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
     calls: dict[str, object] = {}
 
     class EngineType(Enum):
@@ -160,7 +160,7 @@ def test_rapidocr_backend_coerces_string_defaults_to_rapidocr_enums(tmp_path, mo
 
 
 def test_cached_rapidocr_backend_reuses_engine_within_thread(tmp_path, monkeypatch):
-    backend_module = importlib.import_module("modules.header_ocr_backend")
+    backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
     backend_module.clear_cached_rapidocr_latin_backends()
     calls = {"init_count": 0}
 
@@ -199,7 +199,7 @@ def test_cached_rapidocr_backend_reuses_engine_within_thread(tmp_path, monkeypat
 
 
 def test_rapidocr_runtime_config_defaults_to_onnxruntime_cpu_threads():
-    backend_module = importlib.import_module("modules.header_ocr_backend")
+    backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
 
     config = backend_module.rapidocr_latin_runtime_config_from_env(
         env={},
@@ -218,7 +218,7 @@ def test_rapidocr_runtime_config_defaults_to_onnxruntime_cpu_threads():
 
 
 def test_rapidocr_runtime_config_maps_directml_accelerator():
-    backend_module = importlib.import_module("modules.header_ocr_backend")
+    backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
 
     config = backend_module.rapidocr_latin_runtime_config_from_env(
         env={
@@ -235,7 +235,7 @@ def test_rapidocr_runtime_config_maps_directml_accelerator():
 
 
 def test_rapidocr_runtime_config_maps_cuda_accelerator():
-    backend_module = importlib.import_module("modules.header_ocr_backend")
+    backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
 
     config = backend_module.rapidocr_latin_runtime_config_from_env(
         env={
@@ -251,7 +251,7 @@ def test_rapidocr_runtime_config_maps_cuda_accelerator():
 
 
 def test_rapidocr_runtime_config_maps_openvino_cpu():
-    backend_module = importlib.import_module("modules.header_ocr_backend")
+    backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
 
     config = backend_module.rapidocr_latin_runtime_config_from_env(
         env={
@@ -273,7 +273,7 @@ def test_rapidocr_runtime_config_maps_openvino_cpu():
 
 
 def test_rapidocr_runtime_config_rejects_openvino_gpu_until_wrapper_exists():
-    backend_module = importlib.import_module("modules.header_ocr_backend")
+    backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
 
     with pytest.raises(ValueError, match="custom OpenVINO session wrapper"):
         backend_module.rapidocr_latin_runtime_config_from_env(
@@ -285,7 +285,7 @@ def test_rapidocr_runtime_config_rejects_openvino_gpu_until_wrapper_exists():
 
 
 def test_rapidocr_runtime_config_maps_tensorrt_options():
-    backend_module = importlib.import_module("modules.header_ocr_backend")
+    backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
 
     config = backend_module.rapidocr_latin_runtime_config_from_env(
         env={
@@ -308,7 +308,7 @@ def test_rapidocr_runtime_config_maps_tensorrt_options():
 
 
 def test_non_onnxruntime_runtime_does_not_preload_onnxruntime(tmp_path, monkeypatch):
-    backend_module = importlib.import_module("modules.header_ocr_backend")
+    backend_module = importlib.import_module("metroliza.parsing.header_ocr_backend")
 
     class _OnnxRuntimeGuardFinder:
         def find_spec(self, fullname, path=None, target=None):  # noqa: ANN001

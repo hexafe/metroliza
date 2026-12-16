@@ -27,11 +27,6 @@ from itertools import chain
 
 import numpy as np
 
-from metroliza.analytics.distribution_shape_analysis import (
-    build_pooled_fit_risk,
-    compute_distribution_difference,
-    resolve_distribution_fit_policy,
-)
 from metroliza.analytics.grouping_labels import GroupDescriptor, normalize_default_group_label, normalize_group_labels
 from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric
 from metroliza.analytics.row_table import RowTable, coerce_to_row_table
@@ -1017,6 +1012,10 @@ def _build_pairwise_rows_from_source_rows(
             significant=significant,
             flags=flags_text,
         )
+        # A failed or undersized comparison cannot support a negative conclusion.
+        unresolved = pairwise_eligible and adj_p is None and not significant
+        if unresolved:
+            difference = comment = 'UNRESOLVED'
 
         rounded_adj_p = _round_display_value_adj_p(adj_p)
         rounded_effect_size = _round_display_value(row.get('effect_size'))
@@ -1031,7 +1030,7 @@ def _build_pairwise_rows_from_source_rows(
                 'effect_size': rounded_effect_size,
                 'effect_type': row.get('effect_type'),
                 'difference': difference,
-                'difference_label': _difference_status_label(
+                'difference_label': 'UNRESOLVED' if unresolved else _difference_status_label(
                     adjusted_p_value=rounded_adj_p,
                     effect_size=rounded_effect_size,
                     flags=flags_text,
@@ -1475,6 +1474,10 @@ def build_group_analysis_diagnostics_payload(
             spec_status = _normalize_spec_status_key(reason)
         else:
             spec_status = 'INVALID_SPEC'
+        included_in_light = (
+            reason != 'insufficient_groups'
+            and _resolve_analysis_policy(spec_status, 'light').get('include_metric')
+        )
         diagnostics_metric_rows.append(
             {
                 'metric': skipped.get('metric'),
@@ -1482,15 +1485,9 @@ def build_group_analysis_diagnostics_payload(
                 'spec_status': spec_status,
                 'spec_status_label': get_spec_status_label(spec_status),
                 'pairwise_comparisons': 0,
-                'included_in_light': 'NO' if reason == 'insufficient_groups' else ('YES' if _resolve_analysis_policy(spec_status, 'light').get('include_metric') else 'NO'),
+                'included_in_light': 'YES' if included_in_light else 'NO',
                 'included_in_standard': 'NO',
-                'comment': build_diagnostics_comment(
-                    include_metric=False,
-                    allow_pairwise=False,
-                    allow_capability=False,
-                    spec_status=spec_status,
-                    skipped_reason=reason or _status_to_skip_reason(spec_status),
-                ),
+                'comment': _skip_comment(skipped),
             }
         )
 
@@ -1536,7 +1533,7 @@ def _classify_meas_exclusion(raw_value, coerced_value):
 
 
 def _find_excluded_measurements(working, raw_meas_values):
-    """List ``(canonical_metric, reference, reason)`` for rows the MEAS filter drops."""
+    """Keep the original group even if every measurement in it is excluded."""
     excluded = []
     coerced_values = _column_values(working, 'MEAS')
     for index, (raw_value, coerced_value) in enumerate(zip(raw_meas_values, coerced_values)):
@@ -1549,7 +1546,8 @@ def _find_excluded_measurements(working, raw_meas_values):
         return []
     metrics = _column_values(working, '__canonical_metric__')
     references = _column_values(working, 'REFERENCE')
-    return [(metrics[index], references[index], reason) for index, reason in excluded]
+    groups = _column_values(working, 'GROUP')
+    return [(metrics[index], references[index], groups[index], reason) for index, reason in excluded]
 
 
 def _build_excluded_measurements_summary(excluded_rows, *, effective_scope, eligible_metrics=None):
@@ -1559,22 +1557,23 @@ def _build_excluded_measurements_summary(excluded_rows, *, effective_scope, elig
         allowed = {str(value).strip() for value in eligible_metrics if str(value).strip()}
 
     by_metric = {}
-    for canonical_metric, reference, reason in excluded_rows:
+    excluded_groups = {}
+    for canonical_metric, reference, group, reason in excluded_rows:
         metric_name = _normalize_text(canonical_metric)
         if not metric_name or (allowed is not None and metric_name not in allowed):
             continue
         identity = normalize_metric_identity(metric_name, reference, scope=effective_scope)
         counts = by_metric.setdefault(identity, {'missing': 0, 'non_finite': 0})
         counts[reason] += 1
+        excluded_groups.setdefault(identity, set()).add(group)
 
     return {
         'count': sum(counts['missing'] + counts['non_finite'] for counts in by_metric.values()),
         'by_metric': dict(sorted(by_metric.items())),
-    }
+    }, excluded_groups
 
 
 def _excluded_measurement_messages(excluded_measurements):
-    messages = []
     for metric, counts in sorted(((excluded_measurements or {}).get('by_metric') or {}).items()):
         missing = int(counts.get('missing') or 0)
         non_finite = int(counts.get('non_finite') or 0)
@@ -1583,30 +1582,86 @@ def _excluded_measurement_messages(excluded_measurements):
             continue
         parts = [f'{value} {label}' for value, label in ((missing, 'missing'), (non_finite, 'non-finite')) if value]
         noun = 'measurement' if total == 1 else 'measurements'
-        messages.append(f"{metric}: excluded {total} {noun} ({', '.join(parts)}) before analysis.")
-    return messages
+        yield metric, f"{metric}: excluded {total} {noun} ({', '.join(parts)}) before analysis."
 
 
-def _build_warning_summary(metric_rows, skipped_metrics, excluded_measurements=None):
-    warning_messages = _excluded_measurement_messages(excluded_measurements)
+def _warning_scope(metric, labels, group_index):
+    ordered = sorted(set(labels), key=lambda label: (group_index.get(label, (len(group_index), None))[0], label))
+    return {
+        'metric': metric,
+        'groups': [
+            {'group': label, 'group_id': group_index.get(label, (None, None))[1]}
+            for label in ordered
+        ],
+    }
+
+
+def report_warning_scopes(measurements, *, code, effective_scope, default_group_label, group_descriptors,
+                          alias_db_path=None, alias_connection=None):
+    """Recover identities for Reports warnings that occur outside the analyzed partitions."""
+    table = _as_row_table(measurements)
+    if code == 'reports_missing_reference':
+        table = _filter_table(table, lambda row: not _normalize_text(row.get('REFERENCE')))
+    metrics = _resolve_canonical_metric_aliases(
+        table, _build_canonical_metric_series(table), alias_db_path=alias_db_path, alias_connection=alias_connection,
+    )
+    index = {group.label: (i, group.group_id) for i, group in enumerate(group_descriptors)}
+    labels = normalize_group_labels(_column_values(table, 'GROUP'), missing_label=default_group_label, normalize_blank=True)
+    if code == 'grouping_not_applied':
+        # An unmatched assignment has no accepted group ID, even if a rule has this label.
+        index = {}
+        labels = ['Unmatched assignments'] * len(table)
+    by_metric = {}
+    for metric, reference, label in zip(metrics, _column_values(table, 'REFERENCE'), labels, strict=True):
+        identity = normalize_metric_identity(metric or 'Unknown characteristic', reference, scope=effective_scope)
+        by_metric.setdefault(identity, set()).add(label)
+    if not by_metric:
+        return [_warning_scope('No selected characteristics', ['No selected groups'], {})]
+    return [_warning_scope(metric, labels, index) for metric, labels in sorted(by_metric.items())]
+
+
+def _metric_warning_details(metric_rows, skipped_metrics, excluded_measurements, excluded_groups, group_index):
+    for metric, message in _excluded_measurement_messages(excluded_measurements):
+        scope = _warning_scope(metric, excluded_groups.get(metric, ()), group_index)
+        yield {'code': 'excluded_measurements', 'message': message, 'scopes': [scope]}
+
+    for row in sorted(metric_rows, key=lambda row: str(row.get('metric') or '')):
+        metric = row.get('metric')
+        limits = row.get('comparability_summary', {}).get('interpretation_limits')
+        for code, text in (('interpretation_limits', limits), ('metric_flags', row.get('metric_flags'))):
+            if text and text != 'none':
+                scope = _warning_scope(metric, (r['group'] for r in row.get('descriptive_stats', ())), group_index)
+                yield {'code': code, 'message': f'{metric}: {text}', 'scopes': [scope]}
+
+    for row in sorted(skipped_metrics, key=lambda row: str(row.get('metric') or '')):
+        reason = row.get('reason') or 'unknown'
+        scope = _warning_scope(row.get('metric'), row.get('groups', ()), group_index)
+        yield {'code': reason, 'message': _skip_comment(row), 'scopes': [scope]}
+
+
+def _skip_comment(row):
+    reason = row.get('reason') or _status_to_skip_reason(row.get('spec_status'))
+    return build_diagnostics_comment(
+        include_metric=False, allow_pairwise=False, allow_capability=False, spec_status=None, skipped_reason=reason,
+    )
+
+
+def _build_warning_summary(metric_rows, skipped_metrics, excluded_measurements=None, *, excluded_groups=None,
+                           group_index=None):
+    """Count events once. Keep the legacy messages and reason totals for existing readers."""
+    details = list(_metric_warning_details(
+        metric_rows, skipped_metrics, excluded_measurements, excluded_groups or {}, group_index or {},
+    ))
     warning_counts = {}
-
-    for metric_row in sorted(metric_rows, key=lambda row: str(row.get('metric') or '')):
-        interpretation_limits = str(metric_row.get('comparability_summary', {}).get('interpretation_limits') or 'none')
-        if interpretation_limits != 'none':
-            warning_messages.append(f"{metric_row.get('metric')}: {interpretation_limits}")
-        metric_flags = str(metric_row.get('metric_flags') or 'none')
-        if metric_flags != 'none':
-            warning_messages.append(f"{metric_row.get('metric')}: {metric_flags}")
-
-    for skipped in sorted(skipped_metrics, key=lambda row: str(row.get('metric') or '')):
+    for skipped in skipped_metrics:
         reason = str(skipped.get('reason') or 'unknown')
         warning_counts[reason] = warning_counts.get(reason, 0) + 1
 
     return {
-        'count': len(warning_messages) + len(skipped_metrics),
-        'messages': warning_messages,
+        'count': len(details),
+        'messages': [item['message'] for item in details if item['code'] not in warning_counts],
         'skip_reason_counts': dict(sorted(warning_counts.items())),
+        **({'details': details} if group_index is not None else {}),
     }
 
 
@@ -1684,7 +1739,7 @@ def _normalize_grouped_working_df(grouped_df, *, alias_db_path=None, alias_conne
     """Normalize grouped rows and drop rows without a finite MEAS.
 
     When ``excluded_rows`` is a list, the dropped rows are appended to it as
-    ``(canonical_metric, reference, reason)`` tuples. Kept rows are unaffected.
+    ``(canonical_metric, reference, group, reason)`` tuples. Kept rows are unaffected.
     """
     default_group_label = normalize_default_group_label(default_group_label)
     working = _as_row_table(grouped_df)
@@ -1854,7 +1909,6 @@ def _partition_metric_analysis_inputs(
         group_name: np.asarray(_column_values(group_df, 'MEAS'), dtype=float)
         for group_name, group_df in _group_table(metric_rows_df, 'GROUP', sort=True)
     }
-    populated_groups = [name for name, values in grouped_values.items() if np.isfinite(values).sum() > 0]
     package_analysis = analyze_group_metric(
         metric_identity,
         grouped_values,
@@ -1880,7 +1934,6 @@ def _partition_metric_analysis_inputs(
         'metric': metric_identity,
         'reference': reference_value,
         'grouped_values': grouped_values,
-        'populated_groups': populated_groups,
         'spec_status': spec_status,
         'spec_payload': spec_payload,
         'statistical_spec_payload': statistical_spec_payload,
@@ -1898,7 +1951,7 @@ def _build_metric_descriptive_stage(*, metric_partition):
     for row in descriptive_stats:
         row['flags'] = _build_group_flags(row, metric_flags)
 
-    capability = dict(metric_partition['package_analysis']['capability'])
+    capability = dict(metric_partition['package_analysis'].get('capability') or {})
     return {
         'descriptive_stats': descriptive_stats,
         'capability': capability,
@@ -1945,10 +1998,18 @@ def _build_metric_pairwise_stage(*, metric_partition, alpha, correction_method):
     return {'pairwise_rows': pairwise_rows}
 
 
-def _build_metric_distribution_stage(*, metric_partition, alpha, correction_method, fit_cache, fit_policy):
+def compute_distribution_difference(*args, **kwargs):
+    """Keep the existing service entry point without requiring shape analysis at import time."""
+    from metroliza.analytics.distribution_shape_analysis import compute_distribution_difference as compare_shapes
+
+    return compare_shapes(*args, **kwargs)
+
+
+def _build_metric_distribution_stage(*, metric_partition, pairwise_stage, alpha, correction_method, fit_cache, fit_policy):
     return compute_distribution_difference(
         metric_partition['metric'],
         metric_partition['grouped_values'],
+        comparison_pairs=[(r['group_a'], r['group_b']) for r in pairwise_stage['pairwise_rows']],
         alpha=alpha,
         correction_method=correction_method,
         fit_cache=fit_cache,
@@ -1956,9 +2017,23 @@ def _build_metric_distribution_stage(*, metric_partition, alpha, correction_meth
     )
 
 
-def _build_pooled_metric_result(metric_partition, *, fit_policy, fit_cache):
+def _distribution_skip_reason(distribution_stage, pairwise_rows, policy):
+    if not distribution_stage:
+        return 'Distribution tests skipped because distribution diagnostics are turned off.'
+    if pairwise_rows:
+        return None
+    if not policy['allow_pairwise']:
+        return 'Distribution tests skipped because pairwise comparisons are disabled for this specification.'
+    return 'Distribution tests skipped because no group pairs were eligible for comparison.'
+
+
+def _build_pooled_metric_result(metric_partition, *, fit_policy, fit_cache, distribution_diagnostics):
     groups = metric_partition['grouped_values']
     stats = _pooled_descriptive_stats(groups)
+    if not distribution_diagnostics:
+        return {'pooled_descriptive_stats': stats}
+    from metroliza.analytics.distribution_shape_analysis import build_pooled_fit_risk
+
     common_spec = metric_partition['analysis_policy']['allow_capability']
     risk = build_pooled_fit_risk(
         groups, spec=metric_partition['spec_payload'] if common_spec else {},
@@ -1984,6 +2059,23 @@ def _identify_pairwise_groups(rows, group_index):
             row['group_b_id'] = group_index[row['group_b']][1]
     except KeyError as exc:
         raise ValueError("A pairwise group is missing from the selected grouping definitions.") from exc
+
+
+def _identify_metric_groups(metric, group_index):
+    """Bind downstream results only to groups and pairs accepted by the core analysis."""
+    descriptions = metric['descriptive_stats']
+    _identify_descriptive_groups(descriptions, group_index)
+    accepted = {row['group']: (i, row['group_id']) for i, row in enumerate(descriptions)}
+    _identify_pairwise_groups(metric['pairwise_rows'], accepted)
+    _identify_descriptive_groups(metric['capability_rows'], accepted)
+    capability = metric['capability']
+    if capability.get('group') is not None:
+        capability['group_id'] = accepted[capability['group']][1]
+    pairs = {(r['group_a'], r['group_b']): r for r in metric['pairwise_rows']}
+    for row in metric['distribution_pairwise_rows']:
+        pair = pairs[row['Group A'], row['Group B']]
+        row['group_a_id'] = pair['group_a_id']
+        row['group_b_id'] = pair['group_b_id']
 
 
 def _assemble_metric_payload(
@@ -2026,6 +2118,9 @@ def _assemble_metric_payload(
         spec_status=spec_status,
         pairwise_rows_count=len(pairwise_rows),
     )
+    distribution_skip_reason = _distribution_skip_reason(distribution_stage, pairwise_rows, policy)
+    if distribution_skip_reason:
+        diagnostics_comment = f'{diagnostics_comment} {distribution_skip_reason}'
     histogram_meta = plot_eligibility.get('histogram') or {}
     if normalized_level == 'standard' and not bool(histogram_meta.get('eligible')):
         diagnostics_comment = (
@@ -2041,13 +2136,14 @@ def _assemble_metric_payload(
     metric_payload = {
         'metric': metric_partition['metric'],
         'reference': metric_partition['reference'],
-        'group_count': len(metric_partition['populated_groups']),
+        'group_count': len(metric_partition['grouped_values']),
         'descriptive_stats': descriptive_stats,
         'pairwise_rows': pairwise_rows,
         'distribution_difference': distribution_omnibus,
         'distribution_pairwise_rows': distribution_stage.get('pairwise_rows', []),
+        'distribution_skip_reason': distribution_skip_reason,
         'posthoc_rows': list(package_analysis.get('posthoc_rows') or []),
-        'capability_rows': list(package_analysis.get('capability_rows') or []),
+        'capability_rows': [dict(row) for row in package_analysis.get('capability_rows') or ()],
         'metric_summary': package_analysis.get('metric_summary') or {},
         'spec': spec_payload,
         'spec_status': spec_status,
@@ -2110,8 +2206,7 @@ def _assemble_metric_payload(
     )
     metric_payload['insights'] = engine_insights or build_metric_insights(metric_payload)
     if group_index:
-        _identify_descriptive_groups(descriptive_stats, group_index)
-        _identify_pairwise_groups(pairwise_rows, group_index)
+        _identify_metric_groups(metric_payload, group_index)
     if pooled_result:
         metric_payload.update(pooled_result)
     return metric_payload
@@ -2146,7 +2241,11 @@ def build_group_analysis_payload(
     include_pooled_descriptive_stats=False,
     group_descriptors: tuple[GroupDescriptor, ...] = (),
 ):
-    """Assemble Group Analysis, reusing the supplied connection for alias reads when provided."""
+    """Assemble Group Analysis, reusing the supplied connection for alias reads.
+
+    With distribution diagnostics disabled the same descriptive, pooled and
+    pairwise results are available without running shape comparisons or risk fits.
+    """
     default_group_label = normalize_default_group_label(default_group_label)
     group_index = {group.label: (rank, group.group_id) for rank, group in enumerate(group_descriptors)}
     provenance = {'group_descriptors': group_descriptors} if group_descriptors else {}
@@ -2188,7 +2287,7 @@ def build_group_analysis_payload(
             group_count=group_count,
             metric_rows=[],
             skipped_metrics=[],
-            warning_summary={'count': 0, 'messages': [], 'skip_reason_counts': {}},
+            warning_summary={'count': 0, 'messages': [], 'skip_reason_counts': {}, 'details': []},
             histogram_skip_summary={'applies': normalized_level == 'standard', 'count': 0, 'reason_counts': {}},
             unmatched_metrics_summary={'count': 0, 'metrics': []},
             skip_reason=readiness['skip_reason'],
@@ -2212,7 +2311,7 @@ def build_group_analysis_payload(
         default_group_label=default_group_label,
         excluded_rows=excluded_rows,
     )
-    excluded_measurements = _build_excluded_measurements_summary(
+    excluded_measurements, excluded_groups = _build_excluded_measurements_summary(
         excluded_rows,
         effective_scope=effective_scope,
         eligible_metrics=eligible_metrics,
@@ -2249,7 +2348,6 @@ def build_group_analysis_payload(
     if effective_scope == 'multi_reference' and reference_column is not None:
         grouping_columns.append(reference_column)
 
-    distribution_fit_policy = resolve_distribution_fit_policy(distribution_fit_policy)
     distribution_fit_cache = {}
     metric_groups = list(_group_table(metric_frame, grouping_columns, sort=True))
     total_metrics = len(metric_groups)
@@ -2264,6 +2362,13 @@ def build_group_analysis_payload(
 
         _emit_progress(progress_callback, f'Analyzing metric {metric_index}/{total_metrics}: {metric_identity}')
         _check_cancelled(should_cancel=should_cancel, cancel_check=cancel_check)
+        # Presets enforce their own rule count. Keep the full manual comparison family.
+        groups = sorted(set(_column_values(metric_rows_df, 'GROUP')))
+        if len(groups) < 2:
+            skipped_metrics.append({'metric': metric_identity, 'reason': 'insufficient_groups',
+                                    'group_count': len(groups), 'groups': groups})
+            _emit_progress(progress_callback, f'Skipped metric {metric_index}/{total_metrics}: {metric_identity}')
+            continue
         metric_partition = _partition_metric_analysis_inputs(
             metric_rows_df,
             metric_identity=metric_identity,
@@ -2285,13 +2390,9 @@ def build_group_analysis_payload(
             distribution_diagnostics=distribution_diagnostics,
         )
         _check_cancelled(should_cancel=should_cancel, cancel_check=cancel_check)
-        if len(metric_partition['populated_groups']) < 2:
-            skipped_metrics.append({'metric': metric_identity, 'reason': 'insufficient_groups', 'group_count': len(metric_partition['populated_groups'])})
-            _emit_progress(progress_callback, f'Skipped metric {metric_index}/{total_metrics}: {metric_identity}')
-            continue
-
         if not metric_partition['analysis_policy']['include_metric']:
-            skipped_metrics.append({'metric': metric_identity, 'reason': metric_partition['spec_status'].lower(), 'group_count': len(metric_partition['populated_groups'])})
+            skipped_metrics.append({'metric': metric_identity, 'reason': metric_partition['spec_status'].lower(),
+                                    'group_count': len(groups), 'groups': groups})
             _emit_progress(progress_callback, f'Skipped metric {metric_index}/{total_metrics}: {metric_identity}')
             continue
 
@@ -2305,19 +2406,23 @@ def build_group_analysis_payload(
             correction_method=correction_method,
         )
         _check_cancelled(should_cancel=should_cancel, cancel_check=cancel_check)
-        _emit_progress(progress_callback, f'Fitting distribution shape {metric_index}/{total_metrics}: {metric_identity}')
-        distribution_stage = _build_metric_distribution_stage(
-            metric_partition=metric_partition,
-            alpha=alpha,
-            correction_method=correction_method,
-            fit_cache=distribution_fit_cache,
-            fit_policy=distribution_fit_policy,
-        )
+        distribution_stage = {}
+        if distribution_diagnostics:
+            _emit_progress(progress_callback, f'Fitting distribution shape {metric_index}/{total_metrics}: {metric_identity}')
+            distribution_stage = _build_metric_distribution_stage(
+                metric_partition=metric_partition,
+                pairwise_stage=pairwise_stage,
+                alpha=alpha,
+                correction_method=correction_method,
+                fit_cache=distribution_fit_cache,
+                fit_policy=distribution_fit_policy,
+            )
         _check_cancelled(should_cancel=should_cancel, cancel_check=cancel_check)
         _emit_progress(progress_callback, f'Assembling metric payload {metric_index}/{total_metrics}: {metric_identity}')
         pooled_result = (
             _build_pooled_metric_result(
                 metric_partition, fit_policy=distribution_fit_policy, fit_cache=distribution_fit_cache,
+                distribution_diagnostics=distribution_diagnostics,
             )
             if include_pooled_descriptive_stats else None
         )
@@ -2336,6 +2441,9 @@ def build_group_analysis_payload(
         _emit_progress(progress_callback, f'Completed metric {metric_index}/{total_metrics}: {metric_identity}')
 
     _check_cancelled(should_cancel=should_cancel, cancel_check=cancel_check)
+    warning_summary = _build_warning_summary(
+        metrics, skipped_metrics, excluded_measurements, excluded_groups=excluded_groups, group_index=group_index,
+    )
     diagnostics = build_group_analysis_diagnostics_payload(
         effective_scope=effective_scope,
         requested_scope=requested_scope,
@@ -2345,7 +2453,7 @@ def build_group_analysis_payload(
         group_count=group_count,
         metric_rows=metrics,
         skipped_metrics=skipped_metrics,
-        warning_summary=_build_warning_summary(metrics, skipped_metrics, excluded_measurements),
+        warning_summary=warning_summary,
         histogram_skip_summary=_build_histogram_skip_summary(
             analysis_level=normalized_level,
             metric_rows=metrics,

@@ -1,4 +1,4 @@
-from modules.stats_number_formatting import (
+from metroliza.shared.stats_number_formatting import (
     format_capability_index,
     format_measurement_value,
     format_percent_from_ratio,

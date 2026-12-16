@@ -4,7 +4,7 @@ from __future__ import annotations
 import matplotlib.pyplot as plt
 import pytest
 
-from modules.export_data_thread import (
+from metroliza.exporting.export_data_thread import (
     apply_minimal_axis_style,
     finalize_extended_chart_layout,
     move_legend_to_figure,
@@ -13,7 +13,7 @@ from modules.export_data_thread import (
     render_tolerance_band,
     render_violin,
 )
-from modules.matplotlib_distribution_geometry import extract_distribution_geometry
+from metroliza.charts.matplotlib_distribution_geometry import extract_distribution_geometry
 
 
 def test_extract_distribution_geometry_returns_violin_layout_legend_and_primitives():

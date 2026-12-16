@@ -1000,7 +1000,7 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
 
         with (
             patch.object(export_data_thread_module, '_HAS_SEABORN', False),
-            patch('modules.export_data_thread.plt.subplots', side_effect=_capture_subplots),
+            patch('metroliza.exporting.export_data_thread.plt.subplots', side_effect=_capture_subplots),
         ):
             result = ExportDataThread._render_group_analysis_plot_asset(metric_row, 'violin')
 
@@ -1059,7 +1059,7 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
 
         with (
             patch.object(export_data_thread_module, '_HAS_SEABORN', False),
-            patch('modules.export_data_thread.plt.subplots', side_effect=_capture_subplots),
+            patch('metroliza.exporting.export_data_thread.plt.subplots', side_effect=_capture_subplots),
         ):
             result = ExportDataThread._render_group_analysis_plot_asset(metric_row, 'violin', audience='dashboard')
 
@@ -1101,8 +1101,8 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
         fig = MagicMock()
         ax = MagicMock()
         with (
-            patch('modules.export_data_thread.plt.subplots', return_value=(fig, ax)),
-            patch('modules.export_data_thread.plt.close'),
+            patch('metroliza.exporting.export_data_thread.plt.subplots', return_value=(fig, ax)),
+            patch('metroliza.exporting.export_data_thread.plt.close'),
         ):
             result = ExportDataThread._render_group_analysis_plot_asset(metric_row, 'histogram')
 
@@ -1153,8 +1153,8 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
         fig = MagicMock()
         ax = MagicMock()
         with (
-            patch('modules.export_data_thread.plt.subplots', return_value=(fig, ax)),
-            patch('modules.export_data_thread.plt.close'),
+            patch('metroliza.exporting.export_data_thread.plt.subplots', return_value=(fig, ax)),
+            patch('metroliza.exporting.export_data_thread.plt.close'),
         ):
             result = ExportDataThread._render_group_analysis_plot_asset(metric_row, 'histogram', audience='dashboard')
 
@@ -1183,10 +1183,10 @@ class TestExportDataThreadGroupAnalysis(unittest.TestCase):
         fig = MagicMock()
         ax = MagicMock()
         with (
-            patch('modules.export_data_thread.plt.subplots', return_value=(fig, ax)),
-            patch('modules.export_data_thread.plt.close'),
-            patch('modules.export_data_thread.resolve_histogram_bin_count', return_value={'bin_count': 7, 'method': 'fd', 'sample_size': 8}) as resolve_bins,
-            patch('modules.export_data_thread.np.histogram_bin_edges', return_value=[0.95, 0.97, 0.99, 1.01, 1.03, 1.05, 1.07, 1.08]) as histogram_bin_edges,
+            patch('metroliza.exporting.export_data_thread.plt.subplots', return_value=(fig, ax)),
+            patch('metroliza.exporting.export_data_thread.plt.close'),
+            patch('metroliza.exporting.export_data_thread.resolve_histogram_bin_count', return_value={'bin_count': 7, 'method': 'fd', 'sample_size': 8}) as resolve_bins,
+            patch('metroliza.exporting.export_data_thread.np.histogram_bin_edges', return_value=[0.95, 0.97, 0.99, 1.01, 1.03, 1.05, 1.07, 1.08]) as histogram_bin_edges,
         ):
             result = ExportDataThread._render_group_analysis_plot_asset(metric_row, 'histogram')
 

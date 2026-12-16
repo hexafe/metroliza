@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from modules.chart_render_service import (
+from metroliza.charts.chart_render_service import (
     BoundedWorkerPool,
     build_violin_payload_vectorized,
     deterministic_downsample_frame,

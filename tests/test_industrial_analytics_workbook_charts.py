@@ -7,8 +7,8 @@ import xml.etree.ElementTree as ET
 
 import pandas as pd
 
-from modules.industrial_analytics_state import ProductionChartSelection, ProductionMetricSelection
-from modules.industrial_analytics_workbook_charts import (
+from metroliza.industrial.industrial_analytics_state import ProductionChartSelection, ProductionMetricSelection
+from metroliza.industrial.industrial_analytics_workbook_charts import (
     _plot_groups,
     _time_series_groups,
     add_analytics_workbook_charts,

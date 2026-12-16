@@ -4,7 +4,7 @@ import os
 import sys
 import types
 
-from modules import matplotlib_runtime
+from metroliza.charts import matplotlib_runtime
 
 
 def test_configure_headless_matplotlib_sets_writable_config_before_backend_use(

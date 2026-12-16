@@ -1,7 +1,7 @@
 import importlib
 
 
-pdf_backend = importlib.import_module("modules.pdf_backend")
+pdf_backend = importlib.import_module("metroliza.parsing.pdf_backend")
 
 
 def test_resolve_prefers_pymupdf_when_backend_available(monkeypatch):

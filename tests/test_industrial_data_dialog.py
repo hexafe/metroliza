@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.industrial_approval import approved_file
+
 from pathlib import Path
 from types import SimpleNamespace
 import time
@@ -11,17 +13,17 @@ try:
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication, QComboBox, QMessageBox, QWidget  # noqa: F401
 
-    from modules import industrial_data_dialog
-    from modules import industrial_source_profiles_dialog
-    from modules import industrial_workers
-    from modules.industrial_data_dialog import (
+    from metroliza.ui import industrial_data_dialog
+    from metroliza.ui import industrial_source_profiles_dialog
+    from metroliza.industrial import industrial_workers
+    from metroliza.ui.industrial_data_dialog import (
         IndustrialDataDialog,
     )
-    from modules.industrial_export_dialog import IndustrialExportDialog
-    from modules.industrial_source_profiles_dialog import IndustrialSourceProfilesDialog
-    from modules.industrial_sync_dialog import IndustrialSyncDialog
-    from modules.industrial_workers import IndustrialOznakSyncThread
-    from modules.industrial_workflow_state import (
+    from metroliza.ui.industrial_export_dialog import IndustrialExportDialog
+    from metroliza.ui.industrial_source_profiles_dialog import IndustrialSourceProfilesDialog
+    from metroliza.ui.industrial_sync_dialog import IndustrialSyncDialog
+    from metroliza.industrial.industrial_workers import IndustrialOznakSyncThread
+    from metroliza.industrial.industrial_workflow_state import (
         IndustrialFilterState,
         IndustrialGroupingState,
         parse_reference_values,
@@ -42,10 +44,10 @@ except Exception as exc:  # pragma: no cover - depends on local Qt runtime avail
     PYQT_IMPORT_ERROR = exc
 else:
     PYQT_IMPORT_ERROR = None
-from modules.industrial_data_repository import IndustrialDataRepository
+from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
 from metroliza.reports.db import sqlite_connection_scope
-from modules.industrial_source_config import build_source_profile, upsert_source_profile_in_config
-from modules.oznak_adapter import OznakAdapterFetchResult, OznakAdapterStatus
+from metroliza.industrial.industrial_source_config import build_source_profile, upsert_source_profile_in_config
+from metroliza.industrial.oznak_adapter import OznakAdapterFetchResult, OznakAdapterStatus
 
 
 pytestmark = pytest.mark.skipif(
@@ -434,6 +436,7 @@ def test_sync_thread_upserts_rows_and_finishes_sync_run(monkeypatch, tmp_path):
     )
 
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -494,6 +497,7 @@ def test_sync_thread_test_only_does_not_persist_rows(monkeypatch, tmp_path):
     monkeypatch.setattr(industrial_workers, "fetch_oznak_records_for_source_profile", fake_fetch)
 
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -549,6 +553,7 @@ def test_sync_thread_records_sanitized_failed_sync_run(monkeypatch, tmp_path):
     )
 
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -613,6 +618,7 @@ def test_sync_thread_reports_partial_success_as_completed_with_warnings(monkeypa
     )
 
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",
@@ -668,6 +674,7 @@ def test_sync_thread_records_cancelled_run_without_upserting_rows(monkeypatch, t
     )
 
     thread = IndustrialOznakSyncThread(
+        config_path=approved_file(tmp_path, profile),
         db_file=db_path,
         profile=profile,
         username="operator",

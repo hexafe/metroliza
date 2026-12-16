@@ -19,7 +19,7 @@ from metroliza.app.startup_splash import (
     should_show_startup_splash,
     update_bootloader_splash,
 )
-from modules.license_bootstrap import validate_license_bootstrap
+from metroliza.app.license_bootstrap import validate_license_bootstrap
 
 
 @pytest.fixture(autouse=True)
@@ -299,7 +299,6 @@ class TestBootstrapStartup(unittest.TestCase):
         ), patch.dict(
             "sys.modules",
             {
-                "modules.license_key_manager": fake_module,
                 "metroliza.app.license_key_manager": fake_module,
             },
         ):

@@ -1,6 +1,6 @@
 import unittest
 
-from modules.export_group_analysis_annotation_service import build_violin_group_annotation_payload
+from metroliza.exporting.export_group_analysis_annotation_service import build_violin_group_annotation_payload
 
 
 class TestExportGroupAnalysisAnnotationService(unittest.TestCase):

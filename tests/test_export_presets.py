@@ -1,4 +1,3 @@
-import importlib
 import sys
 import tempfile
 import types
@@ -6,7 +5,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import pytest
 from metroliza.shared.contracts import validate_export_options
 from metroliza.exporting.export_preset_utils import (
     EXPORT_PRESET_DEFAULT,
@@ -122,6 +120,8 @@ class TestExportPresetOptionMapping(unittest.TestCase):
 
 
 class _ExportPresetFlowStubCase(unittest.TestCase):
+    dialog_modules = ('metroliza.ui.export_dialog',)
+
     @classmethod
     def setUpClass(cls):
         cls._missing = object()
@@ -137,8 +137,7 @@ class _ExportPresetFlowStubCase(unittest.TestCase):
                 'metroliza.ui.filter_dialog',
                 'metroliza.ui.data_grouping',
                 'metroliza.shared.custom_logger',
-                'metroliza.ui.export_dialog',
-                'modules.export_dialog',
+                *cls.dialog_modules,
             ]
         }
         # Imports also bind children on their parent packages. Restoring only
@@ -226,18 +225,18 @@ class _ExportPresetFlowStubCase(unittest.TestCase):
         sys.modules['metroliza.ui.filter_dialog'].FilterDialog = object
         sys.modules['metroliza.ui.data_grouping'].DataGrouping = object
         sys.modules['metroliza.shared.custom_logger'].CustomLogger = object
-        sys.modules.pop('modules.export_dialog', None)
-        sys.modules.pop('metroliza.ui.export_dialog', None)
+        for name in cls.dialog_modules:
+            sys.modules.pop(name, None)
 
     @classmethod
     def tearDownClass(cls):
-        sys.modules.pop('modules.export_dialog', None)
-        sys.modules.pop('metroliza.ui.export_dialog', None)
+        for name in cls.dialog_modules:
+            sys.modules.pop(name, None)
         # Modules first imported while PyQt6 was stubbed (export_dialog and its UI helpers) hold
         # stub base classes; drop them and their parent-package bindings so later tests
         # re-import the real modules.
         for module_name in set(sys.modules) - cls._modules_before_stubs:
-            if not module_name.startswith(('metroliza.', 'modules.')):
+            if not module_name.startswith('metroliza.'):
                 continue
             sys.modules.pop(module_name, None)
             package_name, _, attr_name = module_name.rpartition('.')
@@ -267,56 +266,6 @@ class _ExportPresetFlowStubCase(unittest.TestCase):
                 vars(package).pop(attr_name, None)
             else:
                 setattr(package, attr_name, original_value)
-
-
-@pytest.mark.parametrize("preloaded", [True, False], ids=["preloaded", "first-import"])
-def test_export_preset_stub_cleanup_restores_import_state(monkeypatch, preloaded):
-    from PyQt6 import QtWidgets
-
-    canonical_name = "metroliza.ui.export_dialog"
-    legacy_name = "modules.export_dialog"
-    real_module = importlib.import_module(canonical_name)
-    assert importlib.import_module(legacy_name) is real_module
-    packages = {
-        canonical_name: importlib.import_module("metroliza.ui"),
-        legacy_name: importlib.import_module("modules"),
-    }
-    # Register the starting state so even a failing cleanup regression cannot
-    # poison later tests in this process.
-    for name, package in packages.items():
-        monkeypatch.setitem(sys.modules, name, real_module)
-        monkeypatch.setattr(package, "export_dialog", real_module)
-        if not preloaded:
-            monkeypatch.delitem(sys.modules, name)
-            monkeypatch.delattr(package, "export_dialog")
-
-    class Probe(_ExportPresetFlowStubCase):
-        pass
-
-    Probe.setUpClass()
-    try:
-        stub_module = importlib.import_module(legacy_name)
-        assert stub_module is not real_module
-        assert stub_module.QDialog is object
-        assert stub_module.QFileDialog is object
-        assert stub_module.QMenu is object
-    finally:
-        Probe.tearDownClass()
-
-    assert sys.modules["PyQt6.QtWidgets"] is QtWidgets
-    for name, package in packages.items():
-        if preloaded:
-            assert sys.modules[name] is real_module
-            assert vars(package)["export_dialog"] is real_module
-        else:
-            assert name not in sys.modules
-            assert "export_dialog" not in vars(package)
-    if preloaded:
-        from metroliza.ui import export_dialog
-
-        assert export_dialog.QDialog is QtWidgets.QDialog
-        assert export_dialog.QFileDialog is QtWidgets.QFileDialog
-        assert export_dialog.QMenu is QtWidgets.QMenu
 
 
 class TestExportPresetFlowIntegration(_ExportPresetFlowStubCase):

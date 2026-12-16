@@ -28,6 +28,19 @@ def group_definition_rows(groups: tuple[GroupDescriptor, ...]) -> list[dict[str,
     ]
 
 
+def group_warning_rows(summary):
+    """Keep one literal identity per row, including groups with no finite observations."""
+    for detail in summary.get("details") or ():
+        for scope in detail["scopes"]:
+            for group in scope["groups"]:
+                yield {
+                    "Warning": detail["message"],
+                    "Characteristic": scope["metric"],
+                    "Group": group["group"],
+                    "Group ID": group["group_id"],
+                }
+
+
 def normalize_default_group_label(value: Any, *, fallback: str = DEFAULT_GROUP_LABEL) -> str:
     """Return a non-empty default group label for grouped-analysis fallbacks."""
     label = str(value or "").strip()

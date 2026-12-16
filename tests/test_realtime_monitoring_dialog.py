@@ -843,8 +843,9 @@ def test_realtime_monitoring_dialog_poll_once_uses_current_checked_sources(
     class _FakePollThread:
         instances = []
 
-        def __init__(self, *, db_file, configs):
+        def __init__(self, *, db_file, configs, config_path):
             self.db_file = db_file
+            self.config_path = config_path
             self.configs = tuple(configs)
             self.update_label = _Signal()
             self.result_ready = _Signal()
@@ -883,6 +884,7 @@ def test_realtime_monitoring_dialog_poll_once_uses_current_checked_sources(
         dialog.poll_once()
 
         assert len(_FakePollThread.instances) == 1
+        assert _FakePollThread.instances[0].config_path == dialog.config_path
         assert [config.source_profile_id for config in _FakePollThread.instances[0].configs] == [
             line_a.id
         ]
@@ -902,8 +904,9 @@ def test_realtime_monitoring_dialog_timer_polls_only_due_sources(qapp, tmp_path,
     class _FakePollThread:
         instances = []
 
-        def __init__(self, *, db_file, configs):
+        def __init__(self, *, db_file, configs, config_path):
             self.db_file = db_file
+            self.config_path = config_path
             self.configs = tuple(configs)
             self.update_label = _Signal()
             self.result_ready = _Signal()
@@ -942,6 +945,7 @@ def test_realtime_monitoring_dialog_timer_polls_only_due_sources(qapp, tmp_path,
         dialog.poll_once()
 
         assert len(_FakePollThread.instances) == 1
+        assert _FakePollThread.instances[0].config_path == dialog.config_path
         assert [config.source_profile_id for config in _FakePollThread.instances[0].configs] == [
             line_a.id
         ]

@@ -94,6 +94,19 @@ analysis. When the analysis runs, each affected metric gets a warning such as "e
 1 non-finite) before analysis", so the number of compared values can differ from the number of
 exported rows.
 
+Open **Warning details** in the dashboard or the Group Analysis worksheet. Find the
+characteristic and, for a multi-reference comparison, its reference. Match the group label and
+**Group ID** to the group definitions and pair rows. Manual groups use their labels alone.
+The table lists one row per affected group, even when every measurement in the group was
+excluded. The summary counts each warning once. A skipped characteristic can have a warning
+without a results table.
+
+Reports grouping presets allow **12 rules** plus the unassigned population. Manual groups
+can exceed that count. Each additional group adds a comparison with every existing group.
+For example, 40 populated manual groups produce 780 pairs for a fully comparable characteristic.
+Larger comparisons take more time and memory. You can cancel an export and keep the last
+completed workbook and dashboard.
+
 If a warning disagrees with a strong-looking chart, trust the warning and inspect the detail before
 acting.
 
@@ -177,6 +190,13 @@ of finite measurements used from each group for that metric. These counts exclud
 non-finite values. **Group A ID** and **Group B ID** match the entries under **Group definitions**,
 even if a group was renamed. The dashboard shows these fields in the comparison table. The
 **Group Analysis** worksheet puts them directly under the corresponding comparison row.
+
+The desktop preview shows one pair from the same result. **UNRESOLVED** means the test
+could not supply an adjusted p-value. Check the sample sizes, ties and flags before drawing
+a conclusion. The distribution table tests shape separately for the same eligible pairs.
+Holm correction uses only those pairs, so adjusted p-values can differ from earlier builds
+that tested every pair. When pairwise comparisons are blocked, the metric summary and
+Excel notes explain why both the overall and pairwise distribution tests are absent.
 
 Most training and routine review should start in the dashboard summary and metric blocks. Detailed
 tables are secondary unless you are validating a decision, investigating a warning, or preparing a
@@ -316,9 +336,12 @@ Read the reported method and finite sample counts when interpreting these result
 
 The analysis configuration can enable a pairwise effect-size confidence interval. It uses
 percentiles from a group-wise bootstrap, with a default 95% level and 1,000 resamples. The
-bootstrap helper uses seed `42`. The normal Reports path leaves this option off. Parametric
-pairwise effects use Cohen's d. The rank-based path uses Cliff's delta. An effect interval requires a calculable
-estimate. For example, Cohen's d needs at least two values in each group and nonzero pooled variance.
+bootstrap helper uses seed `42` for the first estimable pair and adds one for each subsequent
+estimable pair in result order. With `include_effect_size_ci` enabled, intervals after the
+first eligible pair can therefore differ from earlier builds. The first pair and the overall
+(omnibus) interval are unchanged. The normal Reports path leaves this option off. Parametric
+pairwise effects use Cohen's d. The rank-based path uses Cliff's delta. Both require at least
+two values in each group. Cohen's d also requires nonzero pooled variance.
 Degenerate or insufficient samples can leave the interval unavailable.
 
 The Reports path defaults to the Python backend (`backend="auto"` with Rust excluded from automatic
@@ -418,6 +441,8 @@ The separate **Combined sample** row uses all eligible finite measurements of th
 characteristic and reference, with each measurement contributing once. Its fit uses that full
 pool. Both reports show the combined row inside the corresponding Group Analysis metric.
 The combined row has no group ID. Distribution difference tests compare separate groups.
+In the dashboard, hover over a rounded combined mean, sample SD, minimum or maximum to
+see the full value. The workbook stores these as numeric cells.
 
 A fit needs at least three finite numeric measurements with variation and at least one successful
 candidate. Risk needs common valid specification limits in Group Analysis. The histogram and

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import sqlite3
 from pathlib import Path
 
-from modules.industrial_data_repository import IndustrialDataRepository
+from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
 
 
 def seed_production_analytics_cache(

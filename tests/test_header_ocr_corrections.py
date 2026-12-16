@@ -142,9 +142,7 @@ def test_compact_raw_callbacks_and_errors():
 
 def test_header_dynamic_aliases_functions_and_independent_results(monkeypatch):
     from metroliza.reports import header_ocr_corrections as rules
-    from modules import header_ocr_corrections as legacy
 
-    assert legacy is rules
     first = rules.canonicalize_label("PARTNAME")
     second = rules.canonicalize_label("PARTNAME")
     assert first == second and first is not second

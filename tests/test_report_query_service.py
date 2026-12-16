@@ -20,7 +20,7 @@ from tests.numeric_filter_cases import (
 )
 
 from metroliza.reports.report_schema import ensure_report_schema
-from modules.industrial_join_service import set_manual_industrial_report_link
+from metroliza.industrial.industrial_join_service import set_manual_industrial_report_link
 from metroliza.reports.report_query_service import (
     _append_industrial_context_to_export_query,
     build_distinct_value_query,

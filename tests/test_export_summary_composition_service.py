@@ -1,6 +1,6 @@
 import unittest
 
-from modules.export_summary_composition_service import (
+from metroliza.exporting.export_summary_composition_service import (
     build_summary_table_composition,
     classify_capability_status,
     classify_normality_status,

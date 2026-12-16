@@ -4,9 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import modules.cmm_report_parser as cmm_report_parser_module  # noqa: E402
+import metroliza.parsing.cmm_report_parser as cmm_report_parser_module  # noqa: E402
 from metroliza.reports.cmm_schema import ensure_cmm_report_schema  # noqa: E402
-from modules.industrial_data_schema import ensure_industrial_data_schema  # noqa: E402
+from metroliza.industrial.industrial_data_schema import ensure_industrial_data_schema  # noqa: E402
 from metroliza.reports.report_schema import ensure_report_schema  # noqa: E402
 
 CMMReportParser = cmm_report_parser_module.CMMReportParser

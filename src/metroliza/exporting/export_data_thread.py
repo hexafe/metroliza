@@ -5689,10 +5689,11 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             if render_pool is not None:
                 render_pool.close()
 
-    def _write_group_analysis_message_sheet(self, worksheet, message):
+    def _write_group_analysis_message_sheet(self, worksheet, message, warning_summary):
         from metroliza.exporting.group_analysis_writer import (
             GROUP_ANALYSIS_MANUAL_GITHUB_URL,
             GROUP_ANALYSIS_MANUAL_PDF_GITHUB_URL,
+            write_group_warning_details,
         )
 
         worksheet.write(0, 0, 'Group Analysis')
@@ -5713,6 +5714,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             string='Open local PDF companion',
             tip='Open the printable Group Analysis PDF companion in the GitHub repository.',
         )
+        write_group_warning_details(worksheet, 6, warning_summary)
 
     @classmethod
     def _build_group_analysis_plot_description(
@@ -6229,7 +6231,9 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             group_sheet_name = unique_sheet_name('Group Analysis', used_sheet_names)
             group_worksheet = workbook.add_worksheet(group_sheet_name)
             self._record_exported_sheet_name(group_sheet_name)
-            self._write_group_analysis_message_sheet(group_worksheet, payload['skip_reason']['message'])
+            self._write_group_analysis_message_sheet(
+                group_worksheet, payload['skip_reason']['message'], payload['diagnostics']['warning_summary'],
+            )
             return
 
         def emit_group_analysis_progress(message):
@@ -6300,7 +6304,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             'forced_multi_reference_scope_mismatch',
         }:
             short_message = str(skip_reason.get('message') or 'Group Analysis skipped.')
-            self._write_group_analysis_message_sheet(group_worksheet, short_message)
+            self._write_group_analysis_message_sheet(group_worksheet, short_message, payload['diagnostics']['warning_summary'])
         else:
             plot_assets = (
                 None if workbook_tables_only

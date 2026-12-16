@@ -12,13 +12,13 @@ import pandas as pd
 from metroliza.analytics.row_table import RowTable
 from metroliza.ui.shortcuts import plain_text
 from tests.industrial_analytics_fixtures import seed_production_analytics_cache
-from modules.contracts import DashboardInteractivityOptions
+from metroliza.shared.dashboard_interactivity import DashboardInteractivityOptions
 
 try:
     from PyQt6 import sip
     from PyQt6.QtCore import QCoreApplication, QEvent, QThread
     from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
-    from modules.industrial_analytics_dialog import (
+    from metroliza.ui.industrial_analytics_dialog import (
         build_analytics_completion_message,
         DashboardInteractivityOptionsDialog,
         DashboardPopulationLayerOptionsDialog,
@@ -27,10 +27,10 @@ try:
         SOURCE_PRODUCTION_CACHE,
         SOURCE_TABULAR_FILE,
     )
-    from modules.industrial_analytics_filter_dialog import IndustrialAnalyticsFilterDialog
-    from modules.industrial_analytics_state import ProductionFilterState, ProductionMetricSelection
-    from modules.industrial_workers import IndustrialAnalyticsThread
-    from modules.tabular_analytics_service import (
+    from metroliza.ui.industrial_analytics_filter_dialog import IndustrialAnalyticsFilterDialog
+    from metroliza.industrial.industrial_analytics_state import ProductionFilterState, ProductionMetricSelection
+    from metroliza.industrial.industrial_workers import IndustrialAnalyticsThread
+    from metroliza.tabular.tabular_analytics_service import (
         TabularColumnFilter,
         cleanup_tabular_load_result,
         load_tabular_analytics_file,
@@ -765,7 +765,7 @@ def test_large_tabular_dashboard_auto_mode_starts_without_interactivity_prompt(m
 def test_analytics_dashboard_visuals_button_is_visible_for_production_and_tabular(monkeypatch) -> None:
     app = _app()
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.load_dashboard_visual_settings",
+        "metroliza.ui.industrial_analytics_dialog.load_dashboard_visual_settings",
         lambda: {"preset": "auto"},
     )
     production_dialog = IndustrialAnalyticsDialog(source_kind=SOURCE_PRODUCTION_CACHE)
@@ -796,7 +796,7 @@ def test_analytics_dashboard_visuals_button_is_visible_for_production_and_tabula
 def test_analytics_dashboard_visuals_button_launches_dialog(monkeypatch) -> None:
     _app()
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.load_dashboard_visual_settings",
+        "metroliza.ui.industrial_analytics_dialog.load_dashboard_visual_settings",
         lambda: {"preset": "auto"},
     )
     calls = {}
@@ -813,11 +813,6 @@ def test_analytics_dashboard_visuals_button_launches_dialog(monkeypatch) -> None
         def visual_settings(self):
             return {"preset": "distinct"}
 
-    monkeypatch.setitem(
-        sys.modules,
-        "modules.dashboard_visual_options_dialog",
-        types.SimpleNamespace(DashboardVisualOptionsDialog=FakeDashboardVisualOptionsDialog),
-    )
     monkeypatch.setitem(
         sys.modules,
         "metroliza.ui.dashboard_visual_options_dialog",
@@ -854,11 +849,11 @@ def test_tabular_analytics_dialog_auto_loads_metrics_after_file_selection(
         }
     ).to_csv(input_file, index=False)
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
+        "metroliza.ui.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
         lambda *_args, **_kwargs: ([str(input_file)], "CSV (*.csv)"),
     )
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QMessageBox.question",
+        "metroliza.ui.industrial_analytics_dialog.QMessageBox.question",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             AssertionError("single-file CSV Summary load must not prompt for file groups")
         ),
@@ -1097,12 +1092,12 @@ def test_tabular_analytics_dialog_loads_multiple_csv_files(
         }
     ).to_csv(second_file, index=False)
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
+        "metroliza.ui.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
         lambda *_args, **_kwargs: ([str(first_file), str(second_file)], "CSV (*.csv)"),
     )
     question_calls = []
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QMessageBox.question",
+        "metroliza.ui.industrial_analytics_dialog.QMessageBox.question",
         lambda *args, **_kwargs: question_calls.append(args)
         or QMessageBox.StandardButton.Yes,
     )
@@ -1148,11 +1143,11 @@ def test_tabular_analytics_dialog_can_decline_multi_file_auto_groups(
             }
         ).to_csv(path, index=False)
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
+        "metroliza.ui.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
         lambda *_args, **_kwargs: ([str(first_file), str(second_file)], "CSV (*.csv)"),
     )
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QMessageBox.question",
+        "metroliza.ui.industrial_analytics_dialog.QMessageBox.question",
         lambda *_args, **_kwargs: QMessageBox.StandardButton.No,
     )
 
@@ -1181,12 +1176,12 @@ def test_tabular_analytics_dialog_loads_mixed_files_using_first_sheet_and_auto_g
         pd.DataFrame({"Length mm": [10.4, 10.6]}).to_excel(writer, sheet_name="Overview", index=False)
         pd.DataFrame({"Length mm": [99, 100]}).to_excel(writer, sheet_name="Data", index=False)
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
+        "metroliza.ui.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
         lambda *_args, **_kwargs: ([str(csv_file), str(excel_file)], "All files (*)"),
     )
     prompts = []
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QMessageBox.question",
+        "metroliza.ui.industrial_analytics_dialog.QMessageBox.question",
         lambda *_args, **_kwargs: prompts.append(_args[2]) or QMessageBox.StandardButton.Yes,
     )
     dialog = IndustrialAnalyticsDialog(source_kind=SOURCE_TABULAR_FILE)
@@ -1231,15 +1226,15 @@ def test_tabular_analytics_dialog_rejects_unsupported_selection_without_discardi
     selections = iter(((csv_file, second), (csv_file, unsupported)))
     prompts, warnings = [], []
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
+        "metroliza.ui.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
         lambda *_args, **_kwargs: (list(map(str, next(selections))), "All files (*)"),
     )
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QMessageBox.question",
+        "metroliza.ui.industrial_analytics_dialog.QMessageBox.question",
         lambda *_args, **_kwargs: prompts.append(_args[2]) or QMessageBox.StandardButton.Yes,
     )
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QMessageBox.warning",
+        "metroliza.ui.industrial_analytics_dialog.QMessageBox.warning",
         lambda *_args, **_kwargs: warnings.append(_args[2]),
     )
 
@@ -1362,7 +1357,7 @@ def test_tabular_analytics_dialog_lists_excel_sheets_after_file_selection(
             sheet_name="SecondLine",
         )
     monkeypatch.setattr(
-        "modules.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
+        "metroliza.ui.industrial_analytics_dialog.QFileDialog.getOpenFileNames",
         lambda *_args, **_kwargs: ([str(input_file)], "Excel (*.xlsx)"),
     )
 
@@ -2089,7 +2084,6 @@ def test_analytics_completion_message_uses_export_style_file_links(tmp_path, mon
             (parent, level, title, message, excel_file)
         )
     )
-    monkeypatch.setitem(sys.modules, "modules.export_dialog", fake_export_dialog)
     monkeypatch.setitem(sys.modules, "metroliza.ui.export_dialog", fake_export_dialog)
 
     dialog = IndustrialAnalyticsDialog(source_kind=SOURCE_TABULAR_FILE)
@@ -2133,7 +2127,6 @@ def test_analytics_completion_message_opens_dashboard_normally_when_workbook_dis
             (parent, level, title, message, excel_file)
         )
     )
-    monkeypatch.setitem(sys.modules, "modules.export_dialog", fake_export_dialog)
     monkeypatch.setitem(sys.modules, "metroliza.ui.export_dialog", fake_export_dialog)
 
     dialog = IndustrialAnalyticsDialog(source_kind=SOURCE_TABULAR_FILE)

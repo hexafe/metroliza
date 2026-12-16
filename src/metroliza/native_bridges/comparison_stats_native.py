@@ -9,10 +9,12 @@ from metroliza.shared.env_utils import env_choice
 from metroliza.shared.runtime_backend_policy import should_prefer_python_backend_in_auto_mode
 
 try:
+    import _metroliza_comparison_stats_native as _native_module  # type: ignore
     from _metroliza_comparison_stats_native import bootstrap_percentile_ci as _native_bootstrap_percentile_ci  # type: ignore
     from _metroliza_comparison_stats_native import bootstrap_percentile_ci_batch as _native_bootstrap_percentile_ci_batch  # type: ignore
     from _metroliza_comparison_stats_native import pairwise_stats as _native_pairwise_stats  # type: ignore
 except Exception:  # pragma: no cover - optional native module
+    _native_module = None
     _native_bootstrap_percentile_ci = None
     _native_bootstrap_percentile_ci_batch = None
     _native_pairwise_stats = None
@@ -96,14 +98,18 @@ def bootstrap_percentile_ci_batch_native(
     level: float,
     iterations: int,
     seed: int,
+    advance_seed: bool = False,
 ) -> list[tuple[float, float] | None] | None:
-    """Execute batch bootstrap percentile CIs via native backend when enabled/available."""
+    """Keep the original single-seed kernel unless the caller requests package ordering."""
     backend = _runtime_backend_choice()
     if backend == 'python':
         return None
     if backend == 'native' and _native_bootstrap_percentile_ci_batch is None:
         raise RuntimeError('Native comparison-stats CI backend requested but unavailable')
     if _native_bootstrap_percentile_ci_batch is None:
+        return None
+    if advance_seed and not getattr(_native_module, 'SUPPORTS_PAIR_SEED_OFFSETS', False):
+        # Older extensions support the caller's scalar native path with explicit seeds.
         return None
 
     normalized_groups = _normalize_native_groups(groups)
@@ -116,6 +122,7 @@ def bootstrap_percentile_ci_batch_native(
         float(level),
         int(iterations),
         int(seed),
+        **({'advance_seed': True} if advance_seed else {}),
     )
     return [None if ci is None else (float(ci[0]), float(ci[1])) for ci in result]
 

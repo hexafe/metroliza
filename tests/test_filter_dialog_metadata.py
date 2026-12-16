@@ -1,10 +1,10 @@
-import importlib
 import sys
 import types
 import unittest
 from unittest.mock import patch
 
 from metroliza.reports.filter_values import FILTER_VALUE_SPECS
+from tests.stubbed_imports import fresh_module
 
 
 class _FakeSignal:
@@ -135,11 +135,6 @@ def _install_qt_stubs():
 
 
 class TestFilterDialogMetadata(unittest.TestCase):
-    def _load_module(self):
-        sys.modules.pop("modules.filter_dialog", None)
-        sys.modules.pop("metroliza.ui.filter_dialog", None)
-        return importlib.import_module("modules.filter_dialog")
-
     def test_populate_list_widgets_includes_metadata_columns(self):
         pyqt6, qtcore, qtwidgets, qtgui = _install_qt_stubs()
         fake_db = types.ModuleType("metroliza.reports.db")
@@ -155,8 +150,7 @@ class TestFilterDialogMetadata(unittest.TestCase):
                 "metroliza.reports.db": fake_db,
             },
             clear=False,
-        ):
-            module = self._load_module()
+        ), fresh_module("metroliza.ui.filter_dialog") as module:
             dialog = module.FilterDialog.__new__(module.FilterDialog)
             dialog.db_file = "memory.db"
             dialog.filter_query = "SELECT * FROM vw_measurement_export WHERE 1=1"
@@ -210,8 +204,7 @@ class TestFilterDialogMetadata(unittest.TestCase):
                 "metroliza.reports.db": fake_db,
             },
             clear=False,
-        ):
-            module = self._load_module()
+        ), fresh_module("metroliza.ui.filter_dialog") as module:
             dialog = module.FilterDialog.__new__(module.FilterDialog)
             dialog.ax_list = _FakeListWidget([_FakeItem("SELECT ALL")])
             dialog.header_list = _FakeListWidget([_FakeItem("SELECT ALL")])
@@ -292,8 +285,7 @@ class TestFilterDialogMetadata(unittest.TestCase):
                 "metroliza.reports.db": fake_db,
             },
             clear=False,
-        ):
-            module = self._load_module()
+        ), fresh_module("metroliza.ui.filter_dialog") as module:
             sections = module.FilterDialog._build_filter_sections()
 
         section_names = [name for name, _fields in sections]
@@ -319,8 +311,7 @@ class TestFilterDialogMetadata(unittest.TestCase):
                 "metroliza.reports.db": fake_db,
             },
             clear=False,
-        ):
-            module = self._load_module()
+        ), fresh_module("metroliza.ui.filter_dialog") as module:
             dialog = module.FilterDialog.__new__(module.FilterDialog)
             dialog.db_file = "reports.db"
 
@@ -350,8 +341,7 @@ class TestFilterDialogMetadata(unittest.TestCase):
                 "metroliza.reports.db": fake_db,
             },
             clear=False,
-        ):
-            module = self._load_module()
+        ), fresh_module("metroliza.ui.filter_dialog") as module:
             dialog = module.FilterDialog.__new__(module.FilterDialog)
             ref = _FakeItem("REF1")
             ref.setSelected(True)

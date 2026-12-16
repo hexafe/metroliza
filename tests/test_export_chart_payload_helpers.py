@@ -1,4 +1,4 @@
-from modules.export_chart_payload_helpers import (
+from metroliza.charts.export_chart_payload_helpers import (
     build_histogram_table_data,
     build_histogram_table_render_data,
     resolve_summary_annotation_strategy,

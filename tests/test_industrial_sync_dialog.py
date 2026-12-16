@@ -4,16 +4,18 @@ import types
 
 import pytest
 
+from tests.industrial_approval import approved_cache_sources
+
 try:
     from PyQt6.QtGui import QCloseEvent
     from PyQt6.QtWidgets import QApplication, QDialog
 
-    import modules.industrial_sync_dialog as industrial_sync_dialog
-    from modules.industrial_credentials import IndustrialStoredCredentials
-    from modules.industrial_data_repository import IndustrialDataRepository
-    from modules.industrial_source_config import build_source_profile, upsert_source_profile_in_config
-    from modules.industrial_sync_dialog import IndustrialSyncDialog
-    from modules.industrial_workflow_state import IndustrialFilterState, IndustrialQueryFilter
+    import metroliza.ui.industrial_sync_dialog as industrial_sync_dialog
+    from metroliza.industrial.industrial_credentials import IndustrialStoredCredentials
+    from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
+    from metroliza.industrial.industrial_source_config import build_source_profile, upsert_source_profile_in_config
+    from metroliza.ui.industrial_sync_dialog import IndustrialSyncDialog
+    from metroliza.industrial.industrial_workflow_state import IndustrialFilterState, IndustrialQueryFilter
 except Exception as exc:  # pragma: no cover - depends on local Qt runtime availability.
     QCloseEvent = None
     QApplication = None
@@ -650,7 +652,7 @@ def test_sync_dialog_starts_sync_thread_without_external_connection(monkeypatch,
             self.started = False
 
     monkeypatch.setattr(industrial_sync_dialog, "IndustrialOznakSyncThread", FakeSyncThread)
-    dialog = IndustrialSyncDialog(
+    dialog = IndustrialSyncDialog(config_path=approved_cache_sources(tmp_path, db_path),
         db_file=db_path,
         filter_state=IndustrialFilterState(reference_column="reference", references=("REF-1",)),
     )
@@ -708,7 +710,7 @@ def test_sync_dialog_access_check_restores_filter_tabs_after_thread_finishes(
         "IndustrialOznakSyncThread",
         _CapturingSyncThread,
     )
-    dialog = IndustrialSyncDialog(db_file=db_path)
+    dialog = IndustrialSyncDialog(config_path=approved_cache_sources(tmp_path, db_path), db_file=db_path)
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("secret-password")
 
@@ -788,7 +790,7 @@ def test_sync_dialog_sql_preview_and_fetch_to_csv_summary(monkeypatch, tmp_path)
 
     monkeypatch.setattr(industrial_sync_dialog, "IndustrialOznakSyncThread", FakeSyncThread)
     parent = ParentDialog()
-    dialog = IndustrialSyncDialog(parent=parent, db_file=db_path)
+    dialog = IndustrialSyncDialog(config_path=approved_cache_sources(tmp_path, db_path), parent=parent, db_file=db_path)
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("secret-password")
     dialog.mode_tabs.setCurrentIndex(1)
@@ -872,7 +874,7 @@ def test_sync_dialog_guided_batch_fetches_checked_sources_sequentially(monkeypat
         "IndustrialOznakSyncThread",
         _CapturingSyncThread,
     )
-    dialog = IndustrialSyncDialog(db_file=db_path, report_db_file=None)
+    dialog = IndustrialSyncDialog(config_path=approved_cache_sources(tmp_path, db_path), db_file=db_path, report_db_file=None)
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("secret-password")
     dialog.select_all_sources()
@@ -946,7 +948,7 @@ def test_sync_dialog_batch_fetch_refreshes_links_once_after_all_sources(monkeypa
         "IndustrialLinkRefreshThread",
         _CapturingLinkRefreshThread,
     )
-    dialog = IndustrialSyncDialog(db_file=db_path, report_db_file=db_path)
+    dialog = IndustrialSyncDialog(config_path=approved_cache_sources(tmp_path, db_path), db_file=db_path, report_db_file=db_path)
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("secret-password")
     dialog.select_all_sources()
@@ -1072,7 +1074,7 @@ def test_sync_dialog_guided_fetch_all_requires_confirmation_and_removes_limit(
         "question",
         lambda *args: responses.pop(0),
     )
-    dialog = IndustrialSyncDialog(db_file=db_path)
+    dialog = IndustrialSyncDialog(config_path=approved_cache_sources(tmp_path, db_path), db_file=db_path)
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("secret-password")
     dialog.fetch_all_checkbox.setChecked(True)
@@ -1127,7 +1129,7 @@ def test_sync_dialog_sql_fetch_all_requires_confirmation_and_removes_limit(
         "question",
         lambda *args: responses.pop(0),
     )
-    dialog = IndustrialSyncDialog(db_file=db_path)
+    dialog = IndustrialSyncDialog(config_path=approved_cache_sources(tmp_path, db_path), db_file=db_path)
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("secret-password")
     dialog.mode_tabs.setCurrentIndex(1)

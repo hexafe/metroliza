@@ -111,6 +111,10 @@ def test_cold_analytics_import_does_not_load_exporting_or_pandas(tmp_path: Path)
 
 
 def test_gui_export_factory_defers_scientific_imports(tmp_path: Path) -> None:
+    _run_gui_export_factory_probe(tmp_path)
+
+
+def _run_gui_export_factory_probe(tmp_path: Path, after_factory: str = "") -> None:
     script = """
 import importlib.abc
 import importlib.util
@@ -151,15 +155,7 @@ assert worker.thread() is app.thread()
 assert not attempts, attempts
 assert not deferred.intersection(sys.modules)
 sys.meta_path.remove(guard)
-
-# Request the original callable through both supported import paths.
-from metroliza.analytics.distribution_fit_service import fit_measurement_distribution
-from metroliza.exporting import export_data_thread
-from modules import export_data_thread as legacy
-
-assert legacy is export_data_thread
-assert legacy.fit_measurement_distribution is fit_measurement_distribution
-"""
+""" + after_factory
     env = {
         **os.environ,
         "MPLCONFIGDIR": str(tmp_path / "mpl"),

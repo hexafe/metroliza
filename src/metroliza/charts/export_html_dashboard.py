@@ -85,7 +85,7 @@ from metroliza.shared.capability_provenance import (
     format_capability_provenance,
     format_capability_strategy,
 )
-from metroliza.shared.grouping_labels import group_definition_rows
+from metroliza.shared.grouping_labels import group_definition_rows, group_warning_rows
 from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
 
 
@@ -1087,7 +1087,7 @@ def _format_display_value(value: Any) -> str:
     if isinstance(value, float):
         if not math.isfinite(value):
             return ""
-        if math.isclose(value, round(value), abs_tol=1e-9):
+        if math.isclose(value, round(value), rel_tol=0.0, abs_tol=1e-9):
             return str(int(round(value)))
         return f"{value:.4f}".rstrip("0").rstrip(".")
     if isinstance(value, (list, tuple)):
@@ -2792,6 +2792,12 @@ def _format_group_analysis_pairwise_rows(rows):
     ]
 
 
+def _combined_sample_display(value: float) -> str:
+    compact = f"{value:.6g}"
+    # Keep the precision used for individual groups, including large offsets.
+    return compact if round(float(compact), 3) == round(value, 3) else str(value)
+
+
 def _normalize_combined_sample(summary: Any, fit_risk: Any = None) -> dict[str, Any]:
     if not isinstance(summary, dict) or not summary.get("n"):
         return {}
@@ -2801,14 +2807,16 @@ def _normalize_combined_sample(summary: Any, fit_risk: Any = None) -> dict[str, 
     if isinstance(fit_risk, dict):
         fields += POOLED_FIT_RISK_COLUMNS
         values = {**summary, **fit_risk}
-    row = {}
+    row, titles = {}, {}
     for label, key in fields:
         value = values.get(key)
-        # Significant digits preserve small nonzero spreads and risks.
         if isinstance(value, float) and value and math.isfinite(value):
-            value = f"{value:.6g}"
+            display = _combined_sample_display(value) if key in summary else f"{value:.6g}"
+            if key in summary and float(display) != value:
+                titles[label] = str(value)
+            value = display
         row[label] = value
-    return _normalize_rows_table([row])
+    return {**_normalize_rows_table([row]), "cell_titles": [titles]}
 
 
 def _normalize_group_analysis_cautions(warnings, *, clean_copy, hide_copy) -> list[str]:
@@ -2823,6 +2831,21 @@ def _normalize_group_analysis_cautions(warnings, *, clean_copy, hide_copy) -> li
         cleaned for caution in cautions
         if (cleaned := clean_copy(caution)) and not hide_copy(caution)
     ))
+
+
+def _group_analysis_metric_summary_rows(metric, *, capability_allowed):
+    strategy = format_capability_strategy(metric.get("capability_strategy")) if capability_allowed else ""
+    rows = [
+        ("Spec status", metric.get("spec_status_label")),
+        ("Restrictions", metric.get("analysis_restriction_label")),
+        ("Capability method", f"Capability strategy: {strategy}" if strategy else ""),
+        ("Takeaway", metric.get("metric_takeaway")),
+        ("Recommended action", metric.get("recommended_action")),
+        ("Flags", metric.get("metric_flags")),
+    ]
+    if reason := metric.get("distribution_skip_reason"):
+        rows.append(("Distribution", reason))
+    return _normalize_summary_rows(rows)
 
 
 def _normalize_group_analysis_manifest(
@@ -2936,21 +2959,7 @@ def _normalize_group_analysis_manifest(
         )
 
         capability_allowed = raw_metric.get("capability_allowed") is not False
-        capability_method = (
-            f"Capability strategy: {format_capability_strategy(raw_metric.get('capability_strategy'))}"
-            if capability_allowed and format_capability_strategy(raw_metric.get("capability_strategy"))
-            else ""
-        )
-        summary_rows = _normalize_summary_rows(
-            [
-                ("Spec status", raw_metric.get("spec_status_label")),
-                ("Restrictions", raw_metric.get("analysis_restriction_label")),
-                ("Capability method", capability_method),
-                ("Takeaway", raw_metric.get("metric_takeaway")),
-                ("Recommended action", raw_metric.get("recommended_action")),
-                ("Flags", raw_metric.get("metric_flags")),
-            ]
-        )
+        summary_rows = _group_analysis_metric_summary_rows(raw_metric, capability_allowed=capability_allowed)
         combined_sample = _normalize_combined_sample(
             raw_metric.get("pooled_descriptive_stats"), raw_metric.get("pooled_fit_risk"),
         )
@@ -3057,6 +3066,7 @@ def _normalize_group_analysis_manifest(
             for item in (warning_summary.get("messages") or [])
             if (cleaned := clean_copy(item)) and not hide_copy(item)
         ],
+        "warning_details": _normalize_rows_table(group_warning_rows(warning_summary)),
         "histogram_skip_summary": {
             "applies": bool(histogram_skip_summary.get("applies")),
             "count": int(histogram_skip_summary.get("count") or 0),
@@ -5005,6 +5015,20 @@ def _render_text_list(items: list[str], *, clean_copy=clean_dashboard_copy,
     return f'<ul class="detail-list">{rows}</ul>' if rows else ""
 
 
+def _render_group_warning_panel(group_analysis, *, clean_copy, hide_copy):
+    details = _render_data_table(
+        group_analysis.get("warning_details") or {},
+        literal_columns=("Warning", "Characteristic", "Group", "Group ID"),
+    )
+    if details:
+        return _render_detail_panel("Warning details", details)
+    messages = _render_text_list(
+        [str(item) for item in (group_analysis.get("warning_messages") or []) if str(item).strip()],
+        clean_copy=clean_copy, hide_copy=hide_copy,
+    )
+    return _render_detail_panel("Warnings", messages) if messages else ""
+
+
 def _render_group_analysis(group_analysis: dict[str, Any]) -> str:
     if not isinstance(group_analysis, dict) or not group_analysis:
         return ""
@@ -5027,10 +5051,7 @@ def _render_group_analysis(group_analysis: dict[str, Any]) -> str:
         "Group definitions",
         _render_data_table(definitions, literal_columns=("Group", "Group ID", "Role", "Color")),
     ) if definitions else ""
-    warning_messages = _render_text_list(
-        [str(item) for item in (group_analysis.get("warning_messages") or []) if str(item).strip()],
-        clean_copy=clean_copy, hide_copy=hide_copy,
-    )
+    warning_panel = _render_group_warning_panel(group_analysis, clean_copy=clean_copy, hide_copy=hide_copy)
 
     histogram_skip = group_analysis.get("histogram_skip_summary") if isinstance(group_analysis.get("histogram_skip_summary"), dict) else {}
     histogram_block = ""
@@ -5057,19 +5078,12 @@ def _render_group_analysis(group_analysis: dict[str, Any]) -> str:
         )
 
     metrics_markup = "".join(
-        _render_group_analysis_metric(
-            metric, literal_group_labels=bool(definitions), clean_copy=clean_copy, hide_copy=hide_copy,
-        )
+        _render_group_analysis_metric(metric, clean_copy=clean_copy, hide_copy=hide_copy)
         for metric in metrics
     )
     details_row = ""
-    if warning_messages or histogram_block:
-        panels = []
-        if warning_messages:
-            panels.append(_render_detail_panel("Warnings", warning_messages))
-        if histogram_block:
-            panels.append(histogram_block)
-        details_row = f'<div class="detail-grid">{"".join(panels)}</div>'
+    if warning_panel or histogram_block:
+        details_row = f'<div class="detail-grid">{warning_panel}{histogram_block}</div>'
 
     return (
         '<section id="group-analysis" class="measurement-section">'
@@ -5088,7 +5102,7 @@ def _render_group_analysis(group_analysis: dict[str, Any]) -> str:
     )
 
 
-def _render_group_analysis_metric(metric: dict[str, Any], *, literal_group_labels=False,
+def _render_group_analysis_metric(metric: dict[str, Any], *,
                                   clean_copy=clean_dashboard_copy,
                                   hide_copy=should_hide_dashboard_debug_text) -> str:
     summary_rows = metric.get("summary_rows") or []
@@ -5126,8 +5140,8 @@ def _render_group_analysis_metric(metric: dict[str, Any], *, literal_group_label
 
     raw_table_sections = []
     group_columns = (
-        "group", "group_a", "group_b", "Group A", "Group B", "group_a_id", "group_b_id"
-    ) if literal_group_labels else ()
+        "metric", "Metric", "group", "group_a", "group_b", "Group A", "Group B", "group_a_id", "group_b_id"
+    )
     for title, table in (
         ("Descriptive stats", descriptive_stats),
         ("Combined sample", combined_sample),
@@ -5186,15 +5200,20 @@ def _render_data_table(table_meta: dict[str, Any], *, literal_columns: tuple[str
         for column in columns
     )
 
-    def display_cell(row, key):
+    cell_titles = table_meta.get("cell_titles") or []
+
+    def display_cell(index, row, key):
         value = row.get(key) or ''
-        return html.escape(str(value) if key in literal_columns else clean_copy(value))
+        content = html.escape(str(value) if key in literal_columns else clean_copy(value))
+        title = cell_titles[index].get(key) if index < len(cell_titles) else None
+        hint = f' title="{html.escape(title)}"' if title else ""
+        return f"<td{hint}>{content}</td>"
 
     row_markup = "".join(
         "<tr>" + "".join(
-            f"<td>{display_cell(row, column.get('key'))}</td>"
+            display_cell(index, row, column.get('key'))
             for column in columns
         ) + "</tr>"
-        for row in rows
+        for index, row in enumerate(rows)
     )
     return f'<div class="table-shell"><table class="data-table"><thead><tr>{header_markup}</tr></thead><tbody>{row_markup}</tbody></table></div>'

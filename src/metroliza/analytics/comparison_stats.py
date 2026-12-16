@@ -56,7 +56,7 @@ def _cohen_d(sample_a: np.ndarray, sample_b: np.ndarray) -> float | None:
 
 
 def _cliffs_delta(sample_a: np.ndarray, sample_b: np.ndarray) -> float | None:
-    if sample_a.size == 0 or sample_b.size == 0:
+    if sample_a.size < 2 or sample_b.size < 2:
         return None
 
     n_a = sample_a.size
@@ -251,7 +251,7 @@ def _bootstrap_effect_percentile_ci(
             return None
         sample_a = groups[0]
         sample_b = groups[1]
-        if sample_a.size == 0 or sample_b.size == 0:
+        if sample_a.size < 2 or sample_b.size < 2:
             return None
         return _bootstrap_ci(
             rng=rng,
@@ -298,6 +298,7 @@ def _bootstrap_pairwise_effect_percentile_ci_batch(
         level=level,
         iterations=iterations,
         seed=seed,
+        advance_seed=True,
     )
     if native_batch is not None:
         return {pair: ci for pair, ci in zip(eligible_pairs, native_batch)}
@@ -308,9 +309,10 @@ def _bootstrap_pairwise_effect_percentile_ci_batch(
             groups=[numeric_groups[group_a], numeric_groups[group_b]],
             level=level,
             iterations=iterations,
-            seed=seed,
+            # hexafe-groupstats advances the stream only for estimable pairs.
+            seed=seed + offset,
         )
-        for group_a, group_b in eligible_pairs
+        for offset, (group_a, group_b) in enumerate(eligible_pairs)
     }
 
 

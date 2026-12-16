@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Callable
 
 from metroliza.industrial.industrial_credentials import (
@@ -9,6 +10,7 @@ from metroliza.industrial.industrial_credentials import (
     load_industrial_credentials,
 )
 from metroliza.industrial.industrial_data_repository import redact_sensitive_text
+from metroliza.industrial.industrial_source_config import require_source_approval
 from metroliza.industrial.oznak_adapter import fetch_oznak_records_for_source_sql
 from metroliza.industrial.realtime.db_poller import SourceReadRequest, SourceReadResult
 
@@ -21,10 +23,12 @@ class OznakRealtimeSourceAdapter:
     def __init__(
         self,
         *,
+        config_path: str | Path | None = None,
         credential_loader: CredentialLoader = load_industrial_credentials,
         cancellation_token: Any = None,
         import_module: Any = None,
     ) -> None:
+        self.config_path = config_path
         self.credential_loader = credential_loader
         self.cancellation_token = cancellation_token
         self.import_module = import_module
@@ -32,6 +36,10 @@ class OznakRealtimeSourceAdapter:
     def fetch_rows(self, request: SourceReadRequest) -> SourceReadResult:
         """Fetch a parameterized, bounded SQL batch for one realtime stream."""
 
+        try:
+            require_source_approval(request.profile, self.config_path)
+        except (OSError, ValueError) as exc:
+            return SourceReadResult(error=redact_sensitive_text(exc), diagnostics={"stage": "approval"})
         credentials = self.credential_loader(request.profile.profile_key)
         if not credentials.username or not credentials.password:
             return SourceReadResult(

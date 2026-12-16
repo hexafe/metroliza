@@ -25,7 +25,7 @@ else:
     from PyQt6.QtCore import QThread
     from metroliza.ui import detached_threads
     from PyQt6.QtWidgets import QApplication, QMessageBox
-    from modules.characteristic_mapping_dialog import (
+    from metroliza.ui.characteristic_mapping_dialog import (
         ALL_REFERENCES_LABEL,
         CharacteristicMappingDialog,
         CharacteristicAliasEditorDialog,
@@ -131,8 +131,8 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
             db_path = f'{tmpdir}/aliases.sqlite'
             ensure_characteristic_alias_schema(db_path)
 
-            with patch('modules.characteristic_mapping_dialog.fetch_distinct_report_metric_names', return_value=metric_rows):
-                with patch('modules.characteristic_mapping_dialog.fetch_distinct_references', return_value=reference_rows):
+            with patch('metroliza.ui.characteristic_mapping_dialog.fetch_distinct_report_metric_names', return_value=metric_rows):
+                with patch('metroliza.ui.characteristic_mapping_dialog.fetch_distinct_references', return_value=reference_rows):
                     dialog = CharacteristicMappingDialog(parent=None, db_file=db_path)
                     self._wait_for_source_load(dialog)
 
@@ -225,7 +225,7 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
             try:
                 self.assertEqual(dialog.alias_table.rowCount(), 0)
 
-                with patch('modules.characteristic_mapping_dialog.QFileDialog.getOpenFileName', return_value=(csv_path, 'CSV files (*.csv)')):
+                with patch('metroliza.ui.characteristic_mapping_dialog.QFileDialog.getOpenFileName', return_value=(csv_path, 'CSV files (*.csv)')):
                     with patch.object(QMessageBox, 'information', return_value=QMessageBox.StandardButton.Ok) as info_mock:
                         dialog.import_mappings()
 
@@ -249,7 +249,7 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
 
             dialog = CharacteristicMappingDialog(parent=None, db_file=db_path)
             try:
-                with patch('modules.characteristic_mapping_dialog.QFileDialog.getSaveFileName', return_value=(output_path, 'CSV files (*.csv)')):
+                with patch('metroliza.ui.characteristic_mapping_dialog.QFileDialog.getSaveFileName', return_value=(output_path, 'CSV files (*.csv)')):
                     with patch.object(QMessageBox, 'information', return_value=QMessageBox.StandardButton.Ok) as info_mock:
                         dialog.export_mappings()
 
@@ -313,10 +313,10 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
                 def capture_details(box):
                     captured.update(title=box.windowTitle(), message=box.text(), details=box.detailedText())
                     return QMessageBox.StandardButton.Ok
-                with patch('modules.characteristic_mapping_dialog.QFileDialog.getOpenFileName', return_value=(csv_path, 'CSV files (*.csv)')):
-                    with patch('modules.characteristic_mapping_dialog.import_characteristic_aliases_csv', side_effect=validation_error):
-                        with patch('modules.characteristic_mapping_dialog.CustomLogger', return_value=None):
-                            with patch('modules.characteristic_mapping_dialog.QMessageBox.exec', capture_details):
+                with patch('metroliza.ui.characteristic_mapping_dialog.QFileDialog.getOpenFileName', return_value=(csv_path, 'CSV files (*.csv)')):
+                    with patch('metroliza.ui.characteristic_mapping_dialog.import_characteristic_aliases_csv', side_effect=validation_error):
+                        with patch('metroliza.ui.characteristic_mapping_dialog.CustomLogger', return_value=None):
+                            with patch('metroliza.ui.characteristic_mapping_dialog.QMessageBox.exec', capture_details):
                                 with patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.No):
                                     dialog.import_mappings()
 
@@ -406,12 +406,12 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
                     total_rows_processed=2,
                 )
 
-                with patch('modules.characteristic_mapping_dialog.QFileDialog.getOpenFileName', return_value=(csv_path, 'CSV files (*.csv)')):
-                    with patch('modules.characteristic_mapping_dialog.import_characteristic_aliases_csv', side_effect=validation_error):
-                        with patch('modules.characteristic_mapping_dialog.CustomLogger', return_value=None):
-                            with patch('modules.characteristic_mapping_dialog.QMessageBox.exec', return_value=QMessageBox.StandardButton.Ok):
+                with patch('metroliza.ui.characteristic_mapping_dialog.QFileDialog.getOpenFileName', return_value=(csv_path, 'CSV files (*.csv)')):
+                    with patch('metroliza.ui.characteristic_mapping_dialog.import_characteristic_aliases_csv', side_effect=validation_error):
+                        with patch('metroliza.ui.characteristic_mapping_dialog.CustomLogger', return_value=None):
+                            with patch('metroliza.ui.characteristic_mapping_dialog.QMessageBox.exec', return_value=QMessageBox.StandardButton.Ok):
                                 with patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.Yes):
-                                    with patch('modules.characteristic_mapping_dialog.QFileDialog.getSaveFileName', return_value=(report_path, 'CSV files (*.csv)')):
+                                    with patch('metroliza.ui.characteristic_mapping_dialog.QFileDialog.getSaveFileName', return_value=(report_path, 'CSV files (*.csv)')):
                                         with patch.object(QMessageBox, 'information', return_value=QMessageBox.StandardButton.Ok) as info_mock:
                                             dialog.import_mappings()
 
@@ -433,9 +433,9 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
 
             dialog = CharacteristicMappingDialog(parent=None, db_file=db_path)
             try:
-                with patch('modules.characteristic_mapping_dialog.QFileDialog.getOpenFileName', return_value=(csv_path, 'CSV files (*.csv)')):
-                    with patch('modules.characteristic_mapping_dialog.import_characteristic_aliases_csv', side_effect=RuntimeError('boom')):
-                        with patch('modules.characteristic_mapping_dialog.CustomLogger', return_value=None):
+                with patch('metroliza.ui.characteristic_mapping_dialog.QFileDialog.getOpenFileName', return_value=(csv_path, 'CSV files (*.csv)')):
+                    with patch('metroliza.ui.characteristic_mapping_dialog.import_characteristic_aliases_csv', side_effect=RuntimeError('boom')):
+                        with patch('metroliza.ui.characteristic_mapping_dialog.CustomLogger', return_value=None):
                             with patch.object(QMessageBox, 'critical', return_value=QMessageBox.StandardButton.Ok) as critical_mock:
                                 dialog.import_mappings()
 
@@ -459,9 +459,9 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
                     detected_columns=('alias_name', 'canonical_name'),
                     expected_header_example='alias_name,canonical_name,scope_type,scope_value',
                 )
-                with patch('modules.characteristic_mapping_dialog.QFileDialog.getOpenFileName', return_value=(csv_path, 'CSV files (*.csv)')):
-                    with patch('modules.characteristic_mapping_dialog.import_characteristic_aliases_csv', side_effect=schema_error):
-                        with patch('modules.characteristic_mapping_dialog.CustomLogger', return_value=None):
+                with patch('metroliza.ui.characteristic_mapping_dialog.QFileDialog.getOpenFileName', return_value=(csv_path, 'CSV files (*.csv)')):
+                    with patch('metroliza.ui.characteristic_mapping_dialog.import_characteristic_aliases_csv', side_effect=schema_error):
+                        with patch('metroliza.ui.characteristic_mapping_dialog.CustomLogger', return_value=None):
                             with patch.object(QMessageBox, 'critical', return_value=QMessageBox.StandardButton.Ok) as critical_mock:
                                 dialog.import_mappings()
 
@@ -483,9 +483,9 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
 
             dialog = CharacteristicMappingDialog(parent=None, db_file=db_path)
             try:
-                with patch('modules.characteristic_mapping_dialog.QFileDialog.getSaveFileName', return_value=(output_path, 'CSV files (*.csv)')):
-                    with patch('modules.characteristic_mapping_dialog.export_characteristic_aliases_csv', side_effect=RuntimeError('boom')):
-                        with patch('modules.characteristic_mapping_dialog.CustomLogger', return_value=None):
+                with patch('metroliza.ui.characteristic_mapping_dialog.QFileDialog.getSaveFileName', return_value=(output_path, 'CSV files (*.csv)')):
+                    with patch('metroliza.ui.characteristic_mapping_dialog.export_characteristic_aliases_csv', side_effect=RuntimeError('boom')):
+                        with patch('metroliza.ui.characteristic_mapping_dialog.CustomLogger', return_value=None):
                             with patch.object(QMessageBox, 'critical', return_value=QMessageBox.StandardButton.Ok) as critical_mock:
                                 dialog.export_mappings()
 
@@ -526,10 +526,10 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
             db_path = f'{tmpdir}/aliases.sqlite'
             ensure_characteristic_alias_schema(db_path)
             with patch(
-                'modules.characteristic_mapping_dialog.fetch_distinct_report_metric_names',
+                'metroliza.ui.characteristic_mapping_dialog.fetch_distinct_report_metric_names',
                 side_effect=self._gated_fetch(gate, metric_rows, seen_threads),
             ), patch(
-                'modules.characteristic_mapping_dialog.fetch_distinct_references',
+                'metroliza.ui.characteristic_mapping_dialog.fetch_distinct_references',
                 side_effect=self._gated_fetch(gate, [{'reference': 'REF-1'}], seen_threads),
             ):
                 dialog = CharacteristicMappingDialog(parent=None, db_file=db_path)
@@ -562,8 +562,8 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = f'{tmpdir}/aliases.sqlite'
             ensure_characteristic_alias_schema(db_path)
-            with patch('modules.characteristic_mapping_dialog.fetch_distinct_report_metric_names', side_effect=RuntimeError('boom')):
-                with patch('modules.characteristic_mapping_dialog.CustomLogger') as logger_mock:
+            with patch('metroliza.ui.characteristic_mapping_dialog.fetch_distinct_report_metric_names', side_effect=RuntimeError('boom')):
+                with patch('metroliza.ui.characteristic_mapping_dialog.CustomLogger') as logger_mock:
                     with patch.object(QMessageBox, 'critical', return_value=QMessageBox.StandardButton.Ok) as critical_mock:
                         dialog = CharacteristicMappingDialog(parent=None, db_file=db_path)
                         try:
@@ -584,9 +584,9 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
             db_path = f'{tmpdir}/aliases.sqlite'
             ensure_characteristic_alias_schema(db_path)
             with patch(
-                'modules.characteristic_mapping_dialog.fetch_distinct_report_metric_names',
+                'metroliza.ui.characteristic_mapping_dialog.fetch_distinct_report_metric_names',
                 side_effect=self._interruptible_fetch([{'metric_name': 'LATE'}], seen_threads),
-            ), patch('modules.characteristic_mapping_dialog.fetch_distinct_references', return_value=[]):
+            ), patch('metroliza.ui.characteristic_mapping_dialog.fetch_distinct_references', return_value=[]):
                 dialog = CharacteristicMappingDialog(parent=None, db_file=db_path)
                 thread = dialog._source_thread
                 self.assertTrue(dialog.is_loading_source_options())
@@ -613,10 +613,10 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
             db_path = f'{tmpdir}/aliases.sqlite'
             ensure_characteristic_alias_schema(db_path)
             with patch(
-                'modules.characteristic_mapping_dialog.fetch_distinct_report_metric_names',
+                'metroliza.ui.characteristic_mapping_dialog.fetch_distinct_report_metric_names',
                 side_effect=self._gated_fetch(gate, [{'metric_name': 'LATE'}], seen_threads),
-            ), patch('modules.characteristic_mapping_dialog.fetch_distinct_references', return_value=[]), patch(
-                'modules.characteristic_mapping_dialog.SOURCE_LOAD_STOP_WAIT_MS', 50
+            ), patch('metroliza.ui.characteristic_mapping_dialog.fetch_distinct_references', return_value=[]), patch(
+                'metroliza.ui.characteristic_mapping_dialog.SOURCE_LOAD_STOP_WAIT_MS', 50
             ):
                 dialog = CharacteristicMappingDialog(parent=None, db_file=db_path)
                 thread = dialog._source_thread
@@ -644,9 +644,9 @@ class TestCharacteristicMappingDialog(unittest.TestCase):
             db_path = f'{tmpdir}/aliases.sqlite'
             ensure_characteristic_alias_schema(db_path)
             with patch(
-                'modules.characteristic_mapping_dialog.fetch_distinct_report_metric_names',
+                'metroliza.ui.characteristic_mapping_dialog.fetch_distinct_report_metric_names',
                 side_effect=self._interruptible_fetch([{'metric_name': 'LATE'}]),
-            ), patch('modules.characteristic_mapping_dialog.fetch_distinct_references', return_value=[]):
+            ), patch('metroliza.ui.characteristic_mapping_dialog.fetch_distinct_references', return_value=[]):
                 dialog = CharacteristicMappingDialog(parent=None, db_file=db_path)
                 try:
                     progress_dialog = dialog._source_progress_dialog

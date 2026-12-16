@@ -1,8 +1,8 @@
 import importlib
 
-contracts = importlib.import_module("modules.parser_plugin_contracts")
-base_module = importlib.import_module("modules.base_report_parser")
-validation = importlib.import_module("modules.parser_plugin_validation")
+contracts = importlib.import_module("metroliza.parsing.parser_plugin_contracts")
+base_module = importlib.import_module("metroliza.parsing.base_report_parser")
+validation = importlib.import_module("metroliza.parsing.parser_plugin_validation")
 
 BaseReportParser = base_module.BaseReportParser
 BaseReportParserPlugin = contracts.BaseReportParserPlugin

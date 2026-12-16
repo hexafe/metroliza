@@ -1042,7 +1042,7 @@ def test_google_fallback_dashboard_cancel_reports_cancellation(tmp_path, monkeyp
     from metroliza.exporting import export_data_thread as module
     from metroliza.exporting.google_drive_export import GoogleDriveExportError
     from metroliza.exporting.output_publication import OutputPublicationCanceled
-    from modules.contracts import AppPaths, ExportOptions, ExportRequest
+    from metroliza.exporting.contracts import AppPaths, ExportOptions, ExportRequest
 
     request = ExportRequest(
         paths=AppPaths(db_file=str(tmp_path / "reports.db"), excel_file=str(tmp_path / "out.xlsx")),

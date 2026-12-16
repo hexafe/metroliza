@@ -1,4 +1,4 @@
-"""Read-only command-line tools for workspaces, report sources, results, Reports analysis and runtime setup."""
+"""Headless Metroliza tools, including local job automation."""
 
 from __future__ import annotations
 
@@ -156,6 +156,8 @@ def _run_diagnostics(*, as_json: bool) -> int:
 def _write_result(command, status, message, exit_code, *, as_json, **extra):
     if as_json:
         result = {"schema_version": 1, "command": command, "status": status, **extra}
+        if command == "job":
+            result["message"] = message
         sys.stdout.write(json.dumps(result) + "\n")
     else:
         stream = sys.stdout if exit_code == 0 else sys.stderr
@@ -404,9 +406,16 @@ def _run_validation(workspace: Path, *, as_json: bool) -> int:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    """Build the read-only command-line parser."""
+    """Build the headless command-line parser."""
+    from metroliza.app.local_jobs import JOB_ACTIONS
+
     parser = _RedactedArgumentParser(prog="python -m metroliza.app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
+    job = commands.add_parser("job", allow_abbrev=False, help="Poll or manage a local Reports job.")
+    job.add_argument("action", choices=JOB_ACTIONS)
+    job.add_argument("job", type=Path, help="Local job definition JSON file.")
+    job.add_argument("--item", help="Full item ID from inspect, required for retry and dismiss.")
+    job.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
     validate = commands.add_parser("validate-workspace", help="Check saved workspace format.")
     validate.add_argument("workspace", type=Path, help="A saved .metroliza-workspace file.")
     validate.add_argument("--json", action="store_true", help="Write a versioned JSON result.")
@@ -433,10 +442,10 @@ def _build_parser() -> argparse.ArgumentParser:
     analysis = commands.add_parser("analyze-reports", help="Analyze an explicit Reports measurement selection.")
     analysis.add_argument("job", type=Path, help="A versioned Reports analysis job JSON file.")
     snapshot = commands.add_parser(
-        "analyze-reports-db", allow_abbrev=False, help="Analyze one axis in a closed Reports SQLite snapshot.",
+        "analyze-reports-db", allow_abbrev=False, help="Analyze one axis or a report fingerprint in a closed Reports snapshot.",
     )
     snapshot.add_argument("database", type=Path, help="A standalone Reports database with no active writers or sidecars.")
-    snapshot.add_argument("job", type=Path, help="A versioned axis and group assignment JSON file.")
+    snapshot.add_argument("job", type=Path, help="A versioned group or single-report selection JSON file.")
     snapshot.add_argument(
         "--include-measurements", action="store_true", help="Include sensitive measurement rows and labels in JSON.",
     )
@@ -454,10 +463,49 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _job_result(args):
+    """Execute the parsed CLI action with parser diagnostics kept off the result streams."""
+    from metroliza.app.local_jobs import execute_job
+
+    level = logging.root.manager.disable
+    overrides = {k: os.environ.pop(k) for k in ("PYMUPDF_MESSAGE", "PYMUPDF_LOG", "MUPDF_CPPYY") if k in os.environ}
+    try:
+        logging.disable(logging.CRITICAL)
+        sink = _DiscardDiagnostics()
+        with redirect_stdout(sink), redirect_stderr(sink):
+            result = execute_job(args.job, args.action, item=args.item)
+    except KeyboardInterrupt:
+        result = {"status": "cancelled"}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        result = {"status": "invalid"}
+    except Exception:
+        result = {"status": "error"}
+    finally:
+        logging.disable(level)
+        os.environ.update(overrides)
+    return result
+
+
+def _run_local_job(args):
+    result = _job_result(args)
+    status = result.pop("status")
+    result.pop("version", None)  # The persisted run manifest has its own version.
+    code = {"cancelled": 130, "error": 1, "invalid": 2, "failed": 2, "busy": 2, "partial": 3}.get(status, 0)
+    message = f"Local job {args.action} returned {status}."
+    if result.get("reason"):
+        message += f" Reason: {result['reason']}."
+    if not args.json:
+        for entry in result.get("items", ()):
+            message += f"\n{entry['id']}  {entry['status']}  {entry.get('reason', '')}  {entry['sha256'] or '-'}"
+    return _write_result("job", status, message, code, as_json=args.json, action=args.action, **result)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run one read-only Metroliza command."""
+    """Run one headless Metroliza command."""
     parser = _build_parser()
     args = parser.parse_args(argv)
+    if args.command == "job":
+        return _run_local_job(args)
     if args.command == "preflight":
         return _run_preflight(args.source, as_json=args.json)
     if args.command == "diagnostics":
@@ -470,6 +518,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_bundle_verification(args.bundle, as_json=args.json)
     if args.command == "validate-workspace":
         return _run_validation(args.workspace, as_json=args.json)
+    return _dispatch_reports(parser, args)
+
+
+def _dispatch_reports(parser, args):
     if not args.json and (args.include_statistics or args.include_measurements):
         parser.error("Analysis details require JSON output.")
     if args.command == "analyze-reports-batch":

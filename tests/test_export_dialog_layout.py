@@ -48,8 +48,8 @@ class TestExportDialogLayout(unittest.TestCase):
             import json
             from PyQt6.QtWidgets import QApplication
             from metroliza.ui.shortcuts import plain_text
-            import modules.export_dialog as export_dialog_module
-            from modules.export_dialog import ExportDialog
+            import metroliza.ui.export_dialog as export_dialog_module
+            from metroliza.ui.export_dialog import ExportDialog
 
             ExportDialog._load_dialog_config = lambda self: {'selected_preset': 'fast_diagnostics'}
             ExportDialog._save_dialog_config = lambda self: None
@@ -138,8 +138,8 @@ class TestExportDialogLayout(unittest.TestCase):
             """
             import json
             from PyQt6.QtWidgets import QApplication
-            import modules.export_dialog as export_dialog_module
-            from modules.export_dialog import ExportDialog
+            import metroliza.ui.export_dialog as export_dialog_module
+            from metroliza.ui.export_dialog import ExportDialog
 
             ExportDialog._load_dialog_config = lambda self: {'selected_preset': 'fast_diagnostics'}
             ExportDialog._save_dialog_config = lambda self: None
@@ -184,8 +184,8 @@ class TestExportDialogLayout(unittest.TestCase):
             """
             import json
             from PyQt6.QtWidgets import QApplication
-            import modules.export_dialog as export_dialog_module
-            from modules.export_dialog import ExportDialog
+            import metroliza.ui.export_dialog as export_dialog_module
+            from metroliza.ui.export_dialog import ExportDialog
 
             ExportDialog._load_dialog_config = lambda self: {'selected_preset': 'html_dashboard_only'}
             ExportDialog._save_dialog_config = lambda self: None
@@ -235,8 +235,8 @@ class TestExportDialogLayout(unittest.TestCase):
             import sys
             import types
             from PyQt6.QtWidgets import QApplication, QDialog
-            import modules.export_dialog as export_dialog_module
-            from modules.export_dialog import ExportDialog
+            import metroliza.ui.export_dialog as export_dialog_module
+            from metroliza.ui.export_dialog import ExportDialog
 
             ExportDialog._load_dialog_config = lambda self: {'selected_preset': 'fast_diagnostics'}
             ExportDialog._save_dialog_config = lambda self: None
@@ -260,7 +260,6 @@ class TestExportDialogLayout(unittest.TestCase):
             fake_module = types.SimpleNamespace(
                 DashboardVisualOptionsDialog=FakeDashboardVisualOptionsDialog
             )
-            sys.modules["modules.dashboard_visual_options_dialog"] = fake_module
             sys.modules["metroliza.ui.dashboard_visual_options_dialog"] = fake_module
 
             app = QApplication.instance() or QApplication([])

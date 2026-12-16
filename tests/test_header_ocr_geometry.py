@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules.header_ocr_backend import HeaderOcrRecord
-from modules.header_ocr_geometry import (
+from metroliza.parsing.header_ocr_backend import HeaderOcrRecord
+from metroliza.parsing.header_ocr_geometry import (
     convert_ocr_records_to_header_items,
     select_header_crop,
 )

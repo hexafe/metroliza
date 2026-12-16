@@ -13,7 +13,7 @@ from metroliza.analytics.row_table import RowTable
 from metroliza.exporting.export_backends import ExcelExportBackend
 from metroliza.exporting.export_sheet_writer import _measurement_formula_cache, create_measurement_formats
 
-from modules.export_sheet_writer import (
+from metroliza.exporting.export_sheet_writer import (
     build_measurement_header_block_plan,
     build_measurement_summary_row_layout,
     build_measurement_write_bundle,
@@ -469,7 +469,7 @@ class TestExportSheetWriter(unittest.TestCase):
         self.assertEqual(plan['lsl_formula'], '=(B1+B3)')
 
     def test_create_measurement_formats_reuses_workbook_cache(self):
-        from modules.export_sheet_writer import create_measurement_formats
+        from metroliza.exporting.export_sheet_writer import create_measurement_formats
 
         with tempfile.NamedTemporaryFile(suffix='.xlsx') as tmp:
             workbook = xlsxwriter.Workbook(tmp.name)

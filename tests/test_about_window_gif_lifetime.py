@@ -1,8 +1,9 @@
-import importlib
 import sys
 import types
 import unittest
 from unittest.mock import patch
+
+from tests.stubbed_imports import fresh_module
 
 
 class _FakeWidget:
@@ -135,9 +136,7 @@ class TestAboutWindowGifLifetime(unittest.TestCase):
                 "PyQt6.QtWidgets": qtwidgets,
             },
             clear=False,
-        ):
-            sys.modules.pop("modules.about_window", None)
-            about_module = importlib.import_module("modules.about_window")
+        ), fresh_module("metroliza.ui.about_window") as about_module:
             dialog = about_module.AboutWindow()
 
             self.assertIsNotNone(dialog._gif_buffer)
@@ -158,9 +157,7 @@ class TestAboutWindowGifLifetime(unittest.TestCase):
                 "PyQt6.QtWidgets": qtwidgets,
             },
             clear=False,
-        ):
-            sys.modules.pop("modules.about_window", None)
-            about_module = importlib.import_module("modules.about_window")
+        ), fresh_module("metroliza.ui.about_window") as about_module:
             dialog = about_module.AboutWindow()
 
             gif_buffer = dialog._gif_buffer
@@ -179,9 +176,7 @@ class TestAboutWindowGifLifetime(unittest.TestCase):
                 "PyQt6.QtWidgets": qtwidgets,
             },
             clear=False,
-        ):
-            sys.modules.pop("modules.about_window", None)
-            about_module = importlib.import_module("modules.about_window")
+        ), fresh_module("metroliza.ui.about_window") as about_module:
             dialog = about_module.AboutWindow(days_until_expiration=7)
 
             text = "\n".join(getattr(widget, "text", "") for widget in dialog.layout.widgets)

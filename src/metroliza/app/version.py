@@ -29,7 +29,17 @@ def render_current_notes():
     return "\n".join(sections)
 
 
-release_notes = render_current_notes() + """
+_UNRELEASED_GROUP_ANALYSIS_NOTES = """
+    <br><b>Unreleased Group Analysis changes</b><br>
+    When effect-size confidence intervals are enabled (include_effect_size_ci), intervals
+    after the first eligible pair can differ from earlier builds. Each eligible pair now uses
+    the next bootstrap seed. The first eligible pair and the overall (omnibus) interval are unchanged.<br>
+    Distribution tests now use only the pairs accepted for comparison. Holm adjusts p-values
+    over that subset, so adjusted values can change. If pairwise comparisons are blocked,
+    the report explains why it omits both the overall and pairwise distribution tests.<br>
+"""
+
+release_notes = _UNRELEASED_GROUP_ANALYSIS_NOTES + render_current_notes() + """
     <br><b>Earlier development highlights:</b><br>
     <br><b>Features:</b><br>
     - Reconnect moved files when reopening a Reports workspace<br>

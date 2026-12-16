@@ -1,8 +1,8 @@
 import sqlite3
 
 from metroliza.reports.db import sqlite_connection_scope
-from modules.industrial_data_repository import IndustrialDataRepository
-from modules.industrial_join_service import (
+from metroliza.industrial.industrial_data_repository import IndustrialDataRepository
+from metroliza.industrial.industrial_join_service import (
     IndustrialJoinRuleSpec,
     clear_manual_industrial_report_link,
     materialize_industrial_report_links,
