@@ -485,6 +485,54 @@ validation, so one newer incident can hide older valid history in an older
 build. Keep the store and read it with a compatible build; this change does not
 migrate older readers or delete history.
 
+## Canonical Reports smoke
+
+For a frozen RC, select the approved `vX.Y.Z-rc.N` tag in CI and dispatch
+`run_windows_candidate_acceptance=1` as repository owner. Check the resolved SHA/tree,
+the Combined job and the separate downloaded-ZIP verifier. After startup qualification and
+before ZIP assembly, [the driver](../../scripts/run_release_smoke.py) runs the final native
+launcher with a fresh profile, a new output directory and a 240-second timeout. The Linux
+`run_packaging_smoke=1` job uses the same driver against its PyInstaller onefile.
+
+The startup gate plus `METROLIZA_RELEASE_SMOKE_ROOT` selects the headless
+[#912 reference journey](../project/development_workflow.md#synthetic-reports-reference-journey).
+Only the pinned public fixture is accepted. The package generates and imports three X PDFs,
+a Y exclusion control and the two typed nulls, filters X, compares Batch A and B, and exports
+the workbook and offline dashboard. After clean exit the host checks frozen identity and
+version, six SQLite rows including missing/invalid provenance, five selected workbook rows,
+shared mean 10.04, dashboard sample sizes 2 and 1, `insufficient_n` and local assets.
+The deliberately unreferenced report produces a single Group Analysis warning and
+`complete_with_omissions`. The workbook, summary charts and dashboard must all complete.
+The existing onedir UI, native fallback and Edge checks still apply.
+
+Both ZIP checks require `release_zip.py verify --reports-smoke`. The Windows job reads
+`release/reports-smoke.json` after launcher qualification and transfers that same file as
+`windows-reports-smoke`. The download job checks it again against the downloaded ZIP.
+Both reject missing or inconsistent receipts and record the checked `reports_smoke` fields
+in their own JSON results. They require a passing Windows #912 journey, the exact version
+from verified provenance and the SHA-256 of the archived EXE. The earlier combined
+onedir receipt covers its own checks only.
+
+The driver drains both child streams into a bounded tail. Only known error classes and
+fixed smoke messages reach the temporary smoke root's `smoke.log` (8 KiB maximum); the log is
+removed with the temporary directory, so a failure's diagnostic is the log tail printed to stderr.
+Failures print up to 1,900 sanitized characters before cleanup. On timeout the driver stops
+the owned Windows Job or POSIX process group. A locked temporary directory raises a
+cleanup warning while preserving the original qualification result.
+
+For an independent rerun from the exact checkout with build dependencies installed,
+supply the extracted EXE and its recorded digest and a fresh receipt path.
+
+```powershell
+python scripts/run_release_smoke.py --artifact $exe --expected-sha256 $sha256 --receipt $receipt
+```
+
+On the intended clean Windows x64 desktop, verify the downloaded ZIP and EXE hashes,
+extract the complete ZIP, start the launcher without a developer runtime, import synthetic
+reports, reopen the database, filter X, compare groups, and open the workbook and offline HTML.
+Record Windows build, browser, hashes and outcomes in the dated checklist. Hosted or offscreen
+runs alone cannot establish clean-desktop acceptance.
+
 ## Combined workflow and immutable receipt gate
 
 The owner-only `run_windows_candidate_acceptance=1` input in the existing CI

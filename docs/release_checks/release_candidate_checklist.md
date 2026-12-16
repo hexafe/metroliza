@@ -15,13 +15,14 @@ Canonical release identity comes from `src/metroliza/app/version.py`. Run
 `python scripts/sync_release_metadata.py --check` before recording evidence; do
 not copy an older build identifier into this checklist.
 
-Use `rc` for the frozen candidate, `dev` for daily integration/reconciliation, and `main`
-for separately approved production promotion. Candidate iterations keep the same `rc` name;
-record their distinct immutable source, tag and artifact evidence.
+Prepare on `rc`, reconcile to `dev` and reserve `main` for separately approved production promotion.
+Follow the [candidate lifecycle](branching_strategy.md#candidate-lifecycle) even for a rejected RC.
 
 ## 1. Scope, ownership, and freeze
 
 - [ ] Release owner, QA owner, release engineer, and backups are named.
+- [ ] Verify branch and tag protection, approvals and immutable `vX.Y.Z-rc.N` tag resolution
+  to the reviewed SHA/tree. Dispatch Combined on that tag for RC qualification.
 - [ ] Scope is frozen; every late change has rationale, owner, test evidence, and rollback plan.
 - [ ] Every open defect is classified as release-blocking or explicitly deferred with owner approval.
 - [ ] The dated evidence file records branch, exact commit SHA, public version label, build ID, and artifact IDs.
@@ -81,6 +82,9 @@ For the supported Windows ZIP, follow the clean-build command, fixture and Combi
 [Windows acceptance procedure](./windows_candidate_acceptance.md). Bind the qualified onedir,
 smoked native launcher and re-verified download to the same source and payload.
 
+- [ ] Match the [Reports smoke](windows_candidate_acceptance.md#canonical-reports-smoke)
+  receipt to the EXE SHA-256 in the verified downloaded ZIP. Repeat the journey on the intended
+  clean Windows x64 desktop and record its environment and result or the existing specific waiver.
 - [ ] PyInstaller onefile artifact builds, is versioned correctly, and launches on clean Windows.
 - [ ] PyInstaller onedir artifact builds and launches on clean Windows.
 - [ ] Nuitka artifact builds and launches, or a dated release-owner waiver explains why it is excluded.
@@ -142,18 +146,25 @@ on hosted runners.
   runnable. Keep the retained copy and its provenance, notices and receipts retrievable.
 - [ ] Rollback owner, previous package location, backup location and data compatibility are recorded.
   Follow [Rollback without overwriting user data](#rollback-without-overwriting-user-data).
-- [ ] The RC is merged only after evidence review:
+- [ ] Before the approved promotion, compare the proposed merge source and reviewed candidate
+  tag to the exact SHA in the ledger. Stop on movement. The orchestrator owns the reviewed merge.
+  Check the production base before handing off.
 
 ```bash
-RELEASE_BRANCH="rc" # Exact approved branch from the dated release evidence.
 git checkout main
 git pull --ff-only origin main
-git merge --no-ff "$RELEASE_BRANCH"
+git rev-parse 'refs/tags/v0.8.0-rc.1^{commit}' # Substitute the approved candidate tag.
 ```
 
 - [ ] The release tag is created from the reviewed merge commit and pushed.
 - [ ] The production result is reconciled into `dev` through a reviewed PR.
 - [ ] Final artifact hashes, publication location, announcement, and post-release monitoring owner are recorded.
+
+### Candidate closeout
+
+- [ ] Record promotion, supersession or withdrawal. Retain the immutable evidence and close
+  stabilization. Reconcile fixes and record each temporary head's retirement or live consumer
+  under the [exact-ref cleanup gate](branching_strategy.md#cleanup-gate).
 
 ### Rollback without overwriting user data
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 from uuid import UUID
@@ -31,6 +32,21 @@ class AppPaths:
     html_dashboard_file: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ReportAnalysisConfiguration:
+    """Target-independent analysis and result settings for one Reports run."""
+
+    export_type: str
+    sorting_parameter: str
+    violin_plot_min_samplesize: int
+    summary_plot_scale: int
+    hide_ok_results: bool
+    generate_summary_sheet: bool
+    include_industrial_context: bool
+    group_analysis_level: str
+    group_analysis_scope: str
+
+
 @dataclass(frozen=True)
 class ExportOptions:
     """Configurable export behavior with normalized defaults."""
@@ -52,6 +68,17 @@ class ExportOptions:
     group_analysis_level: str = "off"
     group_analysis_scope: str = "auto"
     dashboard_visual_settings: dict[str, Any] | None = None
+
+    @cached_property
+    def analysis(self) -> ReportAnalysisConfiguration:
+        """Freeze once per options value, without adding keys to stored recipes."""
+        return ReportAnalysisConfiguration(
+            export_type=self.export_type, sorting_parameter=self.sorting_parameter,
+            violin_plot_min_samplesize=self.violin_plot_min_samplesize, summary_plot_scale=self.summary_plot_scale,
+            hide_ok_results=self.hide_ok_results, generate_summary_sheet=self.generate_summary_sheet,
+            include_industrial_context=self.include_industrial_context,
+            group_analysis_level=self.group_analysis_level, group_analysis_scope=self.group_analysis_scope,
+        )
 
 
 @dataclass(frozen=True)
@@ -464,6 +491,7 @@ __all__ = [
     "AppPaths",
     "ExportOptions",
     "ExportRequest",
+    "ReportAnalysisConfiguration",
     "validate_export_options",
     "validate_export_request",
     "validate_paths",

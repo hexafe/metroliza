@@ -298,6 +298,19 @@ field is `null` on error or interruption. Omit `--json` for text output.
 5. Click **Choose ZIP location…**. Metroliza checks that the files still match the preview
    before publishing the ZIP. If a file changed, review a fresh export.
 
+For Reports runs with extension evidence, review `extensions` in the preview of
+`run-manifest.json`. Each entry identifies a parser revision or a bundled analysis or
+report method used by the run. The ZIP replaces parser IDs with SHA-256 fingerprints.
+A matching fingerprint can link two runs. A missing hash or version means the revision
+could not be established. Older results and custom queries may lack this list.
+
+An incomplete inventory keeps your history entry and verified output files.
+`extension_issues.invalid_rows` lists the positions of omitted revisions, counting
+from 1. `truncated` flags a list that exceeded the recording limit. Keep the original
+run and repeat the import and export under a verified profile if you need complete
+provenance. A method marked “different from current build” belongs to another catalog.
+You can still verify and share the recorded run without recalculating it.
+
 Metroliza checks dashboard references and common remote URL strings statically. It does
 not execute scripts, so it can miss addresses built at runtime. Current dashboards embed
 their chart data in HTML. Standalone JSON assets are excluded to avoid sharing unrelated
@@ -370,6 +383,11 @@ raising an existing coordinated window when available; page actions open the sam
 for the current database. **Help** provides manuals, release notes and support actions.
 
 ## Move or copy a saved Reports workspace
+
+An asterisk next to **File → Save workspace…** marks changes to the report
+folder or database location. Export tracks changes to preset options separately
+with an asterisk next to **Save options as…**. Opening or saving a workspace
+leaves these options unsaved. Use **Save options as…** to keep them in a named profile.
 
 Use **File → Save workspace…** to save the Reports source and database locations,
 the current page, and any Reports grouping rule draft. For the whole Reports database,

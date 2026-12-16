@@ -369,6 +369,32 @@ Metroliza/native fallback.
 
 Metroliza creates the dashboard and optional workbook in the background.
 
+#### How much data can I analyze at once?
+
+You can import a large file and filter it before analysis. CSV Summary checks the
+selected rows and the columns needed for the run, including source and grouping
+columns. A workbook includes the full table width. A dashboard alone can use fewer
+columns.
+
+| Limit per run | How to reduce the selection |
+| --- | --- |
+| 1,048,575 selected rows | Filter by date, part or source file. |
+| 8,000,000 cells and a 256 MiB text budget (UTF-8) | Narrow the filter or use dashboard-only output with fewer metrics. |
+| 10,000 group pairs across metrics for group statistics | Choose fewer groups or metrics, use a coarser time bucket, or turn off group statistics. |
+
+The text budget counts the selected text. Total memory use can be higher.
+Each pair of groups with finite readings counts once per metric. For example, four
+groups on two metrics use 12 comparisons. Metroliza checks the total before
+starting the first comparison. If a limit is exceeded, the run stops
+before writing either output. Previous files stay in place. Changing the chart
+sample size only affects drawing and cannot bring a selection under these limits.
+
+The **Metrics** sheet uses finite readings for each metric. Its standard deviation
+is the sample standard deviation and stays blank for fewer than two readings.
+**Groupstats** uses the same group comparisons and capability calculations as
+report analysis. Only supply specification limits that apply to the selected
+measurements. A blank capability value is not a pass.
+
 ## Output
 
 CSV Summary creates an **HTML dashboard** and, when selected, an **Excel workbook** (`.xlsx`).
@@ -430,6 +456,11 @@ When processing starts, Metroliza shows a worker/progress dialog with:
 - status text,
 - a progress bar,
 - a **Cancel** button.
+
+During import, the row count shows how many records have entered the temporary
+store. During analysis, the selected row count advances as Metroliza reads each
+batch after filtering. These counts can differ. You can cancel during either
+step and run again with a narrower filter.
 
 If processing completes normally, the completion dialog shows the generated file names
 as links and offers **Open workbook**, **Open dashboard**, and **Show in folder** for

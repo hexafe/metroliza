@@ -10,11 +10,13 @@ This module keeps compatibility with both:
 
 from __future__ import annotations
 
+import ast
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as replace_dataclass
 from functools import partial
 import hashlib
 from importlib import metadata as importlib_metadata
+from importlib.machinery import SourceFileLoader
 import importlib.util
 import inspect
 import json
@@ -27,6 +29,7 @@ from typing import Callable, Literal, Type
 
 from metroliza.parsing.cmm_report_parser import CMMReportParser
 from metroliza.shared.env_utils import env_bool
+from metroliza.shared.extension_interfaces import ExtensionError, require_interface
 from metroliza.parsing import parser_plugin_paths
 from metroliza.parsing.parser_plugin_contracts import (
     BaseReportParserPlugin,
@@ -876,11 +879,42 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+class _ParserSourceLoader(SourceFileLoader):
+    """Check declared versions and import exactly the bytes identified by the digest."""
+
+    def __init__(self, name, path, source):
+        super().__init__(name, path)
+        self.source = source
+
+    @staticmethod
+    def _is_manifest(function, aliases):
+        return ((isinstance(function, ast.Name) and function.id in aliases)
+                or (isinstance(function, ast.Attribute) and function.attr == "PluginManifest"))
+
+    @staticmethod
+    def _check_version(call):
+        for keyword in call.keywords:
+            if keyword.arg == "interface_version" and isinstance(keyword.value, ast.Constant):
+                require_interface("parser", keyword.value.value)
+
+    def get_code(self, fullname):
+        tree = ast.parse(self.source, filename=self.path)
+        aliases = {"PluginManifest"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                aliases.update(item.asname for item in node.names if item.name == "PluginManifest" and item.asname)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and self._is_manifest(node.func, aliases):
+                self._check_version(node)
+        return self.source_to_code(self.source, self.path)
+
+
 def _load_external_module(candidate: Path) -> tuple[str, object]:
     """Import one plugin module once per resolved path and content digest."""
 
     resolved = str(candidate.resolve(strict=False))
-    content_sha256 = _sha256_file(candidate)
+    source = candidate.read_bytes()
+    content_sha256 = hashlib.sha256(source).hexdigest()
     cache_key = (resolved, content_sha256)
     cached = _EXTERNAL_PLUGIN_MODULE_CACHE.get(cache_key)
     if cached is not None:
@@ -889,13 +923,18 @@ def _load_external_module(candidate: Path) -> tuple[str, object]:
         return cached
 
     module_name = _next_external_module_name()
-    spec = importlib.util.spec_from_file_location(module_name, candidate)
+    loader = _ParserSourceLoader(module_name, str(candidate), source)
+    spec = importlib.util.spec_from_file_location(module_name, candidate, loader=loader)
     if spec is None or spec.loader is None:
         raise ImportError("failed to create import spec")
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     try:
         spec.loader.exec_module(module)
+        for parser_cls in _discover_plugin_classes_in_module(module):
+            manifest = getattr(parser_cls, "manifest", None)
+            if parser_cls.__module__ == module_name and isinstance(manifest, PluginManifest):
+                parser_cls.manifest = replace_dataclass(manifest, content_sha256=content_sha256)
     except Exception:
         sys.modules.pop(module_name, None)
         raise
@@ -957,6 +996,9 @@ def _entry_point_cache_key(entry_point: object) -> tuple[str, str, str]:
 
 
 def _load_entry_point(entry_point: object):
+    metadata = getattr(getattr(entry_point, "dist", None), "metadata", None)
+    if metadata is not None and metadata.get("Metroliza-Parser-Interface", "1") not in ("1", "2"):
+        raise ParserRegistrationError("Unsupported parser interface version. Set Metroliza-Parser-Interface to 1 or 2.")
     cache_key = _entry_point_cache_key(entry_point)
     if cache_key not in _ENTRY_POINT_LOAD_CACHE:
         _ENTRY_POINT_LOAD_CACHE[cache_key] = entry_point.load()
@@ -1806,6 +1848,13 @@ def _validate_parser_registration(
 
     _validate_parser_class(plugin_id, parser_cls, detector)
     _validate_parser_manifest(plugin_id, manifest)
+    try:
+        require_interface("parser", manifest.interface_version)
+        declared = getattr(parser_cls, "manifest", None)
+        if isinstance(declared, PluginManifest):
+            require_interface("parser", declared.interface_version)
+    except ExtensionError as error:
+        raise ParserRegistrationError(str(error)) from error
     _validate_parser_runtime_signatures(parser_cls, detector)
 
 
@@ -1887,17 +1936,6 @@ def register_parser(
             raise ValueError("parser_cls is required when registering by format id.")
         plugin_id = parser_or_format
         plugin_manifest = manifest or getattr(parser_cls, "manifest", None) or _default_manifest(plugin_id, parser_cls)
-        if plugin_manifest.plugin_id != plugin_id:
-            plugin_manifest = PluginManifest(
-                plugin_id=plugin_id,
-                display_name=plugin_manifest.display_name,
-                version=plugin_manifest.version,
-                supported_formats=plugin_manifest.supported_formats,
-                supported_locales=plugin_manifest.supported_locales,
-                template_ids=plugin_manifest.template_ids,
-                priority=plugin_manifest.priority,
-                capabilities=dict(plugin_manifest.capabilities),
-            )
     else:
         parser_cls = parser_or_format
         plugin_manifest = manifest or getattr(parser_cls, "manifest", None)
@@ -1907,6 +1945,10 @@ def register_parser(
         else:
             plugin_id = plugin_manifest.plugin_id
 
+    if isinstance(plugin_manifest, PluginManifest):
+        plugin_manifest = replace_dataclass(
+            plugin_manifest, plugin_id=plugin_id, capabilities=dict(plugin_manifest.capabilities),
+        )
     _commit_parser_registration(
         plugin_id=plugin_id,
         parser_cls=parser_cls,

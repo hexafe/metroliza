@@ -22,6 +22,8 @@ enum HeaderEntry {
 enum Field {
     Text(String),
     Float(f64),
+    // The reference parser emits an integer for inferred numeric defaults.
+    Integer(i64),
     Empty,
 }
 
@@ -311,7 +313,7 @@ fn process_line(line: &[ParsedToken]) -> Vec<Field> {
             Field::Float(numeric_values[0]),
             Field::Float(numeric_values[1]),
             Field::Float(numeric_values[2]),
-            Field::Float(0.0),
+            Field::Text("0".to_owned()),
             Field::Float(numeric_values[3]),
             Field::Float(numeric_values[4]),
             Field::Float(numeric_values[5]),
@@ -376,36 +378,36 @@ fn add_tolerances_to_blocks(pdf_blocks_text: &mut [Block]) {
                 }
 
                 if let Some(tp_line) = block.dimensions.last_mut() {
-                    tp_line[3] = Field::Float(0.0);
+                    tp_line[3] = Field::Integer(0);
                 }
             } else {
-                let mut tol_plus: Option<f64> = Some(0.0);
+                let mut tol_plus = Field::Integer(0);
                 let mut tol_minus: Option<f64> = None;
-                let mut bonus: Option<f64> = None;
+                let mut bonus = Field::Empty;
                 let mut saw_explicit_tol_source = false;
                 for measurement_line in &block.dimensions {
                     if let Some(Field::Float(value)) = measurement_line.get(2) {
-                        tol_plus = Some(*value);
+                        tol_plus = Field::Float(*value);
                         saw_explicit_tol_source = true;
                     }
                     if let Some(Field::Float(value)) = measurement_line.get(3) {
                         tol_minus = Some(*value);
                         saw_explicit_tol_source = true;
                     }
-                    if let Some(Field::Float(value)) = measurement_line.get(4) {
-                        bonus = Some(*value);
+                    if let Some(value) = measurement_line.get(4) {
+                        if !matches!(value, Field::Empty) {
+                            bonus = value.clone();
+                        }
                     }
                 }
 
-                if bonus.is_none() && saw_explicit_tol_source {
-                    bonus = Some(0.0);
+                if matches!(bonus, Field::Empty) && saw_explicit_tol_source {
+                    bonus = Field::Integer(0);
                 }
 
                 for measurement_line in block.dimensions.iter_mut() {
                     if matches!(measurement_line.get(2), Some(Field::Empty)) {
-                        if let Some(value) = tol_plus {
-                            measurement_line[2] = Field::Float(value);
-                        }
+                        measurement_line[2] = tol_plus.clone();
                     }
                     if matches!(measurement_line.get(3), Some(Field::Empty)) {
                         if let Some(value) = tol_minus {
@@ -413,9 +415,7 @@ fn add_tolerances_to_blocks(pdf_blocks_text: &mut [Block]) {
                         }
                     }
                     if matches!(measurement_line.get(4), Some(Field::Empty)) {
-                        if let Some(value) = bonus {
-                            measurement_line[4] = Field::Float(value);
-                        }
+                        measurement_line[4] = bonus.clone();
                     }
                 }
             }
@@ -596,6 +596,7 @@ fn blocks_to_pyobject(py: Python<'_>, blocks: &[Block]) -> PyResult<PyObject> {
                 match field {
                     Field::Text(value) => py_line.append(value.as_str())?,
                     Field::Float(value) => py_line.append(*value)?,
+                    Field::Integer(value) => py_line.append(*value)?,
                     Field::Empty => py_line.append("")?,
                 }
             }
@@ -625,6 +626,7 @@ fn header_to_string(entries: &[HeaderEntry]) -> String {
 fn field_to_sql_value(field: Option<&Field>) -> SqlValue {
     match field {
         Some(Field::Float(value)) => SqlValue::Real(*value),
+        Some(Field::Integer(value)) => SqlValue::Integer(*value),
         Some(Field::Text(value)) => SqlValue::Text(value.clone()),
         Some(Field::Empty) | None => SqlValue::Text(String::new()),
     }
@@ -750,10 +752,23 @@ fn py_rows_to_flat_rows(rows: &Bound<'_, PyAny>) -> PyResult<Vec<FlatMeasurement
 
 #[pyfunction]
 fn parse_blocks(py: Python<'_>, raw_lines: &Bound<'_, PyAny>) -> PyResult<PyObject> {
-    let lines = raw_lines.downcast::<PyList>()?;
+    // Delegate malformed inputs before parsing so Python owns the exception and reason.
+    let reference = || -> PyResult<PyObject> {
+        Ok(py
+            .import_bound("metroliza.cmm.block_parser")?
+            .getattr("parse_raw_lines_to_blocks")?
+            .call1((raw_lines,))?
+            .unbind())
+    };
+    let Ok(lines) = raw_lines.downcast::<PyList>() else {
+        return reference();
+    };
     let mut rust_lines = Vec::with_capacity(lines.len());
     for item in lines.iter() {
-        rust_lines.push(item.extract::<String>()?);
+        let Ok(line) = item.extract::<String>() else {
+            return reference();
+        };
+        rust_lines.push(line);
     }
 
     let blocks = parse_raw_lines_to_blocks_native(&rust_lines);
@@ -805,10 +820,10 @@ fn normalize_measurement_rows(
                     } else {
                         fields.push(Field::Text(text));
                     }
+                } else if token.is_exact_instance_of::<pyo3::types::PyInt>() {
+                    fields.push(Field::Integer(token.extract()?));
                 } else if let Ok(value) = token.extract::<f64>() {
                     fields.push(Field::Float(value));
-                } else if let Ok(value) = token.extract::<i64>() {
-                    fields.push(Field::Float(value as f64));
                 } else {
                     fields.push(Field::Empty);
                 }

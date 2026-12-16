@@ -110,3 +110,20 @@ def test_release_guides_reference_existing_checklist_sections() -> None:
     assert not missing, "Release guides reference missing checklist sections:\n" + "\n".join(
         missing
     )
+
+
+def test_pr_template_collects_performance_claim_evidence():
+    template = Path(".github/pull_request_template.md").read_text(encoding="utf-8")
+    heading = "## Performance evidence"
+    assert heading in template
+    section = template.split(heading, 1)[1].split("\n## ", 1)[0].lower()
+    for field in (
+        "no performance claim", "workflow", "fixture", "confidentiality", "hardware",
+        "os", "python", "rust", "build mode", "warmup", "repetitions", "baseline",
+        "candidate", "median", "peak memory", "parity", "threshold", "kernel",
+        "conversion", "end-to-end", "raw samples", "docs/perf_baseline.md#performance-claims",
+    ):
+        assert re.search(rf"\b{re.escape(field)}\b", section), field
+    assert "performance-claims" in markdown_heading_anchors(Path("docs/perf_baseline.md").read_text(encoding="utf-8"))
+    workflow = Path("docs/project/development_workflow.md").read_text(encoding="utf-8")
+    assert "../perf_baseline.md#performance-claims" in workflow

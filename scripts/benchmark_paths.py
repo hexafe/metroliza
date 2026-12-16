@@ -555,6 +555,24 @@ def benchmark_parse_path(temp_dir: Path, pdf_count: int) -> ScenarioResult:
     )
 
 
+def build_cmm_report_lines(report_index: int, measurements_per_report: int) -> list[str]:
+    lines: list[str] = [f"#BENCHMARK HEADER {report_index}", "DIM"]
+    for row_index in range(1, measurements_per_report + 1):
+        nominal = 10.0 + row_index
+        tol = 0.15 + ((row_index % 3) * 0.01)
+        measured = nominal + (((row_index % 5) - 2) * 0.01)
+        deviation = measured - nominal
+        outtol = 1 if abs(deviation) > tol else 0
+        lines.append(
+            f"X NOM {nominal:.4f} +TOL {tol:.4f} -TOL {-tol:.4f} "
+            f"MEAS {measured:.4f} DEV {deviation:.4f} OUTTOL {outtol}"
+        )
+        if row_index % 12 == 0:
+            lines.append("TP MMC +TOL 0.400 BONUS 0.000 MEAS 0.250 DEV 0.250 OUTTOL 0.000")
+    lines.append("#END")
+    return lines
+
+
 def benchmark_cmm_parser_backend_compare(
     temp_dir: Path,
     *,
@@ -571,28 +589,10 @@ def benchmark_cmm_parser_backend_compare(
         reset_backend_telemetry,
     )
 
-    def _build_report_lines(report_index: int) -> list[str]:
-        lines: list[str] = [f"#BENCHMARK HEADER {report_index}", "DIM"]
-        for row_index in range(1, measurements_per_report + 1):
-            nominal = 10.0 + row_index
-            tol = 0.15 + ((row_index % 3) * 0.01)
-            measured = nominal + (((row_index % 5) - 2) * 0.01)
-            deviation = measured - nominal
-            outtol = 1 if abs(deviation) > tol else 0
-            lines.append(
-                f"X NOM {nominal:.4f} +TOL {tol:.4f} -TOL {-tol:.4f} "
-                f"MEAS {measured:.4f} DEV {deviation:.4f} OUTTOL {outtol}"
-            )
-            if row_index % 12 == 0:
-                lines.extend(
-                    [
-                        "TP MMC +TOL 0.400 BONUS 0.000 MEAS 0.250 DEV 0.250 OUTTOL 0.000",
-                    ]
-                )
-        lines.append("#END")
-        return lines
-
-    raw_batches = [_build_report_lines(index) for index in range(1, report_count + 1)]
+    raw_batches = [
+        build_cmm_report_lines(index, measurements_per_report)
+        for index in range(1, report_count + 1)
+    ]
 
     report_meta = [
         (
@@ -1545,22 +1545,22 @@ def _coerce_legacy(values: list[Any]) -> np.ndarray:
     return np.asarray(coerced, dtype=float)
 
 
+def build_mixed_group(rng: np.random.Generator, size: int) -> list[Any]:
+    mixed: list[Any] = rng.normal(10.0, 0.8, size=size).tolist()
+    for idx in range(0, size, 10):
+        mixed[idx] = f"{mixed[idx]:.6f}"
+    for idx in range(1, size, 25):
+        mixed[idx] = None
+    for idx in range(2, size, 33):
+        mixed[idx] = "bad"
+    return mixed
+
+
 def benchmark_group_preprocess_mixed_types_path(temp_dir: Path, *, group_count: int, values_per_group: int) -> ScenarioResult:
     from metroliza.native_bridges.group_stats_native import coerce_sequence_to_float64
 
-    del temp_dir
     rng = np.random.default_rng(2026)
-    groups: list[list[Any]] = []
-    for _ in range(group_count):
-        base = rng.normal(10.0, 0.8, size=values_per_group)
-        mixed: list[Any] = base.tolist()
-        for idx in range(0, values_per_group, 10):
-            mixed[idx] = f"{mixed[idx]:.6f}"
-        for idx in range(1, values_per_group, 25):
-            mixed[idx] = None
-        for idx in range(2, values_per_group, 33):
-            mixed[idx] = 'bad'
-        groups.append(mixed)
+    groups = [build_mixed_group(rng, values_per_group) for _ in range(group_count)]
 
     legacy_start = time.perf_counter()
     legacy_total_values = 0

@@ -424,6 +424,9 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Bind RC qualification to the immutable version tag
+        run: python scripts/sync_release_metadata.py --check --candidate
+
       - name: Build actual candidate with optional native modules
         shell: pwsh
         env:
@@ -587,6 +590,13 @@ jobs:
           "sha256=$sha" >> $env:GITHUB_OUTPUT
           Write-Host "Smoke-tested launcher EXE: $($launcher[0].Name) SHA-256 $sha"
 
+      - name: Verify the canonical Reports journey through the final launcher
+        shell: pwsh
+        run: |
+          & .\.venv-build\Scripts\python.exe scripts/run_release_smoke.py --artifact $env:CANDIDATE_LAUNCHER `
+            --expected-sha256 $env:CANDIDATE_LAUNCHER_SHA256 --receipt (Join-Path $env:CANDIDATE_RECEIPTS 'release/reports-smoke.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher Reports smoke failed' }
+
       - name: Assemble and verify the complete user ZIP
         shell: pwsh
         run: |
@@ -599,6 +609,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Release ZIP assembly failed' }
           & .\.venv-build\Scripts\python.exe scripts/release_zip.py verify $zip `
             --expected-content-sha256 $env:CANDIDATE_CONTENT_SHA256 --expected-source-sha $env:GITHUB_SHA `
+            --reports-smoke (Join-Path $env:CANDIDATE_RECEIPTS 'release/reports-smoke.json') `
             --expected-exe-sha256 $env:CANDIDATE_LAUNCHER_SHA256 --source-root $env:GITHUB_WORKSPACE --receipt (Join-Path $env:CANDIDATE_RECEIPTS 'release/release-zip.json')
           if ($LASTEXITCODE -ne 0) { throw 'Release ZIP completeness gate failed' }
 
@@ -654,6 +665,14 @@ jobs:
           path: ${{ runner.temp }}/metroliza-candidate-acceptance/diagnostics/qualified-windows-development-package.zip
           if-no-files-found: error
 
+      - name: Transfer the checked Reports receipt for download verification
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-reports-smoke
+          path: ${{ runner.temp }}/metroliza-candidate-acceptance/release/reports-smoke.json
+          if-no-files-found: error
+
       - name: Retain the verified user ZIP (one launcher EXE, provenance, notices, instructions)
         if: success()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -685,6 +704,12 @@ jobs:
           name: windows-release-zip
           path: ${{ runner.temp }}/downloaded-release
 
+      - name: Download the Windows Reports receipt
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: windows-reports-smoke
+          path: ${{ runner.temp }}/downloaded-reports
+
       - name: Verify the downloaded ZIP against the qualified onedir and source
         env:
           CONTENT_SHA256: ${{ needs.windows-candidate-acceptance.outputs.content_sha256 }}
@@ -696,6 +721,7 @@ jobs:
           python scripts/release_zip.py verify "${zips[0]}" --expected-content-sha256 "$CONTENT_SHA256" \
             --expected-exe-sha256 "$LAUNCHER_SHA256" \
             --expected-source-sha "$GITHUB_SHA" --source-root "$GITHUB_WORKSPACE" \
+            --reports-smoke "$RUNNER_TEMP/downloaded-reports/reports-smoke.json" \
             --receipt "$RUNNER_TEMP/release-zip-download/release-zip-download.json"
 
       - name: Retain the downloaded-ZIP verification receipt
@@ -1556,6 +1582,14 @@ jobs:
           print("Native smoke checks passed for all modules (available + intentionally absent fallback).")
           PYCODE
 
+      - name: Compiled native success and error parity tests
+        env:
+          METROLIZA_REQUIRE_NATIVE_PARITY: '1'
+        run: >-
+          PYTHONPATH=src:. python -m pytest -q
+          tests/test_comparison_stats.py tests/test_918_performance_evidence.py
+          tests/test_cmm_parser_parity.py tests/test_918_native_contracts.py
+
       - name: Native distribution-fit parity tests
         env:
           METROLIZA_REQUIRE_NATIVE_FIT: '1'
@@ -1873,6 +1907,11 @@ jobs:
           mkdir -p smoke-artifacts
           timeout 60s "${{ steps.packaged-artifact.outputs.path }}" > smoke-artifacts/packaging-smoke-stdout.log 2> smoke-artifacts/packaging-smoke-stderr.log
 
+      - name: Verify the canonical Reports journey through the Linux onefile
+        run: |
+          python scripts/run_release_smoke.py --artifact "${{ steps.packaged-artifact.outputs.path }}" \
+            --receipt smoke-artifacts/reports-smoke.json
+
       - name: Collect startup logs
         if: always()
         run: |
@@ -1886,6 +1925,14 @@ jobs:
         with:
           name: packaging-smoke-release-artifact
           path: dist
+          if-no-files-found: error
+
+      - name: Retain the Linux Reports smoke receipt
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: linux-reports-smoke-receipt
+          path: smoke-artifacts/reports-smoke.json
           if-no-files-found: error
 
       - name: Upload packaging smoke artifacts

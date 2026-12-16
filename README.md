@@ -38,12 +38,16 @@ python metroliza.py
 
 ### License verification mode
 
-- License verification is **disabled by default** at startup.
-- Configure with `METROLIZA_LICENSE_VERIFICATION`:
-  - truthy values (`1`, `true`, `yes`, `on`) enforce license validation.
-  - falsy values (`0`, `false`, `no`, `off`) bypass license validation.
-  - missing/invalid values fall back to the default (`disabled`).
-- When license verification is enabled and validation fails, the app shows the hardware-id dialog and exits instead of launching the main window.
+Public and internal/enterprise startup defaults to **verification off**. An authorized
+deployment administrator can opt in to offline checks for an internal launch with
+`METROLIZA_LICENSE_VERIFICATION`. Values are case-insensitive and trimmed.
+
+- `1`, `true`, `yes`, `on` require a valid local `license.key` for this device.
+  If verification fails, the dialog explains recovery and startup exits with code 1.
+- `0`, `false`, `no`, `off`, missing and unrecognized values disable verification.
+  If a setting was inherited accidentally, clear it in the launch environment and restart.
+  See the [recovery guide](docs/user_manual/help_startup_and_license.md) and
+  [proposed licensing decision](docs/project/licensing_policy.md).
 - `METROLIZA_STARTUP_SMOKE` remains available for non-interactive startup smoke checks.
 - `METROLIZA_STARTUP_SPLASH=auto|1|0` controls launch feedback. The default `auto`
   shows an animated "Metroliza is loading..." splash during normal GUI launch,

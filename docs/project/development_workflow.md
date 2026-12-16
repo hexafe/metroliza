@@ -63,8 +63,9 @@ Follow the [cleanup gate](../release_checks/branching_strategy.md#cleanup-gate) 
 
 ### Current release candidate
 
-- `rc` (formerly `release/2026.09-rc1`) is the current source candidate/evidence line under
-  [#1153](https://github.com/hexafe/metroliza/issues/1153), cut from accepted dev after the ordered integrations.
+- `rc` (formerly `release/2026.09-rc1` under [#1153](https://github.com/hexafe/metroliza/issues/1153))
+  supports reviewed stabilization. The immutable [candidate tag](../release_checks/branching_strategy.md#candidate-lifecycle)
+  identifies the exact source for qualification.
 - Final candidate build identity and packaged Windows acceptance are pending; qualify the exact artifact before RC distribution.
 - The 2026.06 RC2 cycle closed without a release (#901); `release/2026.06-rc2` was retired (recovery tag `archive/2026.06-rc2/final`). The old `rc2` hosted-blob links are preserved by the rename to `rc`; see branching strategy §0.
 - Only release-blocking fixes, packaging/evidence work, release metadata/notes, and narrowly
@@ -74,7 +75,8 @@ Follow the [cleanup gate](../release_checks/branching_strategy.md#cleanup-gate) 
 
 ### Transitional and production branches
 
-- `rc` is the frozen candidate line, not a routine development base. Do not recreate retired
+- `rc` is the freeze integration ref (and historical redirect target), not a routine development
+  base; candidates are identified by immutable `vX.Y.Z-rc.N` tags. Do not recreate retired
   `rc2`, `release/2026.09-rc1`, `develop`, or `master` branches.
 - Product promotion to `main` requires exact candidate automation, all applicable #901 packaged,
   clean-machine Windows, Google, notices, and legal evidence, and a release-owner Go decision.
@@ -98,6 +100,10 @@ new PRs and the next safe update of an existing PR:
    routing/authority and closeout controls, with applicable evidence or explicit pending status.
    Check repository links in the PR-body context; absolute `blob/dev/...` links are used in
    the template. Bind acceptance evidence separately to immutable commits, not those moving links.
+4. Verify the published **Performance evidence** section. For each speed, throughput or memory
+   claim, check the [measurement record](../perf_baseline.md#performance-claims) against the
+   actual baseline and candidate. Remove unsupported claims before handoff. If no claim remains,
+   write **No performance claim**. This does not waive applicable benchmark or parity gates.
 
 Default-branch template synchronization is tracked in #1061. The separately admitted 2026-11-13
 cleanup packet permits synchronizing this accepted governance template to `main` without promoting
@@ -488,10 +494,10 @@ Current versioned release flow (older September RC1 receipts remain historical):
 1. develop features/refactors on Issue branches from `dev`;
 2. prepare `rc` from the approved `dev` scope when it freezes, through a reviewed release decision;
 3. allow only fixes, evidence, version metadata, and release documentation on the release branch;
-4. validate exact head automatically and manually;
+4. after authorization, qualify the exact `vX.Y.Z-rc.N` tag automatically and manually;
 5. merge the approved release into `main` and tag its exact stable public version, such as `v0.8.0`;
 6. sync the production result back to `dev`;
-7. archive completed release plans/evidence appropriately.
+7. close stabilization, retire temporary fix heads through the cleanup gate and preserve the evidence.
 
 ## 9. AI-assisted development rules
 

@@ -71,6 +71,7 @@ from metroliza.tabular.tabular_analytics_service import (
     TabularAnalyticsLoadResult,
     TabularAnalyticsWorkbookResult,
     TabularColumnFilter,
+    TabularLoadCancelled,
     apply_tabular_grouping,
     cleanup_tabular_load_result,
     export_tabular_analytics_workbook,
@@ -88,6 +89,7 @@ AnalyticsSourceKind = Literal["production_cache", "tabular_file"]
 CancelCheck = Callable[[], bool]
 ProgressCallback = Callable[[str], None]
 TABULAR_FAST_DASHBOARD_ROW_LIMIT = DASHBOARD_RAW_POINT_LIMIT
+TABULAR_MAX_GROUP_PAIRS = 10_000
 
 
 class AnalyticsCancelled(RuntimeError):
@@ -295,6 +297,38 @@ def run_production_cache_analytics(
     )
 
 
+def _tabular_read_progress(callback, total_steps, start_time):
+    def report(event):
+        count = event.get("rows_loaded", 0)
+        detail = {
+            "chunk_loaded": f"Imported {count:,} rows",
+            "indexing": "Indexing imported rows",
+            "counting": "Checking the size of the selected rows",
+            "selected": f"Read {count:,} selected rows",
+        }.get(event["stage"])
+        if detail:
+            _emit_progress(
+                callback, "Loading CSV/Excel data...", detail,
+                step=1, total_steps=total_steps, start_time=start_time,
+            )
+
+    return report
+
+
+def _load_analytics_source(request, progress, cancel_check):
+    try:
+        return load_tabular_analytics_file(
+            request.input_file,
+            sheet_name=request.sheet_name,
+            timestamp_column=request.timestamp_column,
+            reference_column=request.reference_column,
+            progress_callback=progress,
+            cancel_check=cancel_check,
+        )
+    except TabularLoadCancelled as exc:
+        raise AnalyticsCancelled("Analytics run was canceled.") from exc
+
+
 @histogram_stats_request()
 def run_tabular_file_analytics(
     *,
@@ -365,6 +399,7 @@ def run_tabular_file_analytics(
         else time.perf_counter()
     )
     total_steps = 6 if output_workbook_file else 5
+    read_progress = _tabular_read_progress(progress_callback, total_steps, start_time)
     if not _loading_progress_emitted:
         _emit_progress(
             progress_callback,
@@ -387,12 +422,7 @@ def run_tabular_file_analytics(
         )
         loaded = request.tabular_load_result
     else:
-        loaded = load_tabular_analytics_file(
-            request.input_file,
-            sheet_name=request.sheet_name,
-            timestamp_column=request.timestamp_column,
-            reference_column=request.reference_column,
-        )
+        loaded = _load_analytics_source(request, read_progress, cancel_check)
         try:
             return run_tabular_file_analytics(
                 input_file=request.input_file,
@@ -453,13 +483,16 @@ def run_tabular_file_analytics(
             column_filters=request.tabular_column_filters,
             row_filter_expression=request.tabular_filter_expression,
             required_columns=required_columns,
-            **({"typed_scope": request.tabular_typed_filter, "cancel_check": cancel_check}
-               if request.tabular_typed_filter is not None else {}),
+            typed_scope=request.tabular_typed_filter,
+            cancel_check=cancel_check,
+            progress_callback=read_progress,
         )
+    except TabularLoadCancelled as exc:
+        raise AnalyticsCancelled("Analytics run was canceled.") from exc
     except sqlite3.OperationalError:
-        if request.tabular_typed_filter is not None:
-            _raise_if_cancelled(cancel_check)
+        _raise_if_cancelled(cancel_check)
         raise
+    _raise_if_cancelled(cancel_check)
     projection_diagnostic = _tabular_projection_diagnostic(
         loaded=loaded,
         required_columns=required_columns,
@@ -523,6 +556,7 @@ def run_tabular_file_analytics(
         cancel_check=cancel_check,
         progress_callback=progress_callback,
         start_time=start_time,
+        max_group_pairs=TABULAR_MAX_GROUP_PAIRS,
         step=4,
         total_steps=total_steps,
     )
@@ -1005,6 +1039,7 @@ def _analyze_groupstats_if_enabled(
     cancel_check: CancelCheck | None = None,
     progress_callback: ProgressCallback | None = None,
     start_time: float | None = None,
+    max_group_pairs: int | None = None,
     step: int = 4,
     total_steps: int = 5,
 ) -> ProductionGroupstatsResult:
@@ -1028,6 +1063,7 @@ def _analyze_groupstats_if_enabled(
             aggregation_state=aggregation_state,
             cohort_state=cohort_state,
             progress_callback=emit_metric_progress,
+            max_group_pairs=max_group_pairs,
             cancel_check=cancel_check,
         )
     except ProductionGroupstatsCancelled as exc:

@@ -240,8 +240,9 @@ tag/deploy, migration, credentials, billing and destructive operations retain se
 
 ## 9. Metroliza-specific evidence binding
 
-Normal base/target: `dev`; `main` is production/history and `rc` is the active candidate, with frozen release references
-controlled by the branch decision, not changed by model policy. Canonical `src/metroliza`,
+Normal work targets `dev`. The `main` branch anchors production history and `rc` supports
+freeze integration and historical redirects. The branch decision governs immutable
+`vX.Y.Z-rc.N` candidate tags. Canonical `src/metroliza`,
 compatibility-only `modules`, local-first/confidential data, SQLite transactions/publication,
 bounded processing, deterministic cleanup/fallback and offline dashboards remain mandatory.
 

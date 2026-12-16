@@ -37,8 +37,8 @@ Current topology decision: 2026-11-13 under
 [branching strategy](../release_checks/branching_strategy.md).
 
 - `dev` is the canonical branch for normal Issue-driven development and integration.
-- `rc` is the frozen candidate source/evidence line, continuing the original `release/2026.09-rc1`
-  cut under #1153; original accepted source/cut receipts retain their historical names and SHAs.
+- `rc` supports freeze integration and historical redirects. Immutable `vX.Y.Z-rc.N` tags identify
+  candidates. Receipts for the original `release/2026.09-rc1` cut under #1153 retain their names and SHAs.
 - `main` is the GitHub default and production/history anchor. The name changes do not promote
   development or candidate product code or satisfy the release-owner decision.
 - Historical June RC2 source is recoverable through `archive/2026.06-rc2/final`, not an accepted

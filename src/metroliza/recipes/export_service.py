@@ -8,6 +8,7 @@ from typing import Callable
 
 from metroliza.exporting.export_outcomes import ExportRunResult, ExportRunStatus
 from metroliza.exporting.output_publication import OutputConsent
+from metroliza.shared.extension_interfaces import Extension
 from metroliza.recipes.contracts import ResolvedRunPlan, StepKind
 from metroliza.recipes.ports import ResultCode, StepContext, StepResult, StepStatus
 
@@ -15,6 +16,7 @@ from metroliza.recipes.ports import ResultCode, StepContext, StepResult, StepSta
 @dataclass(frozen=True)
 class RecipeExportResult(ExportRunResult):
     dashboard_assets_path: str = field(default="", repr=False, compare=False)
+    extensions: tuple[Extension, ...] = field(default=(), repr=False, compare=False, kw_only=True)
 
 
 class ExportRecipeService:
@@ -41,6 +43,7 @@ class ExportRecipeService:
             StepStatus.PARTIAL if partial else StepStatus.COMPLETED,
             ResultCode.EXPORT_FAILED if partial else ResultCode.SUCCESS,
             artifact_verified=True,
+            extensions=getattr(result, "extensions", ()),
             dashboard_assets_path=getattr(result, "dashboard_assets_path", "") if step_kind is StepKind.EXPORT_HTML else "",
         )
 

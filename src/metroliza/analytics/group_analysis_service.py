@@ -22,10 +22,10 @@ These fields are additive and optional so existing consumers can ignore them.
 from __future__ import annotations
 
 import math
-import statistics
-from itertools import chain
 
 import numpy as np
+
+from metroliza.shared.extension_interfaces import AnalysisRequest, analyze
 
 from metroliza.analytics.grouping_labels import GroupDescriptor, normalize_default_group_label, normalize_group_labels
 from metroliza.analytics.hexafe_groupstats_adapter import analyze_group_metric
@@ -1959,27 +1959,9 @@ def _build_metric_descriptive_stage(*, metric_partition):
 
 
 def _pooled_descriptive_stats(grouped_values):
-    """Stream the metric's already-normalized finite measurements across groups."""
-    groups = tuple(values for values in grouped_values.values() if values.size)
-    if not groups:
-        return {'n': 0, 'mean': None, 'std': None, 'min': None, 'max': None}
-
-    total_n = sum(values.size for values in groups)
-    sample_mean = statistics.mean(map(float, chain.from_iterable(groups)))
-    sample_sd = None
-    if total_n > 1:
-        try:
-            sample_sd = statistics.stdev(map(float, chain.from_iterable(groups)))
-        except OverflowError:
-            # The sample SD can exceed the float range even for finite inputs.
-            pass
-    return {
-        'n': total_n,
-        'mean': sample_mean,
-        'std': sample_sd,
-        'min': float(min(values.min() for values in groups)),
-        'max': float(max(values.max() for values in groups)),
-    }
+    """Freeze the already-normalized float64 groups without boxing each observation."""
+    request = AnalysisRequest(tuple(values.tobytes() for values in grouped_values.values()))
+    return analyze(request).as_payload()
 
 
 def _build_metric_pairwise_stage(*, metric_partition, alpha, correction_method):

@@ -21,6 +21,35 @@ This document defines canonical benchmark scenarios and pass/fail policy for CI 
   feedback, first main-window show, event-loop tick, and post-paint feature
   warmup spans.
 
+## Performance claims
+
+Use the **Performance evidence** section of the [PR template](../.github/pull_request_template.md)
+for each performance claim. The author supplies the measurements and the coordinator checks the
+[published body](project/development_workflow.md#pr-template-publication). Use **No performance claim**
+for correctness changes, instrumentation alone or inconclusive results. Keep adverse observations
+in the validation evidence.
+
+1. Define the workflow, timer start and stop, units, material improvement threshold and memory
+   budget before measuring. Identify the synthetic or approved sanitized fixture, digest or seed,
+   actual cardinalities, requested outputs and confidentiality status.
+2. Record both commits, actual implementations and backend use, wheel or binary hashes if applicable,
+   hardware, host load and power profile, OS, Python and Rust versions, dependency pins and build
+   mode. Mark inapplicable fields explicitly. Include the exact command, cache state, warmup,
+   repetitions, trial order, raw samples and exclusions with reasons.
+3. Check equal work and outputs, ordering, missing or excluded values, tolerances, errors,
+   cancellation and fallback where applicable. A mismatch disqualifies the comparison. Keep
+   diagnostics separate from uninstrumented trials. Record medians, candidate minus baseline
+   in time and percent, and peak memory with units and measurement method for both arms.
+4. For native claims, separate the kernel, input/output conversion and full Python call from the
+   end-to-end workflow. Identify any unmeasured stages. Only claim a workflow gain from comparable
+   complete runs. Report the decision against the declared threshold and any limitations. An
+   uncontrolled host or missing parity evidence leaves the gain unverified.
+
+Existing examples include the [pre-change CSV through XLSX and offline HTML measurements](perf_csv_pipeline_1028.md#candidate-bc-measurements)
+and their [samples and parity records](perf_csv_pipeline_1028.json), and the CMM conversion study
+below. These describe their recorded sources and conditions. Establish a fresh comparable baseline
+before optimizing a different source or workload.
+
 ## Canonical Scenarios
 
 ## 1) CMM parse path (`scripts/benchmark_paths.py`)
@@ -113,6 +142,103 @@ for [#918](https://github.com/hexafe/metroliza/issues/918) records the source di
 runner, fixture digests, exact toolchain and individual trials. The profiling
 patch SHA-256 is `355cd52ca8fa38ec6b07a4415b7624e8b2c3c826a2cc8f0a02d169a19061542c`
 and the wheel SHA-256 is `545ea4393c7e41afc2184cf664de79b687cfef8588f9a0db4543bf5ef640eb1f`.
+
+### Native call stage measurements
+
+Run the [Linux profiler](../scripts/benchmark_native_crossing.py) from the worktree
+with the project Python environment and cached locked Cargo dependencies. Use a
+new output path for each run. The script builds all five crates in a temporary
+directory, without installing wheels or exposing profiling functions in shipped code.
+
+```bash
+PYTHONPATH=src:. PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg \
+  OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  python scripts/benchmark_native_crossing.py --output crossing.json
+```
+
+**Decision rule.** This is a diagnostic under contention. Investigate boundary
+cost when the median input plus output share exceeds 10% at both scales.
+Reject a run on parity failure. Treat a combined peak above 512 MiB as a signal
+to investigate memory before using this workload. No rollout or workflow speed
+claim follows from the instrumented measurements.
+
+**Inputs.** All fixtures are synthetic and contain no customer data. For each
+trial the profiler sums calls over the following work, with generation and
+reference checks outside the timers.
+
+| Entry point | Small and large trials | What the stage clocks cover |
+| --- | --- | --- |
+| CMM `parse_blocks` | 120 reports with 12 or 120 X rows each plus one TP per 12 X rows, totaling 1,560 or 15,600 rows | Extract strings, parse blocks, construct Python lists with typed fields. |
+| Comparison `bootstrap_percentile_ci` | Three Cohen's d intervals, each with two groups of 40 or 160, 600 draws at 95%, bootstrap seed 42 | Extract and copy contiguous arrays, compute percentiles including NumPy RNG calls, convert the endpoint pair. |
+| Group `coerce_sequence_to_float64` | Ten mixed groups of 1,500 or 15,000 values with decimal strings, missing and invalid entries | Extract the sequence handle and check the array fast path, run the scalar loop, transfer the vector to NumPy. Per-element Python iteration and `float()` conversions are the kernel itself. |
+| Distribution `compute_candidate_fit_params_batch` | Five batches of 6 or 240 normal fits, 120 values per fit, free location | Extract names, array views and flags, validate and fit, convert nested parameters and flags. |
+| Chart `render_histogram_png` | One 960 × 540 histogram of 160 or 15,000 values, 20 bins | Borrow the payload and look up the compositor, call the Python renderer including PNG encoding, return the existing bytes handle. There is no separate Rust drawing kernel. |
+
+CMM uses consecutive report IDs. Other inputs use the comparison or mixed-group
+generators or normal samples (mean 10, SD 0.8), with seed 2026 plus zero-based
+call index. Every measured and warmup call must match the Python reference.
+CMM compares ordered serialized fields, groups compare float64 values including
+NaNs, and charts compare PNG bytes. Fits and bootstrap endpoints use relative
+tolerance `1e-10` and absolute tolerance `1e-12`, with exact fit flags. The
+[compiled error tests](../tests/test_918_native_contracts.py) exercise invalid
+inputs separately. These synchronous entry points have no cancellation protocol.
+
+**Method.** The baseline is the ordinary export. The diagnostic export in the
+same locked release binary measures the three stages with Rust `Instant`.
+Python `perf_counter_ns` surrounds each complete extension call, including
+dispatch and return. The diagnostic wrapper extracts the arguments inside the
+timer and returns three extra counts. Wall time also includes untimed cleanup
+and interpreter work. Stage sums need not equal either wall time. A single
+warm process alternates call order, discards two warmup pairs per size and
+retains seven pairs without exclusions. The share is the median of each pair's
+(input + output) / diagnostic wall ratio. The independent wall medians and
+their difference are sensitive to host scheduling. Peak RSS is the running
+Linux `ru_maxrss` for both arms together including fixtures and references,
+excluding the compiler. Separate arm memory deltas are unavailable.
+
+**2026-12-15 results.** Both exports used the same working tree on
+`d5e8c6f38c60fcf67b1d9f6ab15d710188220108` with the uncommitted #918
+changes, including the updated CMM field conversion. The [raw receipt](perf_native_crossing_918.json)
+records source, fixture, instrumented library and binary SHA-256 values, per-case
+host observations, and individual nanosecond samples. The command above ran
+with the project virtual environment and a fresh Cargo target using cached
+dependencies. All ten workloads passed on both exports for all seven measured
+pairs and both warmups. No timing from the earlier CMM build enters this table.
+
+The shared host ran Linux 7.3.6-11-omarchy x86_64 on an Intel Xeon W-10855M
+(12 logical CPUs), CPython 3.11.16, NumPy 2.4.6, SciPy 1.17.1, Pillow 13.0.0,
+Rust and Cargo 1.98.0. Other agents were active during this task. Load eased
+before timing. From 16:01:01 to 16:01:04 UTC, `/proc/loadavg` changed from
+`3.47 10.49 20.19 2/4489 2299` to `3.44 10.37 20.10 1/4512 2299`.
+The ACPI platform profile was `performance` throughout. Combined peak RSS
+reached 139,556 KiB (136.3 MiB), below the diagnostic limit.
+
+Medians are microseconds per trial. Each label gives calls × size, using
+the sizes defined above. The difference column compares the profiled and
+ordinary wall medians for the same work.
+
+| Work per trial | Input µs | Kernel µs | Output µs | Normal µs | Profiled µs | Profiled − normal µs (%) | Conversion share |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CMM 120 × 12 | 61.615 | 1,712.955 | 195.792 | 2,095.269 | 2,100.602 | +5.333 (+0.3%) | 12.152% |
+| CMM 120 × 120 | 639.681 | 18,328.814 | 2,448.222 | 22,263.495 | 22,467.745 | +204.250 (+0.9%) | 13.763% |
+| Bootstrap 3 × 40 | 5.817 | 935.375 | 0.488 | 944.870 | 946.093 | +1.223 (+0.1%) | 0.659% |
+| Bootstrap 3 × 160 | 7.377 | 3,013.270 | 0.550 | 3,003.265 | 3,027.546 | +24.281 (+0.8%) | 0.255% |
+| Coercion 10 × 1,500 | 1.849 | 678.564 | 3.404 | 690.273 | 690.956 | +0.683 (+0.1%) | 0.757% |
+| Coercion 10 × 15,000 | 3.129 | 6,814.256 | 5.239 | 6,876.886 | 6,835.145 | -41.741 (-0.6%) | 0.122% |
+| Distribution fit 5 × 6 | 10.292 | 14.502 | 2.677 | 30.621 | 30.910 | +0.289 (+0.9%) | 41.818% |
+| Distribution fit 5 × 240 | 527.802 | 592.678 | 71.143 | 1,283.604 | 1,200.019 | -83.585 (-6.5%) | 49.844% |
+| Histogram 1 × 160 | 7.521 | 31,453.942 | 0.019 | 31,550.167 | 31,465.147 | -85.020 (-0.3%) | 0.024% |
+| Histogram 1 × 15,000 | 7.507 | 32,416.140 | 0.018 | 32,844.790 | 32,428.052 | -416.738 (-1.3%) | 0.023% |
+
+Only CMM and batch fitting crossed the 10% threshold at both scales.
+Investigate CMM output construction and fit argument extraction first.
+Group conversion happens mostly inside the mixed-value loop. The histogram
+output stage only transfers a reference and its tens of nanoseconds are near
+timer overhead. Prefer the within-pair shares on this shared machine. The
+large fit's negative wall difference illustrates why subtracting two medians
+cannot isolate conversion. These measurements exclude the outer Python service,
+file I/O, persistence and publication. They do not establish an application
+speedup or change default backends.
 
 ### Full Reports journey baseline
 

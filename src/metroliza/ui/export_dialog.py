@@ -34,6 +34,10 @@ from metroliza.exporting.output_publication import (
 )
 from metroliza.exporting.export_preset_utils import (
     build_export_options_for_preset,
+    ExportPresetPreview,
+    preview_export_preset,
+    read_preset_source,
+    typed_preset_conflicts,
     get_export_preset_description,
     get_export_preset_id_for_label,
     get_export_preset_ids,
@@ -485,8 +489,9 @@ class ExportDialog(QDialog):
     operation_start_allowed = None
     database_context_transition_active = False
 
-    def __init__(self, parent=None, db_file=""):
+    def __init__(self, parent=None, db_file="", *, workspace_context=None):
         from metroliza.ui.export_option_profiles import ExportOptionProfiles
+        from metroliza.ui.workspace_context import WorkspaceContext
 
         super().__init__(parent)
 
@@ -525,13 +530,35 @@ class ExportDialog(QDialog):
         self._grouping_applied = False
         self.config_path = Path.home() / '.metroliza' / '.export_dialog_config.json'
         self.config = self._load_dialog_config()
-        self._export_option_profiles = ExportOptionProfiles()
+        self.workspace_context = workspace_context or getattr(parent, "workspace_context", None) or WorkspaceContext()
+        self._installing_preset = False
+        self._preset_preview = ExportPresetPreview()
+        self._preset_sources = {}
+        self._uncached_preset_result = None
+        self._preset_task = None
+        self._waiting_for_preset = False
+        self._refreshing_preset = False
+        self._export_option_profiles = ExportOptionProfiles(workspace_context=self.workspace_context)
         profiles, self._profile_load_warnings = self._export_option_profiles.load_with_diagnostics()
         self._saved_presets = {profile.profile_id: profile for profile in profiles}
         self.dashboard_visual_settings = load_dashboard_visual_settings()
 
         self.init_widgets()
         self.init_layout()
+
+    def _connect_preset_edit_signals(self):
+        self.finished.connect(self._discard_preset_draft)
+        for signal in (
+            self.export_type_combobox.activated, self.sort_measurements_combobox.activated,
+            self.violin_plot_min_samplesize.textEdited, self.summary_plot_scale.textEdited,
+            self.hide_ok_results_checkbox.clicked, self.include_google_sheets_checkbox.clicked,
+            self.include_industrial_context_checkbox.clicked, self.generate_html_dashboard_checkbox.clicked,
+        ):
+            signal.connect(self._preset_edited)
+        self.workspace_context.preset_dirty_changed.connect(self._show_preset_dirty)
+
+    def _show_preset_dirty(self, dirty):
+        self.save_options_button.setText("Save options as… *" if dirty else "Save options as…")
 
     def _load_dialog_config(self):
         """Load and migrate persisted dialog settings from disk.
@@ -559,35 +586,143 @@ class ExportDialog(QDialog):
         except Exception as e:
             self.log_and_exit(e)
 
-    def apply_selected_preset(self):
-        """Apply the selected preset values to export controls and save them."""
-        try:
-            required_controls = (
-                'export_type_combobox',
-                'sort_measurements_combobox',
-                'violin_plot_min_samplesize',
-                'summary_plot_scale',
-                'hide_ok_results_checkbox',
-            )
-            if any(not hasattr(self, control_name) for control_name in required_controls):
-                return
+    def _preset_edited(self):
+        if not self._installing_preset:
+            self.workspace_context.mark_preset_changed()
 
-            selected_preset = self._requested_preset()
-            self._applied_preset = selected_preset
-            preset_options = self._preset_options(selected_preset)
-            self.export_type_combobox.setCurrentText(preset_options['export_type'].title())
-            self.sort_measurements_combobox.setCurrentText('Date' if preset_options['sorting_parameter'] == 'date' else 'Sample #')
-            violin, scale = self._projected_chart_limits(selected_preset, preset_options)
-            self.violin_plot_min_samplesize.setText(violin)
-            self.summary_plot_scale.setText(scale)
-            self._chart_profile_loaded = True
-            self.hide_ok_results_checkbox.setChecked(bool(preset_options['hide_ok_results']))
-            self._apply_saved_output_choices(selected_preset)
-            self._sync_html_dashboard_only_state()
-            self._preview_selected_preset()
-            self._save_dialog_config()
+    def _check_preset(self, preset, unknown_options=()):
+        preset_id, profile = preset
+        if profile is None:
+            if preset_id not in get_export_preset_ids():
+                return ExportPresetPreview(("Unknown base export preset.",))
+            conflicts = typed_preset_conflicts(preset_id, getattr(self, "_typed_report_scope", None) is not None)
+            if conflicts:
+                return ExportPresetPreview(conflicts)
+            google = getattr(self, "include_google_sheets_checkbox", None)
+            if preset_id == "html_dashboard_only" and google is not None and google.isChecked():
+                return ExportPresetPreview(notices=("HTML only turns off Google Sheets because it requires a workbook.",))
+            return ExportPresetPreview()
+        return preview_export_preset(
+            profile, database=self.db_file, filter_query=self.filter_query,
+            whole_database=self._scope_mode() == _WHOLE_DATABASE, typed_filter=self._typed_report_scope is not None,
+            rule_grouping=self._grouping_rule_source is not None and self._scope_mode() == _WHOLE_DATABASE,
+            grouped=self._grouping_is_applied(), editors_open=self.has_open_scope_editors(),
+            unknown_options=unknown_options,
+            source_reader=read_preset_source if unknown_options else self._preset_source,
+        )
+
+    def _preset_source(self, profile, database, filter_query, columns):
+        from metroliza.reports.report_typed_filter import _database_stamp
+        from metroliza.ui.local_file_task import LocalFileTask
+
+        try:
+            if not database or not Path(database).is_file():
+                return read_preset_source(profile, None, filter_query, columns)
+            path = Path(database).resolve()
+            key = (profile, path, _database_stamp(path), filter_query)
+        except (OSError, ValueError):
+            return ExportPresetPreview(("The Reports database is unavailable. Preview again.",))
+        if key in self._preset_sources:
+            return self._preset_sources[key]
+        # One reader per dialog. Rapid selections coalesce to the latest request.
+        if self._preset_task is None:
+            if self._uncached_preset_result is not None and self._preset_task_key == key:
+                return self._uncached_preset_result
+            task = LocalFileTask(read_preset_source, profile, path, filter_query, columns)
+            self._preset_task = task
+            self._preset_task_key = key
+            task.succeeded.connect(self._cache_preset_source)
+            task.failed.connect(self._preset_read_failed)
+            task.start_owned(self, ExportDialog._preset_read_finished)
+        return None
+
+    def _cache_preset_source(self, result):
+        # Bound retained grouping assignments. The key includes all profile values,
+        # since replacing a profile preserves its name-derived ID.
+        if not self._waiting_for_preset:
+            return
+        if result.retryable:
+            # Deliver the conflict once without evicting a valid cached preview.
+            self._uncached_preset_result = result
+            return
+        if len(self._preset_sources) >= 8:
+            self._preset_sources.pop(next(iter(self._preset_sources)))
+        self._preset_sources[self._preset_task_key] = result
+
+    def _preset_read_failed(self, _message):
+        self._cache_preset_source(ExportPresetPreview(("Could not preview the Reports database.",)))
+
+    def _preset_read_finished(self, task):
+        self._preset_task = None
+        task.deleteLater()
+        try:
+            if self._waiting_for_preset:
+                # Resolve the current selection, stamp, query and UI constraints again.
+                # A stale result cannot enable Apply or overwrite a newer selection.
+                self._preview_selected_preset()
+        finally:
+            self._uncached_preset_result = None
+
+    def _discard_preset_draft(self):
+        # The coordinated Export window owns the draft until it closes.
+        self.workspace_context.mark_preset_saved(self.workspace_context.snapshot)
+        self._waiting_for_preset = False
+        self._refreshing_preset = False
+        self._preset_sources.clear()
+
+    def apply_selected_preset(self):
+        """Recheck the proposed scope before changing any active option."""
+        required_controls = (
+            'export_type_combobox', 'sort_measurements_combobox', 'violin_plot_min_samplesize',
+            'summary_plot_scale', 'hide_ok_results_checkbox',
+        )
+        if any(not hasattr(self, name) for name in required_controls):
+            return
+        try:
+            preset = self._requested_preset()
+            preview = self._check_preset(preset)
+            if preview is None:
+                self._refreshing_preset = True
+                self._preview_selected_preset()
+                return
+            if preview.grouping and preview != self._preset_preview:
+                self._preview_selected_preset(checked=preview)
+                self._show_preset_feedback(
+                    "Preset not applied. The grouping preview changed. Review it and apply again.\n"
+                    + self.preset_preview_label.text()
+                )
+                return
+            workspace = self.workspace_context if hasattr(self, "_applied_preset") else None
+            self._installing_preset = True
+            try:
+                applied = preview.apply(lambda grouping: self._install_preset(preset, grouping), workspace)
+            finally:
+                self._installing_preset = False
+            if applied:
+                self._preview_selected_preset()
+                self._save_dialog_config()
+            feedback = preview.feedback(attempted=True)
+            if feedback:
+                self._show_preset_feedback(feedback)
+            return preview
         except Exception as e:
             self.log_and_exit(e)
+
+    def _install_preset(self, preset, grouping):
+        options = self._preset_options(preset)
+        violin, scale = self._projected_chart_limits(preset, options)
+        self._applied_preset = preset
+        self.export_type_combobox.setCurrentText(options['export_type'].title())
+        self.sort_measurements_combobox.setCurrentText('Date' if options['sorting_parameter'] == 'date' else 'Sample #')
+        self.violin_plot_min_samplesize.setText(violin)
+        self.summary_plot_scale.setText(scale)
+        self._chart_profile_loaded = True
+        self.hide_ok_results_checkbox.setChecked(bool(options['hide_ok_results']))
+        self._apply_saved_output_choices(preset)
+        if grouping is not None:
+            self.set_df_for_grouping(grouping.assignments, rule_source=grouping)
+            self.set_grouping_applied(True)
+        self._sync_html_dashboard_only_state()
 
     def init_widgets(self):
         try:
@@ -795,8 +930,8 @@ class ExportDialog(QDialog):
                 label.hide()
             self.violin_plot_min_samplesize.textChanged.connect(self.validate_violin_plot_min_samplesize_input)
             self.summary_plot_scale.textChanged.connect(self.validate_plot_scale_input)
-            self.violin_plot_min_samplesize.textChanged.connect(self._preview_selected_preset)
-            self.summary_plot_scale.textChanged.connect(self._preview_selected_preset)
+            self.violin_plot_min_samplesize.textChanged.connect(self._preview_builtin_limits)
+            self.summary_plot_scale.textChanged.connect(self._preview_builtin_limits)
             self.chart_defaults_button = QPushButton("Use chart defaults")
             self.chart_defaults_button.clicked.connect(self._use_chart_defaults)
 
@@ -839,6 +974,7 @@ class ExportDialog(QDialog):
             self._update_export_button_enabled_state()
 
             self.apply_selected_preset()
+            self._connect_preset_edit_signals()
         except Exception as e:
             self.log_and_exit(e)
 
@@ -1249,12 +1385,25 @@ class ExportDialog(QDialog):
             if use_profile or self._chart_integer_is_valid(scale, 0) else scale,
         )
 
-    def _preview_selected_preset(self, _label=None):
+    def _show_preset_feedback(self, message):
+        self.preset_preview_label.setText(message)
+        self.preset_preview_label.setAccessibleDescription(message)
+        self.preset_preview_label.setVisible(True)
+
+    def _preview_builtin_limits(self):
+        # A saved profile supplies its own values. Do not query its source on each keystroke.
+        if self._requested_preset()[1] is None:
+            self._preview_selected_preset()
+
+    def _preview_selected_preset(self, _label=None, *, checked=None):
         preview = getattr(self, "preset_preview_label", None)
-        if preview is None:
+        if preview is None or self._installing_preset:
             return
         requested = self._requested_preset()
         pending = self._preset_pending()
+        if _label is not None:
+            self._refreshing_preset = False
+        self._waiting_for_preset = False
         if pending:
             options = self._preset_options(requested)
             description = get_export_preset_description(self._base_preset_id(requested))
@@ -1264,15 +1413,27 @@ class ExportDialog(QDialog):
             limits = (f"Violin min n: {violin}. Y-limit x: {scale}."
                       if self._chart_integer_is_valid(violin, 2) and self._chart_integer_is_valid(scale, 0)
                       else "Current chart limits need correction before exporting.")
-            preview.setText(
+            result = checked or self._check_preset(requested)
+            self._waiting_for_preset = result is None
+            self._preset_preview = result or ExportPresetPreview(notices=("Checking the Reports database…",))
+            feedback = self._preset_preview.feedback()
+            if self._refreshing_preset and result is not None:
+                self._refreshing_preset = False
+                feedback = "Preset not applied. The source preview changed. Review it and apply again. " + feedback
+            self._show_preset_feedback(
                 f"Active preset: {self._preset_name(self._active_preset())}. {description}\n"
                 f"Chart type: {options['export_type'].title()}. Sort by: {sort}. "
                 f"Hide OK-only columns: {hide_ok}. {limits}"
                 + self._saved_output_description(requested)
+                + ("\n" + feedback if feedback else "")
             )
-            preview.setAccessibleDescription(preview.text())
-        preview.setVisible(pending)
-        set_available(self.apply_preset_button, pending, "Choose a different preset first.")
+        else:
+            preview.hide()
+            self._preset_preview = ExportPresetPreview()
+        set_available(
+            self.apply_preset_button, pending and not self._waiting_for_preset,
+            "Wait for the Reports database preview to finish." if self._waiting_for_preset else "Choose a different preset first.",
+        )
         set_available(self.save_options_button, not pending, "Apply the selected preset before saving options.")
         set_available(self.export_profile_action, requested[1] is not None, "Select a saved export profile.")
         self._update_export_button_enabled_state()
@@ -1281,10 +1442,15 @@ class ExportDialog(QDialog):
         _, profile = preset
         if profile is None:
             return ""
+        columns = ", ".join(profile.grouping_columns)
+        grouping = self._preset_preview.grouping
+        if grouping is not None:
+            columns += f" ({len(grouping.group_descriptors)} groups, {len(grouping.assignments)} reports)"
         return (
             f"\nOptional HTML: {'On' if profile.local_html else 'Off'}. "
             f"Google Sheets: {'On' if profile.google_sheets else 'Off'}. "
             f"Industrial context: {'On' if profile.industrial_context else 'Off'}."
+            + (f"\nGroup by: {columns}." if columns else "")
         )
 
     def _save_option_profile(self):
@@ -1306,14 +1472,14 @@ class ExportDialog(QDialog):
             int(self.violin_plot_min_samplesize.text()), int(self.summary_plot_scale.text()),
             self.hide_ok_results_checkbox.isChecked(), self._html_dashboard_preference,
             self.include_google_sheets_checkbox.isChecked(), self.include_industrial_context_checkbox.isChecked(),
+            grouping_columns=getattr(self._grouping_rule_source, "grouping_columns", ()),
         )
         if self._store_option_profile(profile, "Save export options"):
             if self._active_preset()[0] == profile.profile_id:
                 self._applied_preset = (profile.profile_id, profile)
             self._preview_selected_preset()
-            self.preset_preview_label.setText(f"Saved profile: {profile.name}.")
-            self.preset_preview_label.setAccessibleDescription(self.preset_preview_label.text())
-            self.preset_preview_label.setVisible(True)
+            self.workspace_context.mark_preset_saved(self.workspace_context.snapshot)
+            self._show_preset_feedback(f"Saved profile: {profile.name}.")
 
     def _store_option_profile(self, profile, title, *, portable=False):
         from metroliza.ui.export_option_profiles import match_imported_export_profile_name
@@ -1336,7 +1502,10 @@ class ExportDialog(QDialog):
                 return None
             if existing != profile:
                 self._export_option_profiles.save(profile)
-        except (OSError, ValueError):
+        except ValueError as exc:
+            QMessageBox.warning(self, title, str(exc))
+            return None
+        except OSError:
             QMessageBox.warning(self, title, "Could not save this profile. Check its name and settings.")
             return None
         self._saved_presets[profile_id] = profile
@@ -1344,7 +1513,7 @@ class ExportDialog(QDialog):
         return profile
 
     def _import_option_profile(self):
-        from metroliza.ui.export_option_profiles import read_export_option_profile
+        from metroliza.ui.export_option_profiles import UnsupportedProfileOptions, read_export_option_profile
 
         if self._settings_locked():
             return
@@ -1354,20 +1523,30 @@ class ExportDialog(QDialog):
             return
         try:
             profile = read_export_option_profile(path)
+        except UnsupportedProfileOptions as exc:
+            # Unknown fields are never imported, even if the remaining settings
+            # are valid. Show the complete preview and keep the refusal visible.
+            preview = self._check_preset((exc.profile.profile_id, exc.profile), exc.diagnostics)
+            self._show_preset_feedback(preview.feedback())
+            QMessageBox.warning(self, title, "Only supported settings can be imported. " + preview.feedback())
+            self._show_preset_feedback(preview.feedback(attempted=True))
+            return
         except OSError:
             QMessageBox.warning(self, title, "Could not read the export profile file.")
             return
         except ValueError as exc:
             QMessageBox.warning(self, title, str(exc))
+            self._show_preset_feedback(f"Preset not applied. {exc}")
             return
         profile = self._store_option_profile(profile, title, portable=True)
         if profile is not None:
-            self.preset_combobox.setCurrentIndex(self.preset_combobox.findData(profile.profile_id))
-            self._preview_selected_preset()
+            index = self.preset_combobox.findData(profile.profile_id)
+            if self.preset_combobox.currentIndex() == index:
+                self._preview_selected_preset()
+            else:
+                self.preset_combobox.setCurrentIndex(index)
             if not self._preset_pending():
-                self.preset_preview_label.setText("Profile is already saved.")
-                self.preset_preview_label.setAccessibleDescription(self.preset_preview_label.text())
-                self.preset_preview_label.setVisible(True)
+                self._show_preset_feedback("Profile is already saved.")
 
     def _export_option_profile(self):
         from metroliza.ui.export_option_profiles import write_export_option_profile
@@ -1777,8 +1956,11 @@ class ExportDialog(QDialog):
 
     def _use_chart_defaults(self):
         preset = self._selected_preset_options()
-        self.violin_plot_min_samplesize.setText(str(preset["violin_plot_min_samplesize"]))
-        self.summary_plot_scale.setText(str(preset["summary_plot_scale"]))
+        limits = str(preset["violin_plot_min_samplesize"]), str(preset["summary_plot_scale"])
+        if limits != (self.violin_plot_min_samplesize.text(), self.summary_plot_scale.text()):
+            self.violin_plot_min_samplesize.setText(limits[0])
+            self.summary_plot_scale.setText(limits[1])
+            self._preset_edited()
 
     def select_db_file(self):
         try:
@@ -2529,6 +2711,7 @@ class ExportDialog(QDialog):
         scope = metadata.get(REPORT_SCOPE_KEY)
         self.analysis_completed.emit({
             "kind": "reports",
+            "extensions": metadata.get("extensions", ()),
             "source": request.paths.db_file,
             "source_stamp": source_stamp,
             "artifacts": artifacts,

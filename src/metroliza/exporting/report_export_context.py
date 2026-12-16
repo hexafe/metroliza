@@ -48,6 +48,7 @@ def _grouping_description(request: ExportRequest) -> str:
 def export_settings(request: ExportRequest) -> dict[str, str | int | bool]:
     """Display-only settings. The exact filter query remains the data authority."""
     options = request.options
+    analysis = options.analysis
     count = len(request.approved_report_ids or request.approved_source_digests)
     return {
         "Report scope": f"{count:,} approved imported reports" if count else "Selected database",
@@ -55,14 +56,14 @@ def export_settings(request: ExportRequest) -> dict[str, str | int | bool]:
         "Grouping": _grouping_description(request),
         "Preset": get_export_preset_label(options.preset),
         "Target": _TARGET_LABELS[options.export_target],
-        "Chart type": options.export_type.title(),
-        "Sort by": "Date" if options.sorting_parameter == "date" else "Sample number",
-        "Extended plots": options.generate_summary_sheet,
+        "Chart type": analysis.export_type.title(),
+        "Sort by": "Date" if analysis.sorting_parameter == "date" else "Sample number",
+        "Extended plots": analysis.generate_summary_sheet,
         "HTML dashboard": options.generate_html_dashboard,
-        "Hide OK-only columns": options.hide_ok_results,
-        "Group analysis": options.group_analysis_level.title(),
-        "Violin minimum observations": options.violin_plot_min_samplesize,
-        "Summary Y-axis scale": options.summary_plot_scale,
+        "Hide OK-only columns": analysis.hide_ok_results,
+        "Group analysis": analysis.group_analysis_level.title(),
+        "Violin minimum observations": analysis.violin_plot_min_samplesize,
+        "Summary Y-axis scale": analysis.summary_plot_scale,
     }
 
 
@@ -161,3 +162,59 @@ def freeze_report_export_scope(
             "Recipe method version": recipe.method_version,
         })
     return ReportExportScope(tuple(entries.items()), report_scope_warnings(metadata))
+
+
+def parser_extensions_from_snapshot(connection, snapshot_name):
+    """Bind the selected report revisions inside the transaction that creates the snapshot."""
+    import json
+
+    from metroliza.shared.extension_interfaces import Extension
+
+    columns = {name.upper() for name, in connection.execute(
+        "SELECT name FROM pragma_table_info(?, 'temp')", (snapshot_name,),
+    )}
+    if not {"REPORT_ID", "PARSER_ID"} <= columns:
+        return ()
+    if not connection.execute("SELECT 1 FROM main.sqlite_master WHERE name='parsed_reports'").fetchone():
+        return ()
+    # Only the quoted, host-generated temp identifier varies. Project no paths or measurements.
+    selected = "temp." + quote_identifier(snapshot_name)
+    # An indexed snapshot can deduplicate IDs without reading each measurement
+    # row. Keep the pair join for unindexed snapshots to avoid repeated scans.
+    indexed = connection.execute("""
+        SELECT 1 FROM pragma_index_list(?, 'temp') AS i
+        JOIN pragma_index_info(i.name, 'temp') AS c ON c.seqno = 0
+        WHERE i.partial = 0 AND upper(c.name) = 'REPORT_ID' LIMIT 1
+    """, (snapshot_name,)).fetchone()
+    if indexed:
+        scope = """
+            JOIN (SELECT DISTINCT REPORT_ID FROM {selected}) AS s ON p.id = s.REPORT_ID
+            WHERE EXISTS (SELECT 1 FROM {selected} AS x
+                          WHERE x.REPORT_ID = p.id AND x.PARSER_ID = p.parser_id)
+        """
+    else:
+        scope = """
+            JOIN (SELECT DISTINCT REPORT_ID, PARSER_ID FROM {selected}) AS s
+              ON p.id = s.REPORT_ID AND p.parser_id = s.PARSER_ID
+        """
+    # Extract the pair once per distinct report, retaining JSON booleans as
+    # booleans. A malformed document is a damaged row, not a legacy null.
+    query = """
+        SELECT DISTINCT p.parser_id, p.parser_version,
+            CASE WHEN p.raw_report_json IS NULL THEN '[null,null]'
+                 WHEN json_valid(p.raw_report_json) THEN
+                    json_extract(p.raw_report_json, '$.parser_interface_version', '$.parser_sha256')
+            END AS revision
+        FROM main.parsed_reports AS p
+        {scope}
+        ORDER BY p.parser_id, p.parser_version, revision LIMIT 257
+    """
+    rows = connection.execute(query.format(scope=scope.format(selected=selected)))
+    revisions = []
+    for name, version, revision in rows:
+        if revision is None or len(revision) > 256:
+            revisions.append(Extension("invalid", "", None, None))
+            continue
+        api, digest = json.loads(revision)
+        revisions.append(Extension("parser", name, version, digest, api))
+    return tuple(revisions)

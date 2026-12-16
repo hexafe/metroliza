@@ -2803,16 +2803,20 @@ def _normalize_combined_sample(summary: Any, fit_risk: Any = None) -> dict[str, 
         return {}
 
     fields = (("n", "n"), ("mean", "mean"), ("Sample SD", "std"), ("min", "min"), ("max", "max"))
-    values = summary
+    from metroliza.shared.extension_interfaces import section_from_payload
+
+    table = section_from_payload(summary).table
+    stats = dict(zip(table.columns, table.values, strict=True))
+    values = dict(stats)
     if isinstance(fit_risk, dict):
         fields += POOLED_FIT_RISK_COLUMNS
-        values = {**summary, **fit_risk}
+        values.update({key: fit_risk.get(key) for _, key in POOLED_FIT_RISK_COLUMNS})
     row, titles = {}, {}
     for label, key in fields:
         value = values.get(key)
         if isinstance(value, float) and value and math.isfinite(value):
-            display = _combined_sample_display(value) if key in summary else f"{value:.6g}"
-            if key in summary and float(display) != value:
+            display = _combined_sample_display(value) if key in stats else f"{value:.6g}"
+            if key in stats and float(display) != value:
                 titles[label] = str(value)
             value = display
         row[label] = value

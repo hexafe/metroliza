@@ -1,5 +1,6 @@
 from contextlib import closing
 import json
+import os
 import sqlite3
 import types
 from pathlib import Path
@@ -11,6 +12,7 @@ from metroliza.parsing.source_inspection import (
     SourceChangedAfterInspectionError,
     SourceInspectionContext,
 )
+from metroliza.native_bridges import cmm_native_parser
 from metroliza.native_bridges.cmm_native_parser import (
     native_backend_available,
     native_persistence_backend_available,
@@ -188,13 +190,27 @@ def test_cmm_to_sqlite_rejects_source_mutation_before_repository_write(tmp_path,
     assert isinstance(logged_errors[0], SourceChangedAfterInspectionError)
 
 
+def _require_native_component(available, name):
+    if available:
+        return
+    if os.environ.get("METROLIZA_REQUIRE_NATIVE_PARITY") == "1":
+        pytest.fail(f"Native CMM {name} required for fixture parity")
+    pytest.skip(f"Native CMM {name} module is not built in this environment")
+
+
+def _parse_with_pinned_backend(lines, *, use_native):
+    # use_native=False alone allows auto to select the installed extension.
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("METROLIZA_CMM_PARSER_BACKEND", "native" if use_native else "python")
+        return parse_blocks_with_backend(lines, use_native=use_native)
+
+
 @pytest.mark.parametrize("fixture", _load_fixtures(), ids=lambda f: f["name"])
 def test_native_parser_parity_with_python_backend(fixture):
-    if not native_backend_available():
-        pytest.skip("Native CMM parser prototype module is not built in this environment")
+    _require_native_component(native_backend_available(), "parser")
 
-    native = parse_blocks_with_backend(fixture["raw_lines"], use_native=True)
-    python = parse_blocks_with_backend(fixture["raw_lines"], use_native=False)
+    native = _parse_with_pinned_backend(fixture["raw_lines"], use_native=True)
+    python = _parse_with_pinned_backend(fixture["raw_lines"], use_native=False)
 
     assert json.dumps(native, separators=(",", ":")) == json.dumps(
         python, separators=(",", ":")
@@ -521,8 +537,7 @@ def test_tp_parser_keeps_explicit_nom_for_qualified_rows_with_nom_label():
 
 
 def test_native_parser_matches_python_for_non_tp_token_normalization_edge_when_available():
-    if not native_backend_available():
-        pytest.skip("Native CMM parser prototype module is not built in this environment")
+    _require_native_component(native_backend_available(), "parser")
 
     raw_lines = [
         "#TOKEN NORMALIZATION",
@@ -531,15 +546,14 @@ def test_native_parser_matches_python_for_non_tp_token_normalization_edge_when_a
         "#END",
     ]
 
-    native = parse_blocks_with_backend(raw_lines, use_native=True)
-    python = parse_blocks_with_backend(raw_lines, use_native=False)
+    native = _parse_with_pinned_backend(raw_lines, use_native=True)
+    python = _parse_with_pinned_backend(raw_lines, use_native=False)
 
     assert native == python
 
 
 def test_native_parser_matches_python_for_tolerance_propagation_edge_when_available():
-    if not native_backend_available():
-        pytest.skip("Native CMM parser prototype module is not built in this environment")
+    _require_native_component(native_backend_available(), "parser")
 
     raw_lines = [
         "#TOL PROPAGATION",
@@ -551,15 +565,14 @@ def test_native_parser_matches_python_for_tolerance_propagation_edge_when_availa
         "#END",
     ]
 
-    native = parse_blocks_with_backend(raw_lines, use_native=True)
-    python = parse_blocks_with_backend(raw_lines, use_native=False)
+    native = _parse_with_pinned_backend(raw_lines, use_native=True)
+    python = _parse_with_pinned_backend(raw_lines, use_native=False)
 
     assert native == python
 
 
 def test_native_parser_matches_python_for_mixed_tp_and_non_tp_semantic_tokens_when_available():
-    if not native_backend_available():
-        pytest.skip("Native CMM parser prototype module is not built in this environment")
+    _require_native_component(native_backend_available(), "parser")
 
     raw_lines = [
         "#MIXED TOKENS",
@@ -569,8 +582,8 @@ def test_native_parser_matches_python_for_mixed_tp_and_non_tp_semantic_tokens_wh
         "#END",
     ]
 
-    native = parse_blocks_with_backend(raw_lines, use_native=True)
-    python = parse_blocks_with_backend(raw_lines, use_native=False)
+    native = _parse_with_pinned_backend(raw_lines, use_native=True)
+    python = _parse_with_pinned_backend(raw_lines, use_native=False)
 
     assert native == python
 
@@ -815,13 +828,12 @@ def test_tp_qualifier_pipeline_roundtrip_python_backend(tmp_path):
         "#END",
     ]
 
-    parsed = parse_blocks_with_backend(raw_lines, use_native=False)
+    parsed = _parse_with_pinned_backend(raw_lines, use_native=False)
     _assert_tp_pipeline_roundtrip(parsed, tmp_path)
 
 
 def test_tp_qualifier_pipeline_roundtrip_native_backend_when_available(tmp_path):
-    if not native_backend_available():
-        pytest.skip("Native CMM parser prototype module is not built in this environment")
+    _require_native_component(native_backend_available(), "parser")
 
     raw_lines = [
         "#TP QUALIFIER PIPELINE",
@@ -830,15 +842,14 @@ def test_tp_qualifier_pipeline_roundtrip_native_backend_when_available(tmp_path)
         "#END",
     ]
 
-    parsed = parse_blocks_with_backend(raw_lines, use_native=True)
+    parsed = _parse_with_pinned_backend(raw_lines, use_native=True)
     _assert_tp_pipeline_roundtrip(parsed, tmp_path)
 
 
 def test_measurement_row_normalization_parity_python_vs_native_when_available():
-    if not native_persistence_backend_available():
-        pytest.skip("Native CMM persistence module is not built in this environment")
+    _require_native_component(cmm_native_parser._native_normalize_measurement_rows is not None, "normalization")
 
-    blocks = parse_blocks_with_backend(
+    blocks = _parse_with_pinned_backend(
         [
             "#ROW PARITY",
             "DIM",
@@ -856,10 +867,14 @@ def test_measurement_row_normalization_parity_python_vs_native_when_available():
         sample_number="123",
     )
 
-    rows_python = normalize_measurement_rows(blocks, **meta, use_native=False)
-    rows_native = normalize_measurement_rows(blocks, **meta, use_native=True)
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("METROLIZA_CMM_PERSIST_BACKEND", "python")
+        rows_python = normalize_measurement_rows(blocks, **meta, use_native=False)
+        env.setenv("METROLIZA_CMM_PERSIST_BACKEND", "native")
+        rows_native = normalize_measurement_rows(blocks, **meta, use_native=True)
 
     assert rows_python == rows_native
+    assert json.dumps(rows_python) == json.dumps(rows_native)
     assert len(rows_python) == len(rows_native)
 
 

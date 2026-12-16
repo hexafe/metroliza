@@ -7,6 +7,7 @@ from enum import StrEnum
 import hashlib
 from heapq import heappush, heappushpop
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -27,7 +28,7 @@ from metroliza.app.bundle_resources import (
     DASHBOARD_ASSETS, OUTPUT_SUFFIXES, PLOTLY_NOTICE, PLOTLY_SCRIPT, BoundedZipReader, validate_member_names,
 )
 from metroliza.app.evidence_bundle import (
-    EXTRACT, INDEX, INDEX_VERSION, README, RUN, RUN_VERSION, BundlePlan, make_plan, valid_run_identity,
+    EXTRACT, INDEX, INDEX_VERSION, README, RUN, RUN_VERSION, BundlePlan, inventory_notices, make_plan, valid_run_identity,
 )
 from metroliza.app.version import RELEASE_VERSION
 from metroliza.exporting.output_publication import publish_output
@@ -167,6 +168,10 @@ def prepare_analysis_record(receipt, *, directory=None):
         "files": [str(path) for path in files],
         "entries": entries,
     }
+    if receipt.get("extensions"):
+        from metroliza.app.evidence_bundle import extension_records
+
+        entry.update(extension_records(receipt["extensions"]))
     if "report_folder_revision" in receipt:
         entry["report_folder_revision"] = receipt["report_folder_revision"]
     root = Path(directory) if directory is not None else _history_directory()
@@ -504,6 +509,10 @@ def _valid_hashes(hashes, *, allow_empty=False):
 def _matches_run_hashes(run, digests):
     fields = {"version", "run_id", "application_version", "method", "source_changed_during_run",
               "sha256", "additions"}
+    if run["version"] == RUN_VERSION:
+        fields.add("extensions")
+        if "extension_issues" in run:
+            fields.add("extension_issues")
     if (set(run) != fields or not valid_run_identity(run) or not _valid_hashes(run["sha256"])
             or not _valid_hashes(run["additions"], allow_empty=True)):
         return BundleVerification.INVALID
@@ -523,9 +532,13 @@ def _verify_run_manifest(archive, entries, digests):
     run = _read_bundle_json(archive, entries[RUN], parse_constant=_reject_bundle_json_constant)
     if not isinstance(run, dict) or type(run.get("version")) is not int:
         return BundleVerification.INVALID
-    if run["version"] != RUN_VERSION:
+    if run["version"] not in (1, RUN_VERSION):
         return BundleVerification.UNSUPPORTED
-    return _matches_run_hashes(run, digests)
+    verdict = _matches_run_hashes(run, digests)
+    if verdict is BundleVerification.VERIFIED:
+        for notice in inventory_notices(run):
+            logging.getLogger(__name__).info("%s", notice)
+    return verdict
 
 
 def _verify_indexed_members(archive, entries, document, cancelled):

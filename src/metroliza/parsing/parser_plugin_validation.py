@@ -10,6 +10,7 @@ import re
 from typing import Callable
 
 from metroliza.parsing.base_report_parser import BaseReportParser
+from metroliza.shared.extension_interfaces import ExtensionError, require_interface
 from metroliza.parsing.parser_plugin_contracts import (
     BaseReportParserPlugin,
     ParseResultV2,
@@ -394,29 +395,7 @@ def _build_expected_results_checks(
     return tuple(checks)
 
 
-def _count_measurements_with_validated_units(parse_result: ParseResultV2) -> int:
-    from metroliza.parsing.parse_result_v2_persistence import checked_measurement_source_unit
-
-    count = 0
-    for block in parse_result.blocks or ():
-        for measurement in block.dimensions or ():
-            checked_measurement_source_unit(measurement)
-            count += 1
-    return count
-
-
-def validate_plugin_contract(
-    parser_cls: type,
-    sample_input_ref: str | Path = "sample.pdf",
-    parse_invoker: Callable[[BaseReportParserPlugin], ParseResultV2] | None = None,
-    expected_results_ref: str | Path | None = None,
-) -> ValidationReport:
-    """Run baseline contract validation checks for a parser plugin class.
-
-    The default path performs structural checks and probe validation without parsing
-    report content. If ``parse_invoker`` is provided, parse/adapter checks are added.
-    """
-
+def _check_parser_manifest(parser_cls):
     checks: list[ValidationCheck] = []
     plugin_id = getattr(getattr(parser_cls, "manifest", None), "plugin_id", getattr(parser_cls, "__name__", "unknown"))
 
@@ -437,15 +416,41 @@ def validate_plugin_contract(
         )
     )
 
-    if isinstance(manifest, PluginManifest):
-        checks.append(_check("manifest_plugin_id_present", bool(manifest.plugin_id.strip()), "plugin_id must be non-empty"))
-        checks.append(
-            _check(
-                "manifest_supported_formats_present",
-                len(manifest.supported_formats) > 0,
-                "supported_formats must contain at least one format",
-            )
+    if not isinstance(manifest, PluginManifest):
+        return plugin_id, None, checks
+    try:
+        require_interface("parser", manifest.interface_version)
+    except ExtensionError as error:
+        checks.append(_check(error.code, False, str(error)))
+        return plugin_id, None, checks
+
+    checks.append(_check("manifest_plugin_id_present", bool(manifest.plugin_id.strip()), "plugin_id must be non-empty"))
+    checks.append(
+        _check(
+            "manifest_supported_formats_present",
+            len(manifest.supported_formats) > 0,
+            "supported_formats must contain at least one format",
         )
+    )
+
+    return plugin_id, manifest, checks
+
+
+def validate_plugin_contract(
+    parser_cls: type,
+    sample_input_ref: str | Path = "sample.pdf",
+    parse_invoker: Callable[[BaseReportParserPlugin], ParseResultV2] | None = None,
+    expected_results_ref: str | Path | None = None,
+) -> ValidationReport:
+    """Run baseline contract validation checks for a parser plugin class.
+
+    The default path performs structural checks and probe validation without parsing
+    report content. If ``parse_invoker`` is provided, parse/adapter checks are added.
+    """
+
+    plugin_id, manifest, checks = _check_parser_manifest(parser_cls)
+    if manifest is None:
+        return ValidationReport(plugin_id, False, tuple(checks))
 
     probe_ok = False
     try:
@@ -500,7 +505,9 @@ def validate_plugin_contract(
             parse_result_ok = isinstance(parse_result, ParseResultV2)
             checks.append(_check("parse_to_v2_returns_parse_result_v2", parse_result_ok))
             if parse_result_ok:
-                measurement_count = _count_measurements_with_validated_units(parse_result)
+                from metroliza.parsing.parse_result_v2_persistence import build_persistence_payload
+
+                measurement_count = sum(len(block.dimensions) for block in parse_result.blocks)
                 checks.append(
                     _check(
                         "parse_result_plugin_id_matches_manifest",
@@ -523,8 +530,10 @@ def validate_plugin_contract(
                         "ParseResultV2 must contain at least one measurement row",
                     )
                 )
-                legacy_blocks = parser_cls.to_legacy_blocks(parse_result)
-                checks.append(_check("legacy_adapter_returns_list", isinstance(legacy_blocks, list)))
+                checks.append(_check(
+                    "parse_result_no_blocking_errors", not parse_result.errors,
+                    "Resolve blocking parser diagnostics before import.",
+                ))
                 if expected_results_ref is not None:
                     checks.extend(
                         _build_expected_results_checks(
@@ -533,6 +542,10 @@ def validate_plugin_contract(
                             expected_results_ref=expected_results_ref,
                         )
                     )
+                # Collect repair evidence before the first blocking persistence error.
+                build_persistence_payload(parse_result, source_path=sample_input_ref, manifest=manifest)
+                legacy_blocks = parser_cls.to_legacy_blocks(parse_result)
+                checks.append(_check("legacy_adapter_returns_list", isinstance(legacy_blocks, list)))
         except Exception as exc:
             checks.append(_check("parse_validation_execution", False, f"parse validation raised exception: {exc}"))
     elif expected_results_ref is not None:

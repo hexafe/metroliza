@@ -1,0 +1,16 @@
+{
+  "format": "metroliza-reports-export-profile",
+  "version": 1,
+  "profile": {
+    "name": "Second shift",
+    "base_preset": "full_report",
+    "export_type": "scatter",
+    "sorting_parameter": "sample #",
+    "violin_plot_min_samplesize": 15,
+    "summary_plot_scale": 2,
+    "hide_ok_results": true,
+    "local_html": true,
+    "google_sheets": false,
+    "industrial_context": false
+  }
+}

@@ -26,7 +26,6 @@ from metroliza.reports.db import (
     iter_query_scope_batches,
     quote_identifier as _quote_identifier,
     read_query_scope_result,
-    read_sql_dataframe,
     sqlite_connection_scope,
 )
 from metroliza.shared.excel_sheet_utils import unique_sheet_name
@@ -281,6 +280,8 @@ class TabularSqliteStore:
         grouping_filter: Any = None,
         grouping_filter_expression: str | None = None,
         grouping_filter_aliases: Mapping[str, str] | None = None,
+        progress_callback: TabularProgressCallback | None = None,
+        cancel_check: TabularCancelCheck | None = None,
     ) -> pd.DataFrame:
         scope = self.query_scope(
             filter_columns=filter_columns,
@@ -294,8 +295,7 @@ class TabularSqliteStore:
             grouping_filter_expression=grouping_filter_expression,
             grouping_filter_aliases=grouping_filter_aliases,
         )
-        dataframe = read_sql_dataframe(self.path, scope.sql, params=scope.params)
-        return _restore_sqlite_dataframe(dataframe, metric_columns=self.metric_columns)
+        return _read_analysis_frame(self, scope, progress_callback, cancel_check)
 
     def query_scope(
         self,
@@ -468,8 +468,8 @@ class TabularSqliteStore:
         if groups:
             self._ensure_grouping_column_indexes(groups)
         with sqlite_connection_scope(self.path) as connection:
-            records = connection.execute(query, where_params).fetchall()
-            for record in records:
+            budget = _AnalysisBudget(len(groups) + 6)
+            for record in connection.execute(query, where_params):
                 group_values = {
                     column: record[index]
                     for index, column in enumerate(groups)
@@ -480,8 +480,7 @@ class TabularSqliteStore:
                     sum_squares = float(record[offset + 5] or 0.0)
                     variance = (
                         max(0.0, (sum_squares - (sum_value * sum_value / n)) / (n - 1))
-                        if n > 1
-                        else None
+                        if n > 1 else None
                     )
                     row = dict(group_values)
                     row.update(
@@ -494,6 +493,7 @@ class TabularSqliteStore:
                             "stddev": (variance ** 0.5) if variance is not None else None,
                         }
                     )
+                    budget.include(1, row.values())
                     summaries.append(row)
         return summaries
 
@@ -3379,6 +3379,7 @@ def materialize_tabular_dataframe(
     row_filter_aliases: Mapping[str, str] | None = None,
     required_columns: tuple[str, ...] | list[str] | None = None,
     typed_scope: TabularTypedFilterScope | None = None,
+    progress_callback: TabularProgressCallback | None = None,
     cancel_check: TabularCancelCheck | None = None,
 ) -> TabularFilterResult:
     """Return rows for analytics, using SQLite pushdown when the load result has a store."""
@@ -3388,25 +3389,12 @@ def materialize_tabular_dataframe(
 
         if any((filter_columns, selected_filter_keys, column_filters, row_filter_expression)):
             raise ValueError(TYPED_FILTER_COMBINATION)
-        typed_scope.require_loaded(loaded)
-        store = loaded.sqlite_store
-        if store is None:
-            dataframe = _project_tabular_dataframe(typed_scope.filter_memory_frame(), required_columns)
-            input_count = len(loaded.dataframe.index)
-        else:
-            query = typed_scope.query(required_columns)
-            with typed_scope.read_connection(loaded, cancel_check=cancel_check) as connection:
-                dataframe = read_sql_dataframe(store.path, query.sql, query.params, connection=connection)
-            dataframe = _restore_sqlite_dataframe(dataframe, metric_columns=store.metric_columns)
-            input_count = store.row_count
-        return TabularFilterResult(
-            dataframe=dataframe,
-            diagnostics=(ProductionAnalyticsDiagnostic(
-                severity="info", code="tabular_typed_filter_applied",
-                message="Applied the typed CSV/Excel row filter.",
-                context={"input_row_count": input_count, "output_row_count": len(dataframe.index)},
-            ),),
-            applied=True, input_row_count=input_count, output_row_count=len(dataframe.index),
+        return _materialize_typed_frame(
+            loaded,
+            typed_scope,
+            required_columns=required_columns,
+            progress_callback=progress_callback,
+            cancel_check=cancel_check,
         )
 
     if loaded.sqlite_store is None:
@@ -3441,6 +3429,8 @@ def materialize_tabular_dataframe(
         grouping_filter_expression=raw_expression,
         grouping_filter_aliases=row_filter_aliases or loaded.column_mapping,
         columns=required_columns,
+        progress_callback=progress_callback,
+        cancel_check=cancel_check,
     )
     input_count = int(loaded.sqlite_store.row_count)
     output_count = int(len(dataframe.index))
@@ -3496,6 +3486,8 @@ def materialize_tabular_rows(
     row_filter_expression: str | None = None,
     row_filter_aliases: Mapping[str, str] | None = None,
     required_columns: tuple[str, ...] | list[str] | None = None,
+    progress_callback: TabularProgressCallback | None = None,
+    cancel_check: TabularCancelCheck | None = None,
 ) -> TabularFilterResult:
     """Materialize filtered runtime rows without importing pandas.
 
@@ -3539,13 +3531,21 @@ def materialize_tabular_rows(
         if isinstance(key, (list, tuple)) and len(key) == len(legacy_columns)
     )
     is_applied = bool(normalized_filters or raw_expression or (legacy_columns and legacy_keys))
-    table = store.read_row_table(
+    scope = store.query_scope(
         filter_columns=legacy_columns,
         selected_filter_keys=legacy_keys,
         column_filters=normalized_filters,
         grouping_filter_expression=raw_expression,
         grouping_filter_aliases=row_filter_aliases or loaded.column_mapping,
         columns=required_columns,
+    )
+    rows = _read_analysis_rows(store, scope, progress_callback, cancel_check)
+    table = _restore_sqlite_row_table(
+        RowTable(
+            rows=tuple(rows),
+            columns=scope.columns,
+        ),
+        metric_columns=store.metric_columns,
     )
     input_count = int(store.row_count)
     output_count = len(table)
@@ -3787,6 +3787,108 @@ def _count_sqlite_source_id_chunks(connection, table_name, row_column, row_ids, 
         query = f"SELECT COUNT(*) FROM {_quote_identifier(table_name)} WHERE {' AND '.join(where_parts)}"
         total += int(connection.execute(query, [*filter_params, *chunk]).fetchone()[0] or 0)
     return total
+
+
+# Bound the complete selection going into the in-memory analysis engines. The
+# row ceiling leaves space for a header in a single worksheet. Width and text
+# have separate budgets so a small row count cannot admit an arbitrarily wide table.
+TABULAR_ANALYSIS_MAX_ROWS = 1_048_575
+TABULAR_ANALYSIS_MAX_CELLS = 8_000_000
+TABULAR_ANALYSIS_MAX_TEXT_BYTES = 256 * 1024 * 1024
+
+
+@dataclass
+class _AnalysisBudget:
+    width: int
+    rows: int = 0
+    text_bytes: int = 0
+
+    @property
+    def row_limit(self) -> int:
+        return min(TABULAR_ANALYSIS_MAX_ROWS, TABULAR_ANALYSIS_MAX_CELLS // max(1, self.width))
+
+    def check_rows(self, count: int) -> None:
+        if count > self.row_limit:
+            raise ValueError(
+                f"CSV/Excel analysis allows {self.row_limit:,} rows at {self.width:,} columns. "
+                "Filter the rows or select fewer columns before running again."
+            )
+
+    def include(self, count: int, values: Iterable[Any]) -> None:
+        self.rows += count
+        self.check_rows(self.rows)
+        self.text_bytes += sum(len(value.encode("utf-8")) for value in values if isinstance(value, str))
+        if self.text_bytes > TABULAR_ANALYSIS_MAX_TEXT_BYTES:
+            raise ValueError(
+                f"CSV/Excel analysis exceeds {TABULAR_ANALYSIS_MAX_TEXT_BYTES:,} bytes of text. "
+                "Filter the rows or omit large text columns before running again."
+            )
+
+
+def _read_analysis_rows(
+    store: TabularSqliteStore,
+    scope: QueryScope,
+    progress_callback: TabularProgressCallback | None,
+    cancel_check: TabularCancelCheck | None,
+    *,
+    connection: sqlite3.Connection | None = None,
+) -> list[tuple[Any, ...]]:
+    """Keep the original projection and one cursor, including typed filter bindings."""
+    from contextlib import closing, nullcontext
+    from itertools import chain
+    from metroliza.reports.db import count_query_scope_rows
+
+    budget = _AnalysisBudget(len(scope.columns))
+    batch_size = min(TABULAR_SQLITE_CHUNK_ROWS, 4096, max(1, 65_536 // budget.width))
+    rows: list[tuple[Any, ...]] = []
+    _raise_if_tabular_load_cancelled(cancel_check)
+    manager = sqlite_connection_scope(store.path) if connection is None else nullcontext(connection)
+    with manager as reader:
+        if connection is None and cancel_check is not None:
+            reader.set_progress_handler(lambda: int(cancel_check()), 1000)
+        if store.row_count > budget.row_limit:
+            _emit_tabular_load_progress(progress_callback, stage="counting")
+            budget.check_rows(count_query_scope_rows(store.path, scope, connection=reader))
+        batches = iter_query_scope_batches(store.path, scope, batch_size=batch_size, connection=reader)
+        with closing(batches):
+            for batch in batches:
+                budget.include(batch.row_count, chain.from_iterable(batch.rows))
+                rows.extend(batch.rows)
+                _emit_tabular_load_progress(progress_callback, stage="selected", rows_loaded=len(rows))
+                _raise_if_tabular_load_cancelled(cancel_check)
+    return rows
+
+
+def _materialize_typed_frame(
+    loaded, typed_scope, *, required_columns, progress_callback, cancel_check,
+) -> TabularFilterResult:
+    typed_scope.require_loaded(loaded)
+    store = loaded.sqlite_store
+    if store is None:
+        dataframe = _project_tabular_dataframe(typed_scope.filter_memory_frame(), required_columns)
+        input_count = len(loaded.dataframe.index)
+    else:
+        query = typed_scope.query(required_columns)
+        with typed_scope.read_connection(loaded, cancel_check=cancel_check) as connection:
+            dataframe = _read_analysis_frame(
+                store, query, progress_callback, cancel_check, connection=connection,
+            )
+        input_count = store.row_count
+    return TabularFilterResult(
+        dataframe=dataframe,
+        diagnostics=(ProductionAnalyticsDiagnostic(
+            severity="info", code="tabular_typed_filter_applied",
+            message="Applied the typed CSV/Excel row filter.",
+            context={"input_row_count": input_count, "output_row_count": len(dataframe.index)},
+        ),),
+        applied=True, input_row_count=input_count, output_row_count=len(dataframe.index),
+    )
+
+
+def _read_analysis_frame(store, scope, progress_callback, cancel_check, *, connection=None):
+    rows = _read_analysis_rows(store, scope, progress_callback, cancel_check, connection=connection)
+    dataframe = pd.DataFrame(rows, columns=scope.columns)
+    return _restore_sqlite_dataframe(dataframe, metric_columns=store.metric_columns)
 
 
 def _sqlite_like_pattern(
@@ -5198,21 +5300,17 @@ def _metric_summary_dataframe(
     dataframe: pd.DataFrame,
     metric_candidates: tuple[ProductionMetricCandidate, ...],
 ) -> pd.DataFrame:
+    from metroliza.industrial.industrial_analytics_workbook import workbook_metric_statistics
+
     rows = []
     for candidate in metric_candidates:
         if candidate.field_name not in dataframe.columns:
             continue
-        values = pd.to_numeric(dataframe[candidate.field_name], errors="coerce").dropna()
         rows.append(
             {
                 "metric": candidate.display_label,
                 "field_name": candidate.field_name,
-                "n": int(values.count()),
-                "mean": float(values.mean()) if not values.empty else None,
-                "median": float(values.median()) if not values.empty else None,
-                "std": float(values.std(ddof=1)) if len(values.index) > 1 else None,
-                "min": float(values.min()) if not values.empty else None,
-                "max": float(values.max()) if not values.empty else None,
+                **workbook_metric_statistics(dataframe[candidate.field_name]),
             }
         )
     return pd.DataFrame(rows)

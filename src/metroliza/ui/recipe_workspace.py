@@ -186,6 +186,10 @@ class RecipeWorkspace(QWidget):
                        "source": str(source) if source else None,
                        "source_stamp": stamp if flow_id == plan.flow_id else None,
                        "settings": settings, "assets": assets}
+            receipt["extensions"] = tuple(
+                extension for step in record.steps if step.result.artifact_verified
+                for extension in step.result.extensions
+            )
             if plan.input_folder:
                 receipt["report_folder_revision"] = next(
                     (step.result.report_folder_revision for step in record.steps if step.kind is StepKind.IMPORT_REPORTS),

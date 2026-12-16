@@ -8,11 +8,10 @@ This policy defines the **required CI checks** and Tier-0 selection implemented 
 - CI is triggered on:
   - every `pull_request`, without path or target-branch filtering;
   - direct `push` to `main`, `dev`, `rc`, plus compatibility literals `master`, `develop`, `rc2`,
-    and patterns `integrate/**`, `release/**`, `hotfix/**` and `build/**` (RC artifacts are cut
-    from build branches), including nested names;
+    and patterns `integrate/**`, `release/**`, `hotfix/**` and `build/**`, including nested names;
   - `workflow_dispatch`, with the existing opt-in qualification inputs.
 - The final long-lived roles are `main` (production/history), `dev` (daily integration), and
-  `rc` (active candidate). Legacy literals and integration/release patterns keep transitional
+  `rc` (freeze integration and historical redirects). Legacy literals and integration/release patterns keep transitional
   pushes covered; they do not authorize creating retired branches or require a later config-only
   cleanup. The remote inventory is `main`, `dev`, `rc` plus genuinely active unmerged PR heads.
 - Topic branches use PR CI only. A topic push without an open PR has no automatic CI;
@@ -24,6 +23,15 @@ This policy defines the **required CI checks** and Tier-0 selection implemented 
   push run and a PR run on the same SHA never disagree about which checks ran, and the
   integration-branch push remains a backstop for the PR classification.
 - For PR merge readiness, the required checks are the blocking jobs listed below.
+
+The existing Static checks metadata step rejects numbered RC branches on covered pushes
+and either side of PRs. For tag dispatches the full tag must match the canonical version.
+Tag pushes do not trigger this workflow. The owner dispatches `run_windows_candidate_acceptance=1`
+on the exact approved RC tag. Combined independently runs
+`python scripts/sync_release_metadata.py --check --candidate` before building. This also rejects
+an absent or branch ref for RC versions. Development builds retain their branch workflow.
+[Candidate lifecycle](release_checks/branching_strategy.md#candidate-lifecycle) covers live rules
+and retirement. No job changes remote protection or refs.
 
 The owner-only `run_windows_cache_filesystem_matrix=1` dispatch exercises the
 normal cache archive service with synthetic data on a hosted Windows runner.
@@ -113,7 +121,7 @@ For docs-only changes the Tier-0 result and explicit heavy-job skips described a
 | Metadata checks | `static-checks` | `scripts/sync_release_metadata.py --check` is enforced in this job. |
 | Full pytest suite + coverage gate | `unit-tests` | Runs the full Python test suite with coverage, then re-runs selected real-Qt UI shards in isolated pytest processes with `--cov-append` before enforcing `coverage report --fail-under=80` and writing `coverage.xml`. Qt runtime libraries are installed and `QT_QPA_PLATFORM=offscreen` is set for the lane. |
 | Windows core smoke | `windows-core-smoke` | Runs cross-platform SQLite, build-helper, packaging-contract, release-metadata, and OAuth-template tests on Python 3.11 under `windows-latest`. The separate `Run native Windows startup diagnostics tests` step selects the complete bootstrap-startup, diagnostic-event, managed-logging, and build-provenance test files, including real safe-sink and typed startup identity assertions. The blocking `Run native Windows supervised incident tests` step also covers the full safe wire/ring/store/transport, real workflow, viewer and qualification-driver test files. These native source tests do not establish packaged EXE qualification. Also runs real industrial Qt lifecycle tests with `QT_QPA_PLATFORM=windows`; the tests require the actual Windows platform plugin and exercise delayed progress, grouping reopen, cancellation, and C++ teardown. The separate `Run native Windows report planner tests` step exercises real review/selection/import against scratch SQLite, keyboard/focus and compact/large layout at scale factors 1, 1.25, 1.5 and 2 with the Windows Qt plugin. This step sets a 1920x1080 display on the disposable hosted VM and the actual Qt screen geometry/DPR verifies that physical size at each scale, so the 720x480 logical window fits. The additive `Run native Windows realtime dashboard scheduling tests` step runs the complete realtime dialog selection with an asserted Windows Qt plugin. It covers the controlled deferred-dispatch fake-worker oracle, a blocked-start negative control, coalescing and shutdown ownership, and real QThread/SQLite/HTML execution. The explicit 3000 ms positive observation bound is test-only; production debounce and runtime deadlines are unchanged. The blocking `Run native Windows grouping-preview lifecycle tests` step runs the complete `tests/test_tabular_analytics_grouping_dialog.py` file with the actual Windows Qt platform plugin. It exercises asynchronous SQLite selector preview, latest-request ownership, close/cancel, and legitimate worker completion before the independent OCR/PowerShell contract step. The blocking `Run native Windows cache publication tests` step exercises real SQLite backup/flush and atomic no-replace publication, including source preservation on failure. `Run native Windows cache lifecycle tests` retains the archive adversarial suite and the real MainWindow save-before-rebind, cancel and active-database protection cases. The named `Run native Windows specialist geometry tests` step configures the disposable VM to 1920x1080, requires the Windows Qt plugin, and records real Qt screen, client-frame, keyboard, and scroll-reachability evidence for Industrial Data, production-source profiles, and industrial sync at DPR 1, 1.25, 1.5, and 2. It validates source Qt widgets only; packaged-EXE and clean-machine acceptance remain separate release evidence. These source tests do not qualify a packaged EXE or clean-machine deployment. |
-| Native artifact build + smoke/parity checks | `native-artifacts` | Checks formatting and Clippy, runs locked Rust tests for all tracked crates including the native launcher, builds and installs all native wheels, runs import/smoke checks for each native module plus explicit fallback checks, executes native chart planner/parity smoke checks, runs an export-runtime fast-path contract smoke for extended summary charts, and runs native parser parity tests. |
+| Native artifact build + smoke/parity checks | `native-artifacts` | Checks formatting and Clippy, runs locked Rust tests for all tracked crates including the native launcher, builds and installs all native wheels, runs import/smoke checks for each native module plus explicit fallback checks, executes native chart planner/parity smoke checks, runs an export-runtime fast-path contract smoke for extended summary charts, and runs native parser parity tests. The installed wheels are required for [comparison and bootstrap parity](native_build_distribution.md#comparison-stats-srcmetrolizanative_bridgescomparison_stats_nativepy) and deterministic distribution-fit parity. |
 | CMM parser perf guardrail + trend gate | `cmm-parser-perf-gate` | Runs `scripts/benchmark_paths.py` for `cmm_parser_backend_compare` with fixed synthetic workload, enforces native speed/usage guardrails, and compares measured medians to checked-in baseline via `scripts/benchmark_trend_compare.py`. |
 
 
@@ -320,6 +328,10 @@ These checks are explicitly non-blocking for normal PR CI:
   - `METROLIZA_PDF_PARSER_SMOKE_EXPECTED_TEXT=METROLIZA PDF PARSER SMOKE`, and
   - `QT_QPA_PLATFORM=offscreen` (headless runner compatibility if Qt is touched during startup/imports).
 - The smoke command is bounded with a timeout to prevent hanging CI runners.
+- The same Linux onefile then runs the [canonical Reports smoke](release_checks/windows_candidate_acceptance.md#canonical-reports-smoke)
+  before upload. The `linux-reports-smoke-receipt` artifact records Linux engineering evidence.
+  The source entry-point test also runs
+  in Linux Unit tests without requiring PyInstaller. Windows qualification requires its own EXE run.
 - Startup logs (`stdout`, `stderr`, and discovered `metroliza.log` paths) are gathered into `smoke-artifacts/`.
 - A successful run stages a visible notice sidecar beside the executable and uploads the binary, `THIRD_PARTY_NOTICES.md`, the generated dependency inventory, and `NOTICE_MANIFEST.json` together as `packaging-smoke-release-artifact`.
 - On failure, those artifacts are uploaded as `packaging-smoke-artifacts` for troubleshooting.

@@ -1798,14 +1798,18 @@ def _write_pooled_descriptive_stats_block(worksheet, row, metric_row):
     if not stats or not stats.get('n'):
         return row
 
+    from metroliza.shared.extension_interfaces import section_from_payload
+
+    section = section_from_payload(stats)
     formats = _build_formats(worksheet)
-    _merge_row(worksheet, row, 0, TITLE_LAST_COL, 'Combined sample', formats.get('section_fmt'))
+    _merge_row(worksheet, row, 0, TITLE_LAST_COL, section.title, formats.get('section_fmt'))
     _set_row_height(worksheet, row, 22, formats.get('section_fmt'))
-    fields = (('N', 'n'), ('Mean', 'mean'), ('Sample SD', 'std'), ('Min', 'min'), ('Max', 'max'))
-    for col, (label, key) in enumerate(fields):
+    fields = section.table.columns
+    for col, key in enumerate(fields):
+        label = 'Sample SD' if key == 'std' else key.upper() if key == 'n' else key.title()
         worksheet.write(row + 1, col, label, formats.get('header_fmt'))
         value_format = formats.get('table_center_fmt' if key == 'n' else 'num_fmt')
-        worksheet.write(row + 2, col, stats.get(key), value_format)
+        worksheet.write(row + 2, col, section.table.values[col], value_format)
     fit_risk = metric_row.get('pooled_fit_risk')
     if fit_risk is not None:
         risk_formats = {
