@@ -106,8 +106,10 @@ def validate_license_bootstrap(license_verification_enabled: bool) -> LicenseVal
 
     from metroliza.app.license_key_manager import LicenseKeyManager
 
-    license_key = LicenseKeyManager.read_license_key_file()
-    return LicenseValidationResult(
-        is_valid=True,
-        days_until_expiration=get_days_until_expiration(license_key),
-    )
+    # Verification already succeeded. An unavailable countdown cannot revoke it.
+    try:
+        license_key = LicenseKeyManager.read_license_key_file()
+        days = get_days_until_expiration(license_key) if license_key else None
+    except (OSError, OverflowError, ValueError):
+        days = None
+    return LicenseValidationResult(is_valid=True, days_until_expiration=days)

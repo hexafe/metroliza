@@ -2,13 +2,20 @@
 
 ## Startup and license checks
 
-This is a short support/reference page for small dialogs and startup behavior.
+**Verification is off by default** for public and internal/enterprise installations.
+You can start offline without a license file. Leave `METROLIZA_LICENSE_VERIFICATION`
+unset for ordinary use. Only an authorized deployment administrator should enable
+it for an internal or enterprise launch. The app reads the setting from its parent
+process on every start, including launches from shortcuts and scripts.
 
-Metroliza can perform an optional license validation step when the app starts.
+| Setting | What happens when you start Metroliza |
+| --- | --- |
+| Unset, empty, unrecognized, `0`, `false`, `no` or `off` | The desktop skips verification and opens without checking the file, device ID or expiry. |
+| `1`, `true`, `yes` or `on` | The desktop checks the signature, hardware ID and expiry of `license.key` in the launch working directory. Failure shows a dialog and prevents this launch. |
 
-If license verification is not enabled, the app opens normally.
-
-If license verification is enabled and the license check fails, the app does not continue into the main window.
+Capitalization and surrounding spaces do not matter. Verification works locally.
+It needs no account or activation service. A network outage alone cannot reject
+a valid license.
 
 During a normal desktop launch, Metroliza can show a small startup splash so the
 user gets immediate feedback while the main window and tools load. The splash
@@ -18,26 +25,32 @@ splash by default.
 
 ## Invalid license / hardware ID dialog
 
-If there is no valid license, Metroliza can show a blocking dialog that includes a **Hardware ID** field.
+With verification enabled, a missing, unreadable, invalid or expired file, a changed
+network adapter or an unavailable device ID can prevent startup. Verification uses
+the local clock and accepts a license through its expiry instant, with no grace
+period. A fast clock can make a license appear expired. Dismissing the dialog ends
+this launch. You can try again immediately.
 
-This dialog is there so the user can copy the machine’s hardware ID and send it to the app author when requesting or resolving a license.
-
-In practical terms:
-
-- the app shows the license problem,
-- it shows the hardware ID,
-- app launch is prevented until the license issue is resolved.
+The **Hardware ID** can identify your network adapter. It may show **Unavailable**
+if the app cannot read it. Both the ID and the file can identify your device.
+Keep them private, including in screenshots. The app sends neither to a service.
 
 ### What to do if license validation fails
 
-1. Copy the **Hardware ID** exactly as shown.
-2. Send the hardware ID, your Metroliza version if you know it, and the license error text to support or the app author.
-3. After you receive a corrected license, install or replace the license file using the support instructions you were given.
-4. Restart Metroliza.
+1. Close the dialog. Leave your data and `license.key` in place. Check whether
+   the shortcut, launcher or parent terminal sets `METROLIZA_LICENSE_VERIFICATION`.
+2. **Unexpected setting on an unmanaged installation** — remove the accidental
+   setting from the launch environment or set it to `0` for that launch. Restart
+   from the corrected launcher or a fresh terminal. On Windows, you can run
+   `$env:METROLIZA_LICENSE_VERIFICATION = "0"` in a new PowerShell window and
+   launch the executable from that same window. Close the window afterwards.
+3. **Managed installation** — ask the administrator to confirm the launch directory,
+   correct an inaccurate clock, or arrange renewal or reissue after expiry or a
+   hardware change. Keep the approved setting. Restart after the correction.
+   No reset or data deletion is required.
 
-If the computer hardware changed, the license may no longer match the machine. Request a new license for the current **Hardware ID**.
-
-If the license expired, request a renewed license. If the license should still be valid, check that the computer date is correct before contacting support.
+If the problem persists, report the version, launch method and symptom. Omit
+keys, hardware IDs, screenshots and raw logs. Never turn back the clock to extend a license.
 
 ## About
 

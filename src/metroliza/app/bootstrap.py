@@ -428,7 +428,8 @@ def launch_ui(
     install_if_requested(app)
     splash = create_startup_splash(app, ui_smoke_mode=config.startup_ui_smoke_mode)
     close_bootloader_splash(phase="qt_splash_ready")
-    splash.show_message("Checking license...", phase="license")
+    if config.license_verification_enabled:
+        splash.show_message("Checking license...", phase="license")
 
     _startup_event(StartupCallsite.LICENSE_CHECK)
     record_event("license_validation_start")
@@ -442,11 +443,17 @@ def launch_ui(
 
         record_event("license_manager_import_done")
         record_event("license_hardware_id_start")
-        hardware_id = LicenseKeyManager.generate_hardware_id()
+        try:
+            hardware_id = LicenseKeyManager.generate_hardware_id()
+        except Exception:
+            # A failed device probe must not prevent the recovery dialog itself.
+            hardware_id = "Unavailable"
         record_event("license_hardware_id_done")
         show_invalid_license_message(
             "Invalid or no license key found",
-            "To request license key send the hardware id to the author",
+            f"Keep the hardware ID and license file private. If {LICENSE_MODE_ENV} was "
+            "enabled accidentally, clear it and restart. For a managed installation, "
+            "contact your administrator.",
             hardware_id,
         )
         record_event("launch_ui_invalid_license")
