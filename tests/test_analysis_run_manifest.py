@@ -25,7 +25,8 @@ def _finish_desktop_export(dialog, *, excel_file, export_target, completion_meta
     return outcome
 
 
-def _desktop(tmp_path, *, cancelled=False, fallback=False, query="private-filter", publish=True):
+def _desktop(tmp_path, *, cancelled=False, fallback=False, query="private-filter", publish=True,
+             terminal_metadata=None):
     source = tmp_path / "private-source.db"
     if not source.exists():
         source.write_bytes(b"synthetic")
@@ -40,11 +41,13 @@ def _desktop(tmp_path, *, cancelled=False, fallback=False, query="private-filter
         analysis_completed=SimpleNamespace(emit=records.append),
     )
     dialog._record_completed_analysis = ExportDialog._record_completed_analysis.__get__(dialog)
-    metadata = {REPORT_SCOPE_KEY: freeze_report_export_scope(
-        request, {"summary_sheet_warnings": ["private-warning"]}, measurement_rows=5,
+    metadata = dict(terminal_metadata or {})
+    scope_metadata = metadata if terminal_metadata is not None else {"summary_sheet_warnings": ["private-warning"]}
+    metadata[REPORT_SCOPE_KEY] = freeze_report_export_scope(
+        request, scope_metadata, measurement_rows=5,
         effective_group_scope="auto", selection=(("Data through (report date)", "2026-07-12"),
                                                 ("Parser IDs", "private-parser")),
-    )}
+    )
     if publish:
         output.write_bytes(b"private-measurement")
         metadata.update(published_output_path=str(output), local_export_outcome="completed")
@@ -69,6 +72,40 @@ def test_reports_terminal_manifest_is_durable_and_private(tmp_path):
     assert manifest["warning_count"] == 1
     assert "private-" not in json.dumps(manifest)
     assert "password=" not in json.dumps(stored)
+
+
+@pytest.mark.parametrize(("metadata", "expected"), [
+    ({}, 0),
+    ({"html_dashboard_warnings": ["private-dashboard"]}, 1),
+    ({"conversion_warnings": ["private-google"], "conversion_warning_details": [{"message": "private-google"}]}, 1),
+    ({"summary_sheet_warnings": [f"private-chart-{i}" for i in range(12)]}, 12),
+    ({"summary_sheet_warnings": ["private-chart", "private-chart"],
+      "group_analysis_warnings": ["private-group"], "group_analysis_completed": True,
+      "html_dashboard_warnings": ["private-dashboard"], "conversion_warnings": ["private-google"]}, 5),
+])
+def test_reports_manifest_counts_all_terminal_warnings_without_text(tmp_path, metadata, expected):
+    from metroliza.ui.analysis_history_dialog import AnalysisHistoryDialog
+
+    saved = _desktop(tmp_path, fallback="conversion_warnings" in metadata, terminal_metadata=metadata)
+    manifest = saved["manifest"]
+    assert manifest["warning_count"] == expected
+    assert "private-" not in json.dumps(manifest)
+    assert f"Warnings: {expected} ·" in AnalysisHistoryDialog._describe(SimpleNamespace(_reference=None), saved)
+
+
+def test_frozen_warning_count_survives_abbreviation_and_late_dashboard_warning():
+    from metroliza.exporting.report_export_context import terminal_warning_count
+
+    request = ExportRequest(AppPaths("source.db", "report.xlsx"), ExportOptions())
+    scope = freeze_report_export_scope(
+        request, {"summary_sheet_warnings": [f"private-chart-{i}" for i in range(12)]},
+        measurement_rows=5, effective_group_scope="auto",
+    )
+    assert len(scope.warnings) == 9
+    metadata = {"html_dashboard_warnings": ["private-dashboard"]}
+    assert terminal_warning_count(metadata, scope) == 13
+    assert terminal_warning_count(metadata, None) == 1
+    assert terminal_warning_count({}, None) is None
 
 
 @pytest.mark.parametrize("publish", [False, True])

@@ -153,6 +153,7 @@ def _small_closed_input(path, stamp):
 
 def export_manifest(start, request, stamp, result, scope, metadata, timings):
     """Project typed terminal facts only. Never copy SQL, warnings, labels, URLs or options."""
+    from metroliza.exporting.report_export_context import terminal_warning_count
     from metroliza.reports.report_schema import SCHEMA_VERSION
 
     settings = dict(scope.entries) if scope else {}
@@ -168,7 +169,7 @@ def export_manifest(start, request, stamp, result, scope, metadata, timings):
         method_version=method if type(method) is int else None,
         data_through=settings.get("Data through (report date)"),
         parser_sha256=fingerprint(parsers) if parsers and parsers != "Unavailable" else None,
-        warning_count=len(scope.warnings) if scope else None,
+        warning_count=terminal_warning_count(metadata, scope),
         import_versions_sha256=scope.import_versions_sha256 if scope else None,
     )
     manifest["input_basis"] = "report-selection-v1" if snapshot else "closed-file-v1"

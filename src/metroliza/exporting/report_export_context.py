@@ -181,12 +181,20 @@ def report_scope_warnings(metadata) -> tuple[str, ...]:
     return (*unique[:8], *remainder)
 
 
+_ANALYSIS_WARNINGS = ("summary_sheet_warnings", "group_analysis_warnings")
+_OUTPUT_WARNINGS = ("html_dashboard_warnings", "conversion_warnings")
+
+
+def _warning_count(metadata, keys) -> int:
+    return sum(len(metadata.get(key) or ()) for key in keys)
+
 
 @dataclass(frozen=True)
 class ReportExportScope:
     entries: tuple[tuple[str, str | int | bool], ...]
     warnings: tuple[str, ...]
     import_versions_sha256: str | None = None
+    analysis_warning_count: int = 0
 
     def completion_text(self) -> str:
         fields = dict(self.entries)
@@ -196,6 +204,16 @@ class ReportExportScope:
             lines.append("Analysis warnings")
             lines.extend(f"- {warning}" for warning in self.warnings)
         return "\n".join(lines)
+
+
+def terminal_warning_count(metadata, scope: ReportExportScope | None) -> int | None:
+    """Count warning occurrences once, excluding mirrored diagnostics and fallback text."""
+    if scope is None and not any(key in metadata for key in _ANALYSIS_WARNINGS + _OUTPUT_WARNINGS):
+        return None
+    analysis = _warning_count(metadata, _ANALYSIS_WARNINGS)
+    if scope is not None and not any(key in metadata for key in _ANALYSIS_WARNINGS):
+        analysis = scope.analysis_warning_count
+    return analysis + _warning_count(metadata, _OUTPUT_WARNINGS)
 
 
 def freeze_report_export_scope(
@@ -225,6 +243,7 @@ def freeze_report_export_scope(
     versions = entries.pop("Import versions SHA-256", None)
     return ReportExportScope(
         tuple(entries.items()), report_scope_warnings(metadata), versions if versions != "Unavailable" else None,
+        analysis_warning_count=_warning_count(metadata, _ANALYSIS_WARNINGS),
     )
 
 
