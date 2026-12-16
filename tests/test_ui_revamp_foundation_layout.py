@@ -183,8 +183,10 @@ class TestUiRevampFoundationLayout(unittest.TestCase):
             import json
             import os
             import tempfile
+            from PyQt6 import sip
             from PyQt6.QtCore import QPoint
             from PyQt6.QtWidgets import QApplication, QAbstractButton
+            from metroliza.app.qt_teardown import shutdown_qt
             from metroliza.ui.shortcuts import plain_text
 
             with tempfile.TemporaryDirectory() as home_dir:
@@ -221,6 +223,8 @@ class TestUiRevampFoundationLayout(unittest.TestCase):
                 }, sort_keys=True))
                 dialog.close()
                 app.processEvents()
+                if not shutdown_qt(app) or not sip.isdeleted(dialog) or not sip.isdeleted(app):
+                    raise RuntimeError("ExportDialog probe did not release Qt")
             """
         )
 

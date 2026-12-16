@@ -13,16 +13,22 @@ class TestExportDialogLayout(unittest.TestCase):
         env["QT_QPA_PLATFORM"] = "offscreen"
         env["QT_STYLE_OVERRIDE"] = "Fusion"
 
-        # These child processes own Qt and run outside pytest's session fixture.
-        # A JSON result alone cannot establish that the application was released.
-        probe = textwrap.dedent(script) + textwrap.dedent("""
+        # close() hides the dialog. As in launch_ui, release the native widget
+        # tree and QApplication before SIP walks wrappers at interpreter exit.
+        teardown = textwrap.dedent(
+            """
+            from PyQt6 import sip
             from metroliza.app.qt_teardown import shutdown_qt
-            if not shutdown_qt(app):
-                raise RuntimeError("Could not release the layout probe's QApplication")
-        """)
+
+            dialog.close()
+            app.processEvents()
+            if not shutdown_qt(app) or not sip.isdeleted(dialog) or not sip.isdeleted(app):
+                raise RuntimeError("ExportDialog probe did not release Qt")
+            """
+        )
         try:
             result = subprocess.run(
-                [sys.executable, "-c", probe],
+                [sys.executable, "-c", textwrap.dedent(script) + teardown],
                 cwd=Path(__file__).resolve().parents[1],
                 env=env,
                 capture_output=True,
@@ -110,8 +116,6 @@ class TestExportDialogLayout(unittest.TestCase):
                 ],
                 "export_accessible_name": dialog.export_button.accessibleName(),
             }, sort_keys=True))
-            dialog.close()
-            app.processEvents()
             """
         )
 
@@ -173,8 +177,6 @@ class TestExportDialogLayout(unittest.TestCase):
                 "excel_tooltip": dialog.excel_file_text_label.toolTip(),
                 "export_enabled": dialog.export_button.isEnabled(),
             }, sort_keys=True))
-            dialog.close()
-            app.processEvents()
             """
         )
 
@@ -218,8 +220,6 @@ class TestExportDialogLayout(unittest.TestCase):
                 "google_enabled": dialog.include_google_sheets_checkbox.isEnabled(),
                 "export_target": dialog._selected_export_target(),
             }, sort_keys=True))
-            dialog.close()
-            app.processEvents()
             """
         )
 
@@ -286,8 +286,6 @@ class TestExportDialogLayout(unittest.TestCase):
                 "preview_group_names": calls.get("preview_group_names"),
                 "settings_preset": dialog.dashboard_visual_settings["preset"],
             }, sort_keys=True))
-            dialog.close()
-            app.processEvents()
             """
         )
 
