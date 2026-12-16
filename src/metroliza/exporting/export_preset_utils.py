@@ -3,7 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import logging
+import os
 from pathlib import Path
+import re
+import tempfile
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -245,15 +248,35 @@ def preview_export_preset(profile, *, database, filter_query, whole_database=Tru
                                retryable=result.retryable)
 
 
-def load_export_dialog_config(config_path):
-    path = Path(config_path)
-    if not path.exists():
-        return {}
+def legacy_surface_name(value):
+    """Recognize legacy page or preset identifiers, never arbitrary labels or paths."""
+    if isinstance(value, str):
+        name = re.sub(r"[ _-]", "", value.strip().casefold())
+        if name in {"groupcomparison", "groupcomparisonsheet"}:
+            return "Group Comparison"
+        if name in {"bom", "bommanager"}:
+            return "BOM Manager"
+    return None
 
+
+def _unique_settings(pairs):
+    settings = dict(pairs)
+    if len(settings) != len(pairs):
+        raise ValueError("Duplicate export preference.")
+    return settings
+
+
+def load_export_dialog_config(config_path, *, strict=False):
+    """In strict mode report malformed JSON objects so the dialog can explain recovery."""
+    path = Path(config_path)
     try:
         with path.open('r', encoding='utf-8') as handle:
-            payload = json.load(handle)
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
+            payload = json.load(handle, object_pairs_hook=_unique_settings if strict else None)
+    except FileNotFoundError:
+        return {}
+    except (ValueError, OSError, RecursionError) as exc:
+        if strict:
+            raise
         logger.warning(
             "Failed to load export dialog config from %s (%s): %s",
             path,
@@ -262,6 +285,8 @@ def load_export_dialog_config(config_path):
         )
         return {}
 
+    if strict and not isinstance(payload, dict):
+        raise ValueError("Invalid export preferences.")
     return payload if isinstance(payload, dict) else {}
 
 
@@ -269,10 +294,16 @@ def migrate_export_dialog_config(config_payload):
     if not isinstance(config_payload, dict):
         return {'selected_preset': EXPORT_PRESET_DEFAULT}, True
 
-    selected_preset = resolve_export_preset_id(config_payload.get('selected_preset'))
-    migrated = {
-        'selected_preset': selected_preset,
-    }
+    original = config_payload.get('selected_preset')
+    migrated = {**config_payload, 'selected_preset': resolve_export_preset_id(original)}
+    if legacy_surface_name(original):
+        # Keep a restored identifier even if an earlier migration already used this key.
+        key = "legacy_selected_preset"
+        suffix = 1
+        while key in migrated and migrated[key] != original:
+            suffix += 1
+            key = f"legacy_selected_preset_{suffix}"
+        migrated[key] = original
 
     return migrated, migrated != config_payload
 
@@ -280,5 +311,17 @@ def migrate_export_dialog_config(config_payload):
 def save_export_dialog_config(config_path, config_payload):
     path = Path(config_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('w', encoding='utf-8') as handle:
-        json.dump(config_payload, handle, indent=2, sort_keys=True)
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False,
+        ) as handle:
+            staged = Path(handle.name)
+            json.dump(config_payload, handle, indent=2, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(staged, path)
+        staged = None
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)

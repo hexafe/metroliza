@@ -14,6 +14,7 @@ import tempfile
 import time
 from typing import TYPE_CHECKING
 
+from metroliza.exporting.export_preset_utils import legacy_surface_name
 from metroliza.exporting.output_publication import publish_output
 from metroliza.shared.filter_state import FilterState
 
@@ -91,6 +92,7 @@ class SavedWorkspace:
     report_filter: FilterState | None = None
     export_options: ExportOptions | None = None
     machine_specific: tuple[str, ...] = ()
+    notices: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -393,6 +395,16 @@ def _report_analysis_payload(state):
     return _REPORT_EXPORT_VERSION, {"filter": selection, "export": values}
 
 
+def _workspace_notices(payload):
+    state = payload["state"]
+    notices = []
+    if legacy_surface_name(state["page"]):
+        notices.append("This workspace refers to a legacy page. Its saved page name will be kept.")
+    if payload["version"] == 1 and (payload.keys() - {"version", "state"} or state.keys() - {"page", "source", "database"}):
+        notices.append("Unknown fields will not be saved. Save a copy to keep the original.")
+    return tuple(notices)
+
+
 def _workspace_payload(state, relative_source, relative_database):
     serialized = {
         "page": state.page,
@@ -601,8 +613,9 @@ def _read_workspace_state(filename):
             "This file was saved by a newer version of Metroliza. "
             f"Version {version} is not a supported Metroliza workspace format. Update Metroliza to open it."
         )
+    state = payload["state"]
     try:
-        report_filter, options = _read_report_analysis(payload["state"], version)
+        report_filter, options = _read_report_analysis(state, version)
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as exc:
         raise ValueError(
             "This file is not a supported Metroliza workspace. Its analysis settings are invalid "
@@ -636,7 +649,9 @@ def read_workspace(filename):
         except (ValueError, TypeError, RecursionError) as exc:
             raise ValueError(f"The saved Reports grouping draft is invalid. {exc}") from exc
     absolute = tuple(name for name in _RELINK_FIELDS if state[name] and "path" in state[name])
-    return SavedWorkspace(state["page"], source, database, draft, report_filter, options, absolute)
+    return SavedWorkspace(
+        state["page"], source, database, draft, report_filter, options, absolute, notices=_workspace_notices(payload),
+    )
 
 
 def inspect_workspace(filename) -> WorkspaceFormatInspection:

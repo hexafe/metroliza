@@ -144,7 +144,7 @@ sensitive native capture require separate gates; neither S1a nor V1 grants compl
 
 | Decision | Issue | Current maturity | Target phase | Strict prerequisites |
 |---|---:|---|---|---|
-| Retain, replace, extract, migrate, or retire legacy Group Comparison and BOM Manager entry points | [#956](https://github.com/hexafe/metroliza/issues/956) | Decision required / deprecated surfaces remain | 7 | #933, #935, #926, #920 |
+| Retain, replace, extract, migrate, or retire legacy Group Comparison and BOM Manager entry points | [#956](https://github.com/hexafe/metroliza/issues/956) | [Proposed decisions and inventory](legacy_surfaces.md) / owner approval pending, deprecated surfaces remain | 7 | #933, #935, #926, #920 |
 | Retain, extract, redesign, or remove licensing and activation | [#957](https://github.com/hexafe/metroliza/issues/957) | [Decision pending](licensing_policy.md) / offline verification off by default, internal opt-in available | 7 | #920, #901, #944, #906 |
 
 ## Cross-cutting engineering contracts

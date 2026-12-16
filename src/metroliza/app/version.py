@@ -11,7 +11,13 @@ PUBLIC_VERSION_LABEL = VERSION_LABEL
 CURRENT_RELEASE_SECTIONS = {
     "New features": "- Continue by keyboard from the visible status when an offline Reports chart fails",
     "Behavior changes": "- Preserve distribution ranking when using native batch fitting",
-    "Migrations": "The changelog lists no migration steps for this version.",
+    "Migrations": (
+        "The changelog lists no migration steps for this version.\n"
+        "No migration is required for Group Comparison or BOM Manager. Both remain available. "
+        "Proposals to retire the legacy worksheet API and move BOM Manager to a separate tool are under review. "
+        "Final decisions will be announced in the release notes. Use Group Analysis in Reports for new comparisons. "
+        "Keep your BOM database. You can export JSON with metroliza.app.legacy_bom_export."
+    ),
     "Known limitations": "The online manuals need access to GitHub.",
     "Manual gates": (
         "Release qualification checks startup and core workflows on a clean Windows machine using the exact package."

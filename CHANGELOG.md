@@ -23,6 +23,7 @@ the report explains why it omits both the overall and pairwise distribution test
 ### Migrations
 
 The changelog lists no migration steps for this version.
+No migration is required for Group Comparison or BOM Manager. Both remain available. Proposals to retire the legacy worksheet API and move BOM Manager to a separate tool are under review. Final decisions will be announced in the release notes. Use Group Analysis in Reports for new comparisons. Keep your BOM database. You can export JSON with metroliza.app.legacy_bom_export.
 
 ### Known limitations
 
