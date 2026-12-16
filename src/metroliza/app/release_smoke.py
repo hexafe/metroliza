@@ -1,11 +1,9 @@
 """Shared #912 synthetic Reports inputs and opt-in frozen-application journey."""
 
-from contextlib import closing
 import hashlib
 import json
 import os
 from pathlib import Path
-import sqlite3
 import sys
 
 from metroliza.parsing.cmm_report_parser import CMMReportParser
@@ -20,7 +18,7 @@ from metroliza.parsing.parser_plugin_contracts import (
 )
 from metroliza.parsing.report_batch import parse_new_reports
 from metroliza.parsing.source_inspection import SourceInspectionContext
-from metroliza.reports.db import sqlite_readonly_connection_scope
+from metroliza.reports.db import sqlite_connection_scope, sqlite_readonly_connection_scope
 from metroliza.reports.report_repository import ReportImportDisposition, ReportRepository
 from metroliza.reports.report_schema import ensure_report_schema
 
@@ -84,7 +82,7 @@ def persist_typed_value_controls(root, database):
     )
     if disposition is not ReportImportDisposition.IMPORTED:
         raise AssertionError("typed import incomplete")
-    with closing(sqlite3.connect(database)) as connection:
+    with sqlite_connection_scope(str(database)) as connection:
         rows = connection.execute(
             "SELECT meas, raw_measurement_json FROM report_measurements "
             "WHERE report_id = (SELECT id FROM parsed_reports WHERE parser_id = ?) ORDER BY row_order",
