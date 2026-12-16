@@ -214,8 +214,8 @@ def load_industrial_cache_tabular_result(
             "storage": "sqlite",
             "cache_summary": cache_summary,
         },
-        source_files=(str(db_file),),
-        storage_mode="sqlite",
+        source_column_identities={(column, 1): column for column in columns if column != "source_row_number"},
+        source_files=(str(db_file),), storage_mode="sqlite",
         sqlite_store=store,
         row_count=row_count,
     )
@@ -992,7 +992,7 @@ def _create_industrial_tabular_view(
         f"{_quote_identifier('source_row_number')}"
     ]
     selected_columns.extend(
-        f"{expression} AS {_quote_identifier(column)}"
+        f"{_view_expression(column, expression)} AS {_quote_identifier(column)}"
         for column, expression in _BASE_INDUSTRIAL_COLUMNS
         if column in columns
     )
@@ -1032,14 +1032,14 @@ def _prune_stale_industrial_tabular_views(connection) -> None:
 
 
 def _dynamic_field_view_expression(field_name: str, output_column: str) -> str:
-    return (
-        "(SELECT COALESCE(NULLIF(values_row.field_value_text, ''), values_row.field_value_json) "
-        "FROM industrial_record_values values_row "
-        "WHERE values_row.record_id = records.id "
-        f"AND values_row.field_name = {_sql_literal(field_name)} "
-        "LIMIT 1) "
-        f"AS {_quote_identifier(output_column)}"
+    # SQLite view definitions cannot contain bound parameters. Use the same
+    # value encoder as the source scope, keeping expressions and names separate.
+    where = _literal_where_sql(["values_row.record_id = records.id", "values_row.field_name = ?"], [field_name])
+    selection = (
+        "(SELECT COALESCE(values_row.field_value_text, values_row.field_value_json) "
+        "FROM industrial_record_values values_row"
     )
+    return f"{selection} {where} LIMIT 1) AS {_quote_identifier(output_column)}"
 
 
 def _literal_where_sql(where_parts: list[str], params: list[Any]) -> str:
@@ -1112,7 +1112,7 @@ def _insert_industrial_tabular_rows(
         "ROW_NUMBER() OVER (ORDER BY records.id) AS source_row_number",
     ]
     selected_columns.extend(
-        f"{expression} AS {_quote_identifier(column)}"
+        f"{_view_expression(column, expression)} AS {_quote_identifier(column)}"
         for column, expression in _BASE_INDUSTRIAL_COLUMNS
     )
     output_columns = ", ".join(_quote_identifier(column) for column in columns)
@@ -1147,7 +1147,7 @@ def _insert_industrial_tabular_rows(
 
 
 def _dynamic_value(text: Any, json_value: Any) -> str | None:
-    if text is not None and str(text) != "":
+    if text is not None:
         return str(text)
     if json_value is None or str(json_value) == "":
         return None
@@ -1224,3 +1224,15 @@ def _create_tabular_indexes(connection, columns: tuple[str, ...]) -> None:
 
 
 __all__ = ["IndustrialCacheLoadCanceled", "load_industrial_cache_tabular_result"]
+
+
+def _view_expression(column, expression):
+    # The timestamp column has TEXT affinity. Recover numeric source cells so
+    # the shared date evaluator can distinguish 20260215 from "20260215".
+    if column != "process_datetime":
+        return expression
+    return """CASE WHEN json_valid(records.raw_record_json) THEN
+        CASE WHEN json_type(records.raw_record_json, '$.process_timestamp') IN ('integer', 'real')
+             THEN json_extract(records.raw_record_json, '$.process_timestamp')
+             ELSE records.process_timestamp END
+        ELSE records.process_timestamp END"""

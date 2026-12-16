@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.industrial_approval import approved_cache_sources
+
 from metroliza.shared.safe_bugreport import BugReportAction, SafeBugReportRecorder
 
 
@@ -125,7 +127,9 @@ def test_industrial_batch_cancel_uses_worker_result_and_skipped_work(
             self.running = False
 
     monkeypatch.setattr(module, "IndustrialOznakSyncThread", Worker)
-    dialog = module.IndustrialSyncDialog(db_file=database, report_db_file=None)
+    dialog = module.IndustrialSyncDialog(
+        db_file=database, report_db_file=None, config_path=approved_cache_sources(tmp_path, database),
+    )
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("synthetic-secret")
     dialog.select_all_sources()
@@ -270,7 +274,9 @@ def test_batch_cancel_after_result_before_thread_stop_records_known_batch_outcom
             self.running = False
 
     monkeypatch.setattr(module, "IndustrialOznakSyncThread", Worker)
-    dialog = module.IndustrialSyncDialog(db_file=database, report_db_file=None)
+    dialog = module.IndustrialSyncDialog(
+        db_file=database, report_db_file=None, config_path=approved_cache_sources(tmp_path, database),
+    )
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("synthetic-secret")
     dialog.select_all_sources()
@@ -352,7 +358,9 @@ def test_batch_cancel_after_worker_stops_preserves_known_result(
             self.running = False
 
     monkeypatch.setattr(module, "IndustrialOznakSyncThread", Worker)
-    dialog = module.IndustrialSyncDialog(db_file=database, report_db_file=None)
+    dialog = module.IndustrialSyncDialog(
+        db_file=database, report_db_file=None, config_path=approved_cache_sources(tmp_path, database),
+    )
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("synthetic-secret")
     dialog.select_all_sources()
@@ -445,7 +453,9 @@ def test_batch_terminal_matrix_preserves_known_result_and_current_uncertainty(
             self.running = False
 
     monkeypatch.setattr(module, "IndustrialOznakSyncThread", Worker)
-    dialog = module.IndustrialSyncDialog(db_file=database, report_db_file=None)
+    dialog = module.IndustrialSyncDialog(
+        db_file=database, report_db_file=None, config_path=approved_cache_sources(tmp_path, database),
+    )
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("synthetic-secret")
     dialog.select_all_sources()
@@ -559,7 +569,9 @@ def test_batch_unknown_previous_combines_with_current_outcome(
             self.running = False
 
     monkeypatch.setattr(module, "IndustrialOznakSyncThread", Worker)
-    dialog = module.IndustrialSyncDialog(db_file=database, report_db_file=None)
+    dialog = module.IndustrialSyncDialog(
+        db_file=database, report_db_file=None, config_path=approved_cache_sources(tmp_path, database),
+    )
     dialog.username_edit.setText("operator")
     dialog.password_edit.setText("synthetic-secret")
     dialog.select_all_sources()

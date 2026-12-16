@@ -38,6 +38,8 @@ If you are new to the app, start here:
 9. [Export grouping](export_grouping.md) — create groups for grouped reporting and dashboard analysis.
 10. [Group Analysis guide](group_analysis/README.md) — learn how to read grouped statistical output.
 
+For local automation from a source environment, see [Watched folders and scheduled Reports jobs](local_jobs.md).
+
 If you are using CSV Summary instead of the database workflow, jump to [CSV Summary](csv_summary.md).
 
 If a supplier sends a report layout Metroliza does not recognize, use

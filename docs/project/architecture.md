@@ -185,6 +185,27 @@ the outcome for Desktop. It calls the same batch function. The synthetic CMM fix
 exercises parsing and SQLite persistence in serial and two-stage threaded execution,
 with Qt imports blocked.
 
+The [local job adapter](../user_manual/local_jobs.md) is the `job` subcommand of
+`metroliza.app.cli`. Polls execute once. Inspection reads snapshots without
+creating state. Initialization publishes the queue and controls together.
+Short sharing violations during checkpoint reads and replacement receive bounded
+retries. A short control lock allows pause and cancellation during a job.
+The runner then holds separate per-output and per-store locks in that order.
+It checkpoints the discovered queue before processing and marks an item in
+progress before calling the shared batch with built-in CMM, light metadata
+and preserve-existing policy. Recovery consults committed Reports fingerprints,
+including when a queued source is no longer available. Artifact publication is
+create-only. The runner saves the final manifest in the checkpoint before
+publishing it and clears the active run only afterwards. A replay can therefore
+reuse byte-identical complete output. Dismissal records a terminal item and
+its removal together, independently of discovery and queue capacity.
+The job and `analyze-reports-db` share `analyze_reports_database` and the
+single-report fingerprint preset. Only the job adapter supplies a typed selection
+under the store lock for WAL-aware reads. File-based requests still require a
+closed snapshot. Optional #949 receipts link to mandatory job manifests.
+See [synthetic recovery and control tests](../../tests/test_local_jobs.py) and
+[queue, locking and analysis parity tests](../../tests/test_local_job_review.py).
+
 ### 4.3 Report query, filtering, and grouping
 
 1. UI collects user choices and constructs typed filter/group contracts.
@@ -249,6 +270,33 @@ bounded internal modules without changing DOM/storage contracts or requiring a f
 4. Production fetching is bounded and cache-first. Live source failures do not invalidate already
    saved rows without an explicit all-or-nothing contract.
 5. Dynamic fields remain available through filtering, grouping, dashboard, and export contracts.
+
+#### Industrial cache boundaries (#940)
+
+* `industrial_source_config` records approval as a YAML comment containing the
+  SHA-256 of the sorted safe YAML mapping of one alias and its complete entry.
+  It preserves the Oznak mapping shape. Missing or stale approval and explicit
+  false flags disable live use. This assumes trusted local configuration and
+  database writers. The digest provides change detection only. Access, live
+  export, queued fetch and realtime polling require the matching enabled
+  YAML entry at dispatch. Repository-only profiles need explicit approval.
+  Sync also checks the enabled database record. Status refresh skips unchanged
+  profiles to preserve prepared filter revisions across read-only refreshes.
+* Oznak receives per-connect and per-query timeouts. Row budgets and cancellation
+  span the fetch. Mapping and local staging do not consume the next query timeout.
+  The manual UI accepts up to 3,600 seconds, realtime up to 86,400 seconds
+  within the configured polling interval.
+* Oznak guided predicates are SQL acquisition constraints. MySQL and MSSQL
+  cannot promise #931 Unicode, blank and invalid-value semantics. Reject typed
+  documents at this boundary. Apply them to the scoped SQLite view through
+  `tabular_typed_filter` and the shared evaluator. The main database and WAL
+  revisions bind preview to execution. The view owner removes the view,
+  leaving the source database intact.
+* New standalone targets carry `app_schema.industrial_cache_only=1` through
+  SQLite backup. Bootstrap omits the two report-link tables and their indexes
+  while there is no report schema. Legacy and paired databases retain their
+  existing schema. See the [operator procedure](../user_manual/industrial_data.md)
+  and [offline acceptance checks](../../tests/test_industrial_acceptance_940.py).
 
 ### 4.7 Realtime monitoring
 

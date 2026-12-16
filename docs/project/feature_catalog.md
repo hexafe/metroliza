@@ -108,7 +108,7 @@ Its source/native test evidence does not establish packaged or operational accep
 | Capability | Issue | Current maturity | Target phase | Strict prerequisites |
 |---|---:|---|---|---|
 | Supported headless CLI for preflight, import, analysis, export, replay, and validation | [#942](https://github.com/hexafe/metroliza/issues/942) | Planned / partial scripts | 5 | #912, #916, #926, #927, #935, #936, #937 |
-| Watched folders and scheduled local analysis jobs with quarantine and run manifests | [#943](https://github.com/hexafe/metroliza/issues/943) | Planned | 5 | #942, #926, #927, #935, #944, #949 |
+| Watched folders and scheduled local analysis jobs with quarantine and run manifests | [#943](https://github.com/hexafe/metroliza/issues/943) | [Local CMM preset, source CLI](../user_manual/local_jobs.md) | 5 | #942, #926, #927, #935, #944, #949 |
 | Safe diagnostic foundation and supervised local incidents for support | [#944](https://github.com/hexafe/metroliza/issues/944) | Partial foundation; supervised V1 implemented in #1046, qualification pending | 1 and 5 | #917, #920 |
 | Analysis run history, provenance, artifact hashes, and reproducibility manifest | [#949](https://github.com/hexafe/metroliza/issues/949) | Partial / planned | 5 | #917, #926, #935, #942, #944 |
 | Contextual onboarding, local manuals, disabled-state explanations, and troubleshooting | [#955](https://github.com/hexafe/metroliza/issues/955) | Partial | 7 | #945, #944, #902, #920 |

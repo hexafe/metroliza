@@ -1580,7 +1580,7 @@ class RealtimeIndustrialMonitoringDialog(QDialog):
         if timer_active:
             self._advance_poll_due_times(configs)
         poll_thread = RealtimeMonitorPollThread(
-            db_file=self.db_file, configs=configs, **self._worker_connection_options(),
+            db_file=self.db_file, configs=configs, config_path=self.config_path, **self._worker_connection_options(),
         )
         self.poll_thread = poll_thread
         poll_thread.update_label.connect(lambda text: self._set_poll_status(text, "info"))
