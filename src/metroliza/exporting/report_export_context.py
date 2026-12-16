@@ -48,6 +48,7 @@ def _grouping_description(request: ExportRequest) -> str:
 def export_settings(request: ExportRequest) -> dict[str, str | int | bool]:
     """Display-only settings. The exact filter query remains the data authority."""
     options = request.options
+    analysis = options.analysis
     count = len(request.approved_report_ids or request.approved_source_digests)
     return {
         "Report scope": f"{count:,} approved imported reports" if count else "Selected database",
@@ -55,14 +56,14 @@ def export_settings(request: ExportRequest) -> dict[str, str | int | bool]:
         "Grouping": _grouping_description(request),
         "Preset": get_export_preset_label(options.preset),
         "Target": _TARGET_LABELS[options.export_target],
-        "Chart type": options.export_type.title(),
-        "Sort by": "Date" if options.sorting_parameter == "date" else "Sample number",
-        "Extended plots": options.generate_summary_sheet,
+        "Chart type": analysis.export_type.title(),
+        "Sort by": "Date" if analysis.sorting_parameter == "date" else "Sample number",
+        "Extended plots": analysis.generate_summary_sheet,
         "HTML dashboard": options.generate_html_dashboard,
-        "Hide OK-only columns": options.hide_ok_results,
-        "Group analysis": options.group_analysis_level.title(),
-        "Violin minimum observations": options.violin_plot_min_samplesize,
-        "Summary Y-axis scale": options.summary_plot_scale,
+        "Hide OK-only columns": analysis.hide_ok_results,
+        "Group analysis": analysis.group_analysis_level.title(),
+        "Violin minimum observations": analysis.violin_plot_min_samplesize,
+        "Summary Y-axis scale": analysis.summary_plot_scale,
     }
 
 

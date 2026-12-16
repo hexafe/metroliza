@@ -16,6 +16,50 @@ if TYPE_CHECKING:
     from metroliza.reports.report_grouping_rules import ReportGroupingPreset
 
 
+class WorkspaceEditTracker:
+    """Track location and preset edits independently of the saved analysis document."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._locations_changed_at = 0
+        self._workspace_dirty = False
+        self._preset_dirty = False
+
+    @property
+    def is_dirty(self) -> bool:
+        return self._workspace_dirty or self._preset_dirty
+
+    @property
+    def preset_dirty(self) -> bool:
+        return self._preset_dirty
+
+    def _locations_edited(self, version: int) -> bool:
+        self._locations_changed_at = version
+        changed = not self._workspace_dirty
+        self._workspace_dirty = True
+        return changed
+
+    def _preset_edited(self, *, stored: bool) -> bool:
+        if stored or self._preset_dirty:
+            return False
+        self._preset_dirty = True
+        return True
+
+    def _locations_saved(self, saved_version: int, current_version: int) -> bool:
+        # A concurrent preset edit advances the version without changing locations.
+        # A later location edit, even a round trip, must survive the old save.
+        if not self._workspace_dirty or not self._locations_changed_at <= saved_version <= current_version:
+            return False
+        self._workspace_dirty = False
+        return True
+
+    def _preset_saved(self, saved: object, current: object) -> bool:
+        if saved is not current or not self._preset_dirty:
+            return False
+        self._preset_dirty = False
+        return True
+
+
 @dataclass(frozen=True)
 class WorkspaceConfiguration:
     page: str = "home"

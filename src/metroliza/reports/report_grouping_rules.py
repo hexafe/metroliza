@@ -12,13 +12,13 @@ from unicodedata import normalize
 from uuid import uuid4
 
 from metroliza.reports.db import sqlite_readonly_connection_scope
-from metroliza.reports.report_query_service import build_grouping_query, build_measurement_export_query
+from metroliza.reports.report_query_service import build_grouping_query, build_measurement_export_query, require_export_columns
 from metroliza.reports.report_typed_filter import (
     ReportTypedViewError, _database_stamp, require_report_typed_view,
 )
 from metroliza.shared.datetime_parsing import parse_datetime_literal
 from metroliza.shared.grouping_contracts import GroupingAssignment, GroupingAssignments
-from metroliza.shared.grouping_filter_core import DataFrameFilterSpec
+from metroliza.shared.grouping_filter_core import DataFrameFilterSpec, normalize_grouping_key
 from metroliza.shared.grouping_labels import DEFAULT_GROUP_LABEL, POPULATION_GROUP_ID, GroupDescriptor
 from metroliza.shared.typed_filter import (
     PandasFilterAdapter, dump_typed_filter, load_typed_filter, parse_typed_filter, FilterField,
@@ -44,6 +44,7 @@ RULE_FIELDS = (
     FilterField("report_date", "date", "Date", "Reports grouping"),
 )
 _SCOPE_COLUMNS = ("REPORT_ID", "REFERENCE", "PART_NAME", "REVISION", "TEMPLATE_VARIANT", "SAMPLE_NUMBER", "DATE")
+GROUPING_COLUMNS = frozenset(_SCOPE_COLUMNS[1:])
 _PREVIEW_COLUMNS = ("report_id", *(rule_field.field_id for rule_field in RULE_FIELDS))
 _REDRAFT = "The report database or export filter changed. Preview grouping rules again."
 _PREVIEW_LIMIT = "The grouping preview took too long. Narrow the export filters or simplify the rules."
@@ -252,6 +253,7 @@ class ReportGroupingSource:
     projection_digest: bytes | None = field(default=None, repr=False)
     assignments: GroupingAssignments = field(default=(), repr=False)
     group_descriptors: tuple[GroupDescriptor, ...] = field(default=(), repr=False)
+    grouping_columns: tuple[str, ...] = field(default=(), kw_only=True)
 
     @classmethod
     def capture(cls, database, filter_query):
@@ -287,7 +289,7 @@ class ReportGroupingSource:
         if digest != self.projection_digest:
             raise ReportGroupingSourceChanged()
 
-    def read_rows(self, *, deadline=None, should_cancel=None):
+    def read_rows(self, *, deadline=None, should_cancel=None, required_columns=()):
         selection = self.filter_query or build_measurement_export_query()
         if deadline is None:
             deadline = monotonic() + PREVIEW_SECONDS
@@ -299,6 +301,8 @@ class ReportGroupingSource:
                 )
                 connection.execute("BEGIN")
                 require_report_typed_view(connection)
+                if required_columns:
+                    require_export_columns(connection, selection, ("REPORT_ID", *required_columns))
                 with closing(connection.execute(build_grouping_query(selection))) as cursor:
                     rows = _project_reports(cursor)
         except ReportTypedViewError as exc:
@@ -330,6 +334,36 @@ def _project_reports(cursor):
             raise ValueError("A report field has an unsupported type or length. Narrow the export filters.")
         rows.append((report_id, *values))
     return rows
+
+
+def column_group_label(key: tuple[str, ...]) -> str:
+    """Encode normalized tuples injectively; retain ordinary one-column labels."""
+    if len(key) == 1:
+        return key[0]
+    return json.dumps(key, ensure_ascii=False, separators=(", ", ": "))
+
+
+def preview_column_grouping(columns: tuple[str, ...], source: ReportGroupingSource, *, sort_columns=()) -> ReportGroupingSource:
+    """Bind the same column keys as Reports recipes to the checked export projection."""
+    if not columns or not GROUPING_COLUMNS.issuperset(columns) or len(set(columns)) != len(columns):
+        raise ValueError("Choose distinct supported Reports grouping columns.")
+    positions = tuple(_SCOPE_COLUMNS.index(column) for column in columns)
+    rows = source.read_rows(required_columns=(*columns, *sort_columns))
+    if not rows:
+        raise ValueError("The current export filters select no reports.")
+    assignments = []
+    groups = {}
+    for row in sorted(rows):
+        key = normalize_grouping_key(columns, (row[position] for position in positions))
+        label = column_group_label(key)
+        if label not in groups:
+            if len(groups) == MAX_GROUPS:
+                raise ValueError(f"These columns produce more than {MAX_GROUPS} groups. Narrow the export filters.")
+            identity = sha256(json.dumps((columns, key)).encode()).hexdigest()[:32]
+            groups[label] = GroupDescriptor(identity, label, None, "rule")
+        assignments.append(GroupingAssignment(report_id=row[0], group=label))
+    return replace(source, projection_digest=_projection_digest(rows), assignments=tuple(assignments),
+                   group_descriptors=tuple(groups.values()), grouping_columns=columns)
 
 
 def _projection_digest(rows):

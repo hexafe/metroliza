@@ -13,9 +13,16 @@ class TestExportDialogLayout(unittest.TestCase):
         env["QT_QPA_PLATFORM"] = "offscreen"
         env["QT_STYLE_OVERRIDE"] = "Fusion"
 
+        # These child processes own Qt and run outside pytest's session fixture.
+        # A JSON result alone cannot establish that the application was released.
+        probe = textwrap.dedent(script) + textwrap.dedent("""
+            from metroliza.app.qt_teardown import shutdown_qt
+            if not shutdown_qt(app):
+                raise RuntimeError("Could not release the layout probe's QApplication")
+        """)
         try:
             result = subprocess.run(
-                [sys.executable, "-c", textwrap.dedent(script)],
+                [sys.executable, "-c", probe],
                 cwd=Path(__file__).resolve().parents[1],
                 env=env,
                 capture_output=True,
@@ -46,7 +53,7 @@ class TestExportDialogLayout(unittest.TestCase):
         payload = self._run_probe(
             """
             import json
-            from PyQt6.QtWidgets import QApplication
+            from metroliza.app.bootstrap import get_or_create_qapplication
             from metroliza.ui.shortcuts import plain_text
             import metroliza.ui.export_dialog as export_dialog_module
             from metroliza.ui.export_dialog import ExportDialog
@@ -55,7 +62,7 @@ class TestExportDialogLayout(unittest.TestCase):
             ExportDialog._save_dialog_config = lambda self: None
             export_dialog_module.load_dashboard_visual_settings = lambda: {"preset": "auto"}
 
-            app = QApplication.instance() or QApplication([])
+            app = get_or_create_qapplication()
             dialog = ExportDialog(parent=None, db_file="")
             dialog.violin_plot_min_samplesize.setText("1")
             dialog.summary_plot_scale.setText("-5")
@@ -137,15 +144,15 @@ class TestExportDialogLayout(unittest.TestCase):
         payload = self._run_probe(
             """
             import json
-            from PyQt6.QtWidgets import QApplication
             import metroliza.ui.export_dialog as export_dialog_module
             from metroliza.ui.export_dialog import ExportDialog
+            from metroliza.app.bootstrap import get_or_create_qapplication
 
             ExportDialog._load_dialog_config = lambda self: {'selected_preset': 'fast_diagnostics'}
             ExportDialog._save_dialog_config = lambda self: None
             export_dialog_module.load_dashboard_visual_settings = lambda: {"preset": "auto"}
 
-            app = QApplication.instance() or QApplication([])
+            app = get_or_create_qapplication()
             long_db = '/synthetic/metroliza/very/' + '/'.join(['deeply_nested_directory_name'] * 6) + '/measurement_database_name_with_really_long_identifier.db'
             long_xlsx = long_db.replace('.db', '.xlsx')
 
@@ -183,15 +190,15 @@ class TestExportDialogLayout(unittest.TestCase):
         payload = self._run_probe(
             """
             import json
-            from PyQt6.QtWidgets import QApplication
             import metroliza.ui.export_dialog as export_dialog_module
             from metroliza.ui.export_dialog import ExportDialog
+            from metroliza.app.bootstrap import get_or_create_qapplication
 
             ExportDialog._load_dialog_config = lambda self: {'selected_preset': 'html_dashboard_only'}
             ExportDialog._save_dialog_config = lambda self: None
             export_dialog_module.load_dashboard_visual_settings = lambda: {"preset": "auto"}
 
-            app = QApplication.instance() or QApplication([])
+            app = get_or_create_qapplication()
             dialog = ExportDialog(parent=None, db_file='/tmp/source.db')
             dialog.excel_file = '/tmp/source.xlsx'
             dialog._sync_html_dashboard_only_state()
@@ -234,9 +241,10 @@ class TestExportDialogLayout(unittest.TestCase):
             import json
             import sys
             import types
-            from PyQt6.QtWidgets import QApplication, QDialog
+            from PyQt6.QtWidgets import QDialog
             import metroliza.ui.export_dialog as export_dialog_module
             from metroliza.ui.export_dialog import ExportDialog
+            from metroliza.app.bootstrap import get_or_create_qapplication
 
             ExportDialog._load_dialog_config = lambda self: {'selected_preset': 'fast_diagnostics'}
             ExportDialog._save_dialog_config = lambda self: None
@@ -262,7 +270,7 @@ class TestExportDialogLayout(unittest.TestCase):
             )
             sys.modules["metroliza.ui.dashboard_visual_options_dialog"] = fake_module
 
-            app = QApplication.instance() or QApplication([])
+            app = get_or_create_qapplication()
             dialog = ExportDialog(parent=None, db_file="")
             dialog.generate_html_dashboard_checkbox.setChecked(True)
             dialog.show()

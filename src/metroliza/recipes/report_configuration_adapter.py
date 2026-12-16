@@ -20,6 +20,7 @@ from metroliza.recipes.contracts import (
 )
 from metroliza.recipes.storage import StoredRecipe
 from metroliza.reports.db import sqlite_query_only_connection_scope
+from metroliza.reports.report_grouping_rules import GROUPING_COLUMNS, column_group_label as _group_label
 from metroliza.reports.report_query_service import (
     build_grouping_query, build_measurement_export_query, build_measurement_filter_query,
     restrict_to_approved_report_sources, sqlite_approved_report_export_scope,
@@ -27,7 +28,6 @@ from metroliza.reports.report_query_service import (
 from metroliza.shared.filter_state import REPORT_FILTER_FIELDS, FilterState, decode_filter_state, summarize_filter_state
 from metroliza.tabular.contracts import GroupingAssignment
 
-GROUPING_COLUMNS = frozenset({"REFERENCE", "PART_NAME", "REVISION", "TEMPLATE_VARIANT", "DATE", "SAMPLE_NUMBER"})
 MAX_GROUPING_REPORTS = 100_000
 _OPTION_FIELDS = {f.name for f in fields(ExportOptions)}
 _BASELINE_FIELD = "baseline_comparison"
@@ -143,13 +143,6 @@ def validate_report_configuration(plan: ResolvedRunPlan):
 
         return resolve_report_baseline(plan, configuration[_BASELINE_FIELD])
     return None
-
-
-def _group_label(key: tuple[str, ...]) -> str:
-    """Encode normalized tuples injectively; retain ordinary one-column labels."""
-    if len(key) == 1:
-        return key[0]
-    return json.dumps(key, ensure_ascii=False, separators=(", ", ": "))
 
 
 def _grouping(plan: ResolvedRunPlan, query: str, *, existing_identity=None, source_digests=()):

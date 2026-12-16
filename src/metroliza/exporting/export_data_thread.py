@@ -14,6 +14,7 @@ import textwrap
 import statistics
 import math
 from collections import OrderedDict
+from dataclasses import replace
 from datetime import date, datetime
 from functools import lru_cache
 from io import BytesIO
@@ -3649,6 +3650,66 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
     canceled = pyqtSignal()
     error_occurred = pyqtSignal(str)
 
+    @property
+    def analysis(self):
+        """Settings used for standalone HTML, XLSX and the workbook converted by Google."""
+        return self._export_scope_request.options.analysis
+
+    @property
+    def _summary_render_options(self):
+        return self._export_scope_request.options
+
+    @property
+    def selected_export_type(self):
+        """Return the preset chart choice for legacy worker consumers."""
+        return self.analysis.export_type
+
+    @property
+    def selected_sorting_parameter(self):
+        """Return the report row order requested by the preset."""
+        return self.analysis.sorting_parameter
+
+    @property
+    def include_industrial_context(self):
+        """Return whether to enrich the Reports selection with local context."""
+        return self.analysis.include_industrial_context
+
+    @property
+    def group_analysis_level(self):
+        """Return the requested grouping analysis level."""
+        return self.analysis.group_analysis_level
+
+    @property
+    def group_analysis_scope(self):
+        """Return the requested grouping scope before automatic resolution."""
+        return self.analysis.group_analysis_scope
+
+    @property
+    def summary_plot_scale(self):
+        """Return the preset summary chart scale."""
+        return self.analysis.summary_plot_scale
+
+    @property
+    def hide_ok_results(self):
+        """Return the workbook visibility choice for OK-only columns."""
+        return self.analysis.hide_ok_results
+
+    @property
+    def generate_summary_sheet(self):
+        """Return the shared Extended plots choice."""
+        return self.analysis.generate_summary_sheet
+
+    @property
+    def violin_plot_min_samplesize(self):
+        """Return the distribution chart sample threshold."""
+        return self.analysis.violin_plot_min_samplesize
+
+    @violin_plot_min_samplesize.setter
+    def violin_plot_min_samplesize(self, value):
+        """Keep legacy pre-render adjustments in sync with scope and spawned workers."""
+        options = replace(self._summary_render_options, violin_plot_min_samplesize=value)
+        self._export_scope_request = replace(self._export_scope_request, options=options)
+
     def __init__(self, export_request: ExportRequest):
 
         super().__init__()
@@ -3660,7 +3721,6 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         self._grouping_rule_source = validated_request.grouping_rule_source
         self.replace_outputs = validated_request.replace_outputs
         self.copy_output_from = getattr(validated_request, "copy_output_from", None)
-        self._summary_render_options = validated_request.options
         self.db_file = validated_request.paths.db_file
         self.excel_file = validated_request.paths.excel_file
         self.html_dashboard_file = (
@@ -3673,7 +3733,6 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         )
         self._primary_output_file = self.excel_file or self.html_dashboard_file
 
-        self.include_industrial_context = validated_request.options.include_industrial_context
         default_filter_query = build_measurement_export_query(
             include_industrial_context=self.include_industrial_context
         )
@@ -3689,15 +3748,9 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             else selected_filter_query or default_filter_query
         )
         self.df_for_grouping = validated_request.grouping_df
-        self.selected_export_type = validated_request.options.export_type
         self.export_target = validated_request.options.export_target
         self.backend_target = validated_request.options.backend_target
         self._active_backend = None
-        self.selected_sorting_parameter = validated_request.options.sorting_parameter
-        self.violin_plot_min_samplesize = validated_request.options.violin_plot_min_samplesize
-        self.summary_plot_scale = validated_request.options.summary_plot_scale
-        self.hide_ok_results = validated_request.options.hide_ok_results
-        self.generate_summary_sheet = validated_request.options.generate_summary_sheet
         self.generate_html_dashboard = validated_request.options.generate_html_dashboard
         self.dashboard_visual_settings = dict(
             validated_request.options.dashboard_visual_settings or {}
@@ -3708,8 +3761,6 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         self.allow_non_essential_chart_skipping = validated_request.options.allow_non_essential_chart_skipping
         self.chart_worker_count = validated_request.options.chart_worker_count
         self.chart_worker_queue_size = validated_request.options.chart_worker_queue_size
-        self.group_analysis_level = validated_request.options.group_analysis_level
-        self.group_analysis_scope = validated_request.options.group_analysis_scope
         self.export_canceled = False
         self._cancel_signal_emitted = False
         self.export_run_result = None
@@ -3738,8 +3789,8 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
                 validated_request.options.generate_html_dashboard
                 or validated_request.options.export_target == "html_dashboard"
             ),
-            "summary_sheet_requested": bool(validated_request.options.generate_summary_sheet),
-            "group_analysis_requested": validated_request.options.group_analysis_level != 'off',
+            "summary_sheet_requested": self.generate_summary_sheet,
+            "group_analysis_requested": self.group_analysis_level != 'off',
             "group_analysis_warnings": [],
             "group_analysis_diagnostics": [],
             "html_dashboard_plotly_spec_count": 0,

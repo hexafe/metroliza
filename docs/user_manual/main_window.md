@@ -371,6 +371,11 @@ for the current database. **Help** provides manuals, release notes and support a
 
 ## Move or copy a saved Reports workspace
 
+An asterisk next to **File → Save workspace…** marks changes to the report
+folder or database location. Export tracks changes to preset options separately
+with an asterisk next to **Save options as…**. Opening or saving a workspace
+leaves these options unsaved. Use **Save options as…** to keep them in a named profile.
+
 Use **File → Save workspace…** to save the Reports source and database locations,
 the current page, and any Reports grouping rule draft. For the whole Reports database,
 you can save an **Axis** selection or **Only NOK measurements** as the sole applied filter.
