@@ -1142,10 +1142,14 @@ class MainWindow(QMainWindow):
     def setup_buttons_layout(self):
         """Compose primary workspaces around one persistent report owner."""
         self.layout.addWidget(self.workspace_notice_label)
-        self.layout.addWidget(self.database_change_label)
         self.navigation_combo = WorkspaceNavigationCombo()
         self.navigation_combo.setAccessibleName("Metroliza workspace navigation")
-        self.layout.addWidget(self.navigation_combo)
+        # Share the compact navigation row so a database switch leaves room
+        # for the planner's details or outcome. Longer notices can still wrap.
+        navigation_row = QHBoxLayout()
+        navigation_row.addWidget(self.navigation_combo)
+        navigation_row.addWidget(self.database_change_label, 1)
+        self.layout.addLayout(navigation_row)
         shell_row = QHBoxLayout()
         shell_row.setContentsMargins(0, 0, 0, 0)
         shell_row.setSpacing(8)
