@@ -190,6 +190,7 @@ class _ExportPresetFlowStubCase(unittest.TestCase):
         sys.modules['PyQt6.QtCore'] = qtcore_stub
 
         qtgui_stub = types.ModuleType('PyQt6.QtGui')
+        qtgui_stub.QAction = object
         qtgui_stub.QImageReader = object
         qtgui_stub.QMovie = object
 

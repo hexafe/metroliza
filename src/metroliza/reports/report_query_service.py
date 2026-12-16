@@ -117,7 +117,7 @@ INDUSTRIAL_EXPORT_COLUMNS = (
 )
 
 
-def _normalize_sql_query(query):
+def _normalize_sql_query(query: object) -> str:
     if not isinstance(query, str):
         return ""
 
@@ -747,3 +747,31 @@ def _unfiltered_distinct_source(column_name, source_view):
             "JOIN source_files AS sf ON sf.id = pr.source_file_id"
         )
     return quote_identifier(source_view)
+
+
+def group_measurement_query(selection: str) -> str:
+    """Freeze private evidence together with the canonical Reports selection.
+
+    Keep arbitrary legacy projections intact. Only the application measurement
+    builders guarantee the two local IDs used by the joins. Each lookup is
+    one-to-zero/one, preserving the selected rows even when evidence is absent.
+    """
+    if not any(columns in selection for columns in (
+        _MEASUREMENT_EXPORT_SELECT_FROM_VIEW, _MEASUREMENT_EXPORT_SELECT_FROM_SCOPE,
+    )):
+        return selection
+    return " ".join((
+        """SELECT selected.*, source.sha256 AS SOURCE_IDENTITY,
+            CASE WHEN json_valid(measurement.raw_measurement_json) THEN
+                CASE WHEN json_type(measurement.raw_measurement_json, '$.source_unit') = 'text'
+                    THEN json_extract(measurement.raw_measurement_json, '$.source_unit')
+                END
+            END AS SOURCE_UNIT
+        FROM (""",
+        _normalize_sql_query(selection),
+        """) AS selected
+        LEFT JOIN main.report_measurements AS measurement
+            ON measurement.id = selected.MEASUREMENT_ID AND measurement.report_id = selected.REPORT_ID
+        LEFT JOIN main.parsed_reports AS report ON report.id = measurement.report_id
+        LEFT JOIN main.source_files AS source ON source.id = report.source_file_id""",
+    ))

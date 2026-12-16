@@ -16,27 +16,15 @@ from metroliza.analytics.distribution_fit_service import (
     fit_measurement_distribution_batch as _fit_measurement_distribution_batch,
     measurement_fingerprint,
 )
+from metroliza.analytics.group_analysis_result import (
+    DEFAULT_DISTRIBUTION_FIT_POLICY as DEFAULT_DISTRIBUTION_FIT_POLICY,
+    resolve_distribution_fit_policy,
+)
 from metroliza.shared.capability_provenance import limit_fit_quality_for_sample
 
 # Backward-compatible module attribute for patch-based tests/callers.
 fit_measurement_distribution = _fit_measurement_distribution
 fit_measurement_distribution_batch = _fit_measurement_distribution_batch
-
-
-DEFAULT_DISTRIBUTION_FIT_POLICY = {
-    'mode': 'always',
-    'max_fit_samples_per_metric': None,
-}
-
-
-def resolve_distribution_fit_policy(policy=None):
-    resolved = dict(DEFAULT_DISTRIBUTION_FIT_POLICY)
-    if policy:
-        resolved.update(policy)
-    resolved['mode'] = str(resolved.get('mode') or 'always').strip().lower()
-    max_fit_samples = resolved.get('max_fit_samples_per_metric')
-    resolved['max_fit_samples_per_metric'] = int(max_fit_samples) if max_fit_samples not in {None, ''} else None
-    return resolved
 
 
 def should_profile_distribution_fits(*, grouped_numeric, policy=None):
