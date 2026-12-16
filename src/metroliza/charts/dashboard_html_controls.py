@@ -2075,11 +2075,19 @@ def render_dashboard_visual_runtime_js(
         return false;
       }};
 
-      const accentColor = (color, statLabel) => {{
+      const accentColor = (color, statLabel, configuredGlobal) => {{
         const factors = {{ min: 0.78, q1: 0.90, median: 1.0, mean: 1.14, q3: 1.24, max: 1.36 }};
-        const [red, green, blue] = hexToRgb(color);
-        const [hue, saturation, lightness] = rgbToHsl(red, green, blue);
         const factor = factors[String(statLabel || '').toLowerCase()] || 1;
+        const rgb = hexToRgb(color);
+        if (configuredGlobal) {{
+          // Match the desktop's _accent_color channel mix and round half to even.
+          return rgbToHex(...rgb.map(channel => {{
+            const value = factor < 1 ? channel * factor : channel + (255 - channel) * (factor - 1);
+            const lower = Math.floor(value);
+            return value - lower === 0.5 && lower % 2 === 0 ? lower : Math.round(value);
+          }}));
+        }}
+        const [hue, saturation, lightness] = rgbToHsl(...rgb);
         return rgbToHex(...hslToRgb(hue, saturation, Math.max(0.18, Math.min(0.82, lightness * factor))));
       }};
 
@@ -2142,12 +2150,14 @@ def render_dashboard_visual_runtime_js(
           if (stat) {{
             const groupLabel = stat.group || (labels.length === 1 ? labels[0] : '');
             const override = statOverrides[statOverrideKey(groupLabel, stat.stat)] || statOverrides[normalizeLabelKey(stat.stat)] || {{}};
-            let color = normalizeColor(settings.stat_lines.global_color, traceColor(trace));
+            const globalColor = normalizeColor(settings.stat_lines.global_color, null);
+            let baseColor = traceColor(trace);
             if (settings.stat_lines.opacity === 1) trace.opacity = 1;
             if (settings.stat_lines && settings.stat_lines.accent_by_stat) {{
-              trace.meta = Object.assign({{dashboard_stat_base_color: color}}, trace.meta || {{}});
-              color = trace.meta.dashboard_stat_base_color;
+              trace.meta = Object.assign({{dashboard_stat_base_color: baseColor}}, trace.meta || {{}});
+              baseColor = trace.meta.dashboard_stat_base_color;
             }}
+            let color = globalColor || baseColor;
             if (groupLabel) {{
               const groupIndex = labels.findIndex((item) => normalizeLabelKey(item) === normalizeLabelKey(groupLabel));
               const labelIndex = paletteIndexForLabel(
@@ -2159,7 +2169,7 @@ def render_dashboard_visual_runtime_js(
               color = palette[labelIndex % Math.max(1, palette.length)] || color;
             }}
             if (color && !override.color && settings.stat_lines && settings.stat_lines.accent_by_stat) {{
-              color = accentColor(color, stat.stat);
+              color = accentColor(color, stat.stat, !groupLabel && Boolean(globalColor));
             }}
             if (override.color) color = override.color;
             trace.line = Object.assign({{}}, trace.line || {{}});

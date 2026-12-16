@@ -1,11 +1,14 @@
 """Desktop edits must start with the presentation shown on the light preview canvas."""
 
 from copy import deepcopy
+from html import unescape
+import json
 
 import pytest
 
 from metroliza.charts import dashboard_visual_options as visuals
 from metroliza.charts.dashboard_plotly_visuals import apply_dashboard_visual_settings
+from tests.dashboard_runtime import _page, _runtime
 
 
 @pytest.fixture
@@ -84,6 +87,44 @@ def _export(settings):
         visual_settings=visuals.dashboard_visual_settings_to_plotly_settings(settings),
         theme="light",
     )
+
+
+@pytest.mark.parametrize("kind", ["reports", "csv"])
+def test_offline_global_stat_accent_keeps_desktop_color(dialog, kind):
+    dialog.preset_combo.setCurrentIndex(dialog.preset_combo.findData("custom"))
+    dialog.stat_accent_combo.setCurrentIndex(dialog.stat_accent_combo.findData("accent"))
+    settings = dialog.visual_settings()
+    assert settings["recipe"] == "custom"
+    assert settings["stat_lines"]["accent_by_stat"]
+    assert settings["stat_lines"]["global_color"] == "#344250"
+    chart = _export(settings)
+    mean = next(trace for trace in chart["data"] if trace["name"] == "Mean=3")
+    assert mean["meta"]["dashboard_stat_base_color"] == "#eeeeee"
+    assert mean["line"]["color"] == "#505C68"
+
+    page = _page(kind, chart, visual_settings=settings)
+    if kind == "reports":
+        embedded = json.loads(unescape(page.split('data-plotly-spec-light="', 1)[1].split('"', 1)[0]))
+    else:
+        payload = page.split('id="production-dashboard-charts" type="application/json">', 1)[1]
+        embedded = json.loads(payload.split("</script>", 1)[0])[0]["plotly_spec"]
+    result = _runtime(
+        """
+        initializeDashboardVisualControls();
+        const chart = CHART;
+        const meanColor = () => applyDashboardVisualsToPlotlySpec(chart).data
+          .find(trace => trace.name === 'Mean=3').line.color;
+        const once = meanColor(), twice = meanColor();
+        delete dashboardVisualState.stat_lines.global_color;
+        const fallback = meanColor();
+        output({once, twice, fallback});
+        """.replace("CHART", json.dumps(embedded)),
+        page=page,
+    )
+    assert result["fallback"] == "#d1d1d1"
+    assert result["once"] != result["fallback"]
+    assert result["once"].lower() == mean["line"]["color"].lower()
+    assert result["twice"] == result["once"]
 
 
 def test_reference_width_edit_preserves_resolved_line_colors(dialog):

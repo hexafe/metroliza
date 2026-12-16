@@ -28,7 +28,7 @@ def _recipe(name="colorblind_distinct"):
     )
 
 
-def _page(kind, spec, *, scope="station 1", groups=None, generated_at=""):
+def _page(kind, spec, *, scope="station 1", groups=None, generated_at="", visual_settings=None):
     chart = {"id": "metric", "title": "Width", "plotly_spec": spec}
     if kind == "csv":
         return csv._render_dashboard_html(
@@ -41,6 +41,7 @@ def _page(kind, spec, *, scope="station 1", groups=None, generated_at=""):
                 "groupstats": groups or {},
             },
             asset_directory_name="assets",
+            dashboard_visual_settings=visual_settings,
         )
     return reports_html(
         {
@@ -49,7 +50,8 @@ def _page(kind, spec, *, scope="station 1", groups=None, generated_at=""):
             "group_analysis": groups or {},
             "plotly_js_path": "assets/plotly.js",
             "report_scope": {"Filters": scope},
-        }
+        },
+        dashboard_visual_settings=visual_settings,
     )
 
 
