@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
+import statistics
 from pathlib import Path
 from typing import Any
 
@@ -144,6 +146,48 @@ def _analytics_workbook_dataframe(dataframe: pd.DataFrame, *, include_raw_data: 
     return dataframe.drop(columns=["raw_record_json"], errors="ignore").copy()
 
 
+def workbook_metric_statistics(series: pd.Series) -> dict[str, int | float | None]:
+    """Summarize the same finite sample for both Metrics sheets."""
+    import numpy as np
+
+    numeric = pd.to_numeric(series, errors="coerce").to_numpy(dtype=float, na_value=np.nan)
+    values = numeric[np.isfinite(numeric)]
+    n = len(values)
+    if not n:
+        return dict(n=0, mean=None, median=None, std=None, min=None, max=None)
+
+    low, high = float(values.min()), float(values.max())
+    if low == high:
+        return dict(n=n, mean=low, median=low, std=0.0 if n > 1 else None, min=low, max=high)
+
+    # Scale by a power of two before squaring. Centering first on an observed
+    # value preserves the spread of adjacent floats even when their mean rounds.
+    exponent = math.frexp(max(abs(low), abs(high)))[1]
+    with np.errstate(under="ignore", over="ignore"):
+        scaled = np.ldexp(values, -exponent)
+        scaled_mean = float(scaled.mean())
+        mean = float(np.ldexp(scaled_mean, exponent))
+        scaled -= scaled[0]
+        spread = float(np.ldexp(scaled.std(ddof=1), exponent))
+    if low < 0 < high:
+        # Opposite signs can cancel and leave a tiny residual that scaling lost.
+        try:
+            mean = math.fsum(values) / n
+        except OverflowError:
+            mean = statistics.mean(map(float, values))
+    elif not math.isfinite(mean):
+        mean = statistics.mean(map(float, values))
+    if not math.isfinite(spread):
+        spread = None
+
+    # Partition only the private finite copy. Average the two middle readings
+    # without overflowing when both are close to the largest finite float.
+    left, right = (n - 1) // 2, n // 2
+    values.partition((left, right))
+    median = statistics.mean((float(values[left]), float(values[right])))
+    return dict(n=n, mean=mean, median=median, std=spread, min=low, max=high)
+
+
 def _metric_summary_dataframe(
     dataframe: pd.DataFrame,
     metric_selection: tuple[ProductionMetricSelection, ...],
@@ -152,18 +196,12 @@ def _metric_summary_dataframe(
     for metric in metric_selection:
         if metric.field_name not in dataframe.columns:
             continue
-        values = pd.to_numeric(dataframe[metric.field_name], errors="coerce").dropna()
         rows.append(
             {
                 "metric": metric.display_label,
                 "field_name": metric.field_name,
                 "source_kind": metric.source_kind,
-                "n": int(values.count()),
-                "mean": float(values.mean()) if not values.empty else None,
-                "median": float(values.median()) if not values.empty else None,
-                "std": float(values.std(ddof=1)) if len(values.index) > 1 else None,
-                "min": float(values.min()) if not values.empty else None,
-                "max": float(values.max()) if not values.empty else None,
+                **workbook_metric_statistics(dataframe[metric.field_name]),
             }
         )
     return pd.DataFrame(rows)
