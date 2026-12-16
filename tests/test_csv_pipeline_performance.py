@@ -445,6 +445,7 @@ def test_benchmark_worker_requires_resource_before_setup(tmp_path):
 def test_small_csv_analytics_preserves_complete_artifacts(tmp_path, monkeypatch):
     """Compare all artifacts and require one shared fit per series/population."""
     import importlib
+    from datetime import datetime
 
     histogram = importlib.import_module("hexafe_plotstats.payloads.histogram")
     original_fit = histogram.fit_distribution
@@ -456,11 +457,19 @@ def test_small_csv_analytics_preserves_complete_artifacts(tmp_path, monkeypatch)
         return result
 
     monkeypatch.setattr(histogram, "fit_distribution", capture_fit)
+    from metroliza.industrial import industrial_analytics_dashboard
     from metroliza.industrial.industrial_analytics_state import (
         ProductionChartSelection, ProductionMetricSelection,
     )
     from metroliza.industrial.industrial_analytics_workflow import run_tabular_file_analytics
 
+    # Point marks bind to the generation time, so compare the same snapshot.
+    class FixedDashboardTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 3, 1, 10, tzinfo=tz)
+
+    monkeypatch.setattr(industrial_analytics_dashboard, "datetime", FixedDashboardTime)
     source = tmp_path / "parity.csv"
     source.write_text("PART,DIM\n" + "".join(
         f"P{i},{value}\n" for i, value in enumerate(

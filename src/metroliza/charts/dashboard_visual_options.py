@@ -14,6 +14,7 @@ from typing import Any
 from io import BytesIO
 
 from metroliza.charts.dashboard_plotly_visuals import apply_dashboard_visual_settings
+from metroliza.charts.dashboard_recipe_contract import apply_recipe_theme
 from metroliza.charts.plotly_stat_helpers import (
     normalize_group_label_key as _normalize_label_key,
     strip_group_count_suffix as _strip_group_count_suffix,
@@ -381,7 +382,7 @@ def dashboard_visual_recipe_settings(
     recipe_id = _choice(recipe, DASHBOARD_VISUAL_RECIPES, "auto")
     baseline = normalize_dashboard_visual_settings(base) if base is not None else default_dashboard_visual_settings()
     if recipe_id == "custom":
-        custom = copy.deepcopy(baseline)
+        custom = _editable_recipe_settings(baseline)
         custom["preset"] = "custom"
         custom["recipe"] = "custom"
         custom["theme_id"] = ""
@@ -399,6 +400,31 @@ def dashboard_visual_recipe_settings(
     output["theme_name"] = ""
     output.update(_visual_recipe_payload(recipe_id))
     return normalize_dashboard_visual_settings(output)
+
+
+def _editable_recipe_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """Freeze the presentation used by the desktop's light preview canvas."""
+    if settings["recipe"] in {"auto", "custom"}:
+        return settings
+    resolved = dashboard_visual_settings_to_plotly_settings(settings)
+    if not resolved:
+        return settings
+    apply_recipe_theme(resolved, "light")
+    series = resolved["series"]
+    return {
+        **settings,
+        "preset": "custom",
+        "recipe": "custom",
+        "palette_preset": "custom",
+        "palette_mode": "fixed",
+        "palette": series["palette"],
+        "distinguish": "always" if series["always_distinguish"] else settings["distinguish"],
+        "population_baseline": series["population_baseline"],
+        "comparison_focus": series["comparison_focus"],
+        "marker_opacity": series["marker_opacity"],
+        "stat_lines": {key: value for key, value in resolved["stat_lines"].items() if key != "overrides"},
+        "reference_lines": resolved["reference_lines"],
+    }
 
 
 def dashboard_visual_color_source(settings: Any) -> str:
@@ -674,17 +700,7 @@ def normalize_dashboard_visual_settings(settings: Any) -> dict[str, Any]:
     normalized["comparison_focus"] = _normalize_comparison_focus(
         settings.get("comparison_focus") or defaults["comparison_focus"]
     )
-    stat_lines = settings.get("stat_lines")
-    if isinstance(stat_lines, Mapping):
-        normalized["stat_lines"] = {
-            "accent_by_stat": bool(stat_lines.get("accent_by_stat", False)),
-            "width": _bounded_float(
-                stat_lines.get("width"),
-                fallback=defaults["stat_lines"]["width"],
-                minimum=0.5,
-                maximum=6.0,
-            ),
-        }
+    _normalize_presentation_lines(settings, normalized)
     normalized["series_overrides"] = _normalize_series_overrides(
         settings.get("series_overrides")
     )
@@ -700,6 +716,24 @@ def normalize_dashboard_visual_settings(settings: Any) -> dict[str, Any]:
     normalized["recipe"] = _recipe_for_settings(settings, normalized)
     normalized["color_source"] = _color_source_for_settings(normalized)
     return normalized
+
+
+def _normalize_presentation_lines(settings: Mapping[str, Any], normalized: dict[str, Any]) -> None:
+    if settings.get("marker_opacity") == 1:
+        normalized["marker_opacity"] = 1
+    stat_lines = settings.get("stat_lines")
+    if not isinstance(stat_lines, Mapping):
+        return
+    lines = normalized["stat_lines"]
+    lines["accent_by_stat"] = bool(stat_lines.get("accent_by_stat", False))
+    lines["width"] = _bounded_float(
+        stat_lines.get("width"), fallback=lines["width"], minimum=0.5, maximum=6.0,
+    )
+    color = _color(stat_lines.get("global_color"), "")
+    if color:
+        lines["global_color"] = color
+    if stat_lines.get("opacity") == 1:
+        lines["opacity"] = 1
 
 
 def dashboard_visual_settings_summary(settings: Any) -> str:
@@ -809,7 +843,7 @@ def dashboard_visual_effective_series_styles(
 ) -> list[dict[str, Any]]:
     """Return display-ordered effective styles for preview series controls."""
 
-    normalized = normalize_dashboard_visual_settings(settings)
+    normalized = _editable_recipe_settings(normalize_dashboard_visual_settings(settings))
     input_labels = [_strip_group_count_suffix(str(label or "")) for label in labels]
     input_labels = [label for label in input_labels if label]
     population = normalized["population_baseline"]
@@ -871,6 +905,7 @@ def dashboard_visual_settings_to_plotly_settings(settings: Any) -> dict[str, Any
         "series": {
             "palette": palette,
             "marker_size": normalized["marker_size"],
+            **({"marker_opacity": normalized["marker_opacity"]} if "marker_opacity" in normalized else {}),
             "marker_symbols": list(_MARKER_SYMBOLS if use_distinguishers else ()),
             "patterns": list(_PATTERN_SHAPES if use_distinguishers else ()),
             "auto_distinguish": distinguish == "when_similar",
@@ -1177,7 +1212,7 @@ def _scatter_preview_spec(
         "metadata": {"kind": "scatter"},
     }
     if plotly_settings:
-        apply_dashboard_visual_settings(spec, visual_settings=plotly_settings)
+        apply_dashboard_visual_settings(spec, visual_settings=plotly_settings, theme=theme)
     return spec
 
 
@@ -1266,8 +1301,8 @@ def _series_role_style_for_options(settings: Mapping[str, Any], chart_type: str)
     if color:
         style["color"] = color
     opacity = _normalize_chart_float_map(settings.get("opacity"), minimum=0.0, maximum=1.0)
-    if chart_type in opacity:
-        style["opacity"] = opacity[chart_type]
+    if chart_type in opacity or "default" in opacity:
+        style["opacity"] = opacity.get(chart_type, opacity.get("default"))
     marker_size = _optional_bounded_float(settings.get("marker_size"), minimum=2.0, maximum=18.0)
     if marker_size is not None:
         style["marker_size"] = marker_size
@@ -1921,8 +1956,9 @@ def _preview_reference_traces_with_settings(
     renderer does not emit reference-line traces for the sample payload.
     """
 
-    normalized = normalize_dashboard_visual_settings(settings)
-    reference_styles = normalized["reference_lines"]
+    preview = _dashboard_visual_preview_plotly_settings(settings)
+    apply_recipe_theme(preview, "light")
+    reference_styles = preview["reference_lines"]
     merged: dict[str, Mapping[str, Any]] = {}
     for trace in traces:
         key = _preview_reference_key(str(trace.get("name") or ""))

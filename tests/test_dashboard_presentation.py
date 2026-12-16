@@ -2,7 +2,6 @@
 from copy import deepcopy
 import json
 import re
-import shutil
 import subprocess
 
 import pytest
@@ -17,6 +16,7 @@ from metroliza.charts.export_html_dashboard import _render_dashboard_html
 from metroliza.industrial.industrial_analytics_dashboard import (
     _render_dashboard_html as _render_csv_html, _summary_card_rows,
 )
+from tests.dashboard_runtime import require_node
 
 
 def _csv_manifest(*, sampled=False, static=False):
@@ -128,9 +128,7 @@ def test_matches_have_visible_local_commands_and_existing_enter_handlers():
 
 
 def _node(script, payload):
-    executable = shutil.which("node")
-    if executable is None:
-        pytest.skip("Node unavailable: executable JavaScript control NOT_RUN; browser acceptance is separate")
+    executable = require_node()
     result = subprocess.run([executable, "-e", script], input=json.dumps(payload), text=True,
                             capture_output=True, timeout=10, check=False)
     assert result.returncode == 0, result.stderr

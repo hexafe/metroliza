@@ -1754,7 +1754,8 @@
     {
       "id": "analytics-runtime",
       "include": [
-        "src/metroliza/analytics/**"
+        "src/metroliza/analytics/**",
+        "src/metroliza/analytics/group_analysis_result.py"
       ],
       "exclude": [],
       "class": "canonical runtime",
@@ -2754,6 +2755,8 @@
         "tests/test_export_dialog_shortcuts.py",
         "tests/test_extension_compatibility.py",
         "tests/test_extension_interfaces.py",
+        "tests/test_group_analysis_result.py",
+        "tests/test_group_analysis_result_review.py",
         "tests/test_industrial_acceptance_940.py",
         "tests/test_industrial_review_940.py",
         "tests/test_licensing_policy.py",
