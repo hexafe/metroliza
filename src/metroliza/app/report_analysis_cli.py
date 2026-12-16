@@ -19,7 +19,7 @@ from metroliza.exporting.report_group_analysis import analyze_report_groups, pre
 from metroliza.reports.db import (
     SQLiteFileBinding, SQLiteSnapshotBinding, read_sql_query_result, sqlite_readonly_connection_scope,
 )
-from metroliza.reports.report_query_service import build_measurement_filter_query
+from metroliza.reports.report_query_service import build_measurement_filter_query, group_measurement_query
 from metroliza.reports.report_typed_filter import ReportTypedViewError, require_report_typed_view
 from metroliza.shared.diagnostic_events import CharacteristicAliasConflictError
 from metroliza.shared.finite_numeric import finite_numeric_source
@@ -37,6 +37,7 @@ _JOB_FIELDS = {"version", "analysis_level", "reference_scope", "measurements", "
 _DATABASE_JOB_FIELDS = (_JOB_FIELDS - {"measurements"}) | {"axis"}
 _NUMERIC_FIELDS = ("MEAS", "NOM", "+TOL", "-TOL")
 _MEASUREMENT_COLUMNS = ("REPORT_ID", "REFERENCE", "HEADER", "AX", *_NUMERIC_FIELDS)
+_SNAPSHOT_EVIDENCE = ('MEASUREMENT_ID', 'PARSER_ID', 'SAMPLE_NUMBER', 'ROW_ORDER', 'SOURCE_IDENTITY', 'SOURCE_UNIT')
 _ASSIGNMENT_FIELDS = {"REPORT_ID", "GROUP"}
 _ANALYSIS_LEVELS = ("light", "standard")
 _REFERENCE_SCOPES = ("auto", "single_reference", "multi_reference")
@@ -222,10 +223,12 @@ def _closed_snapshot(database: Path) -> SQLiteSnapshotBinding:
     return SQLiteSnapshotBinding.from_binding(binding)
 
 
-def _snapshot_measurements(database: str, connection: sqlite3.Connection, axis: str, evidence=None) -> list[dict]:
+def _snapshot_measurements(
+    database: str, connection: sqlite3.Connection, axis: str, evidence=None,
+) -> tuple[list[dict[str, object]], list[tuple[object, ...]]]:
     connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 128 * 1024)
     require_report_typed_view(connection)
-    query = build_measurement_filter_query(ax_values=(axis,))
+    query = group_measurement_query(build_measurement_filter_query(ax_values=(axis,)))
     selection = read_sql_query_result(
         database, query + " ORDER BY MEASUREMENT_ID LIMIT ?", (_MAX_ROWS + 1,), connection=connection,
     )
@@ -233,6 +236,7 @@ def _snapshot_measurements(database: str, connection: sqlite3.Connection, axis: 
     # overflow instead of silently analyzing a truncated selection.
     rows = []
     dates, parsers = [], []
+    source_evidence = []
     for values in selection.as_dicts():
         if evidence is not None:
             dates.append(values.get("DATE"))
@@ -241,6 +245,7 @@ def _snapshot_measurements(database: str, connection: sqlite3.Connection, axis: 
         if row["REFERENCE"] == "":
             row["REFERENCE"] = None
         rows.append(row)
+        source_evidence.append(tuple(values[name] for name in _SNAPSHOT_EVIDENCE))
     if evidence is not None:
         from metroliza.app.run_manifest import fingerprint, report_date
         from metroliza.exporting.report_export_context import import_versions_digest
@@ -249,7 +254,7 @@ def _snapshot_measurements(database: str, connection: sqlite3.Connection, axis: 
         evidence["data_through"] = max(known) if known and all(known) else None
         evidence["parser_sha256"] = fingerprint(parsers) if any(parsers) else None
         evidence["import_versions_sha256"] = import_versions_digest(connection)
-    return rows
+    return rows, source_evidence
 
 
 def _database_selection(path):
@@ -323,11 +328,12 @@ def _database_result(database, connection, job, include_statistics, include_meas
         rows = _digest_measurements(database, connection, job["source_sha256"])
         result = _describe_report(rows, include_statistics, include_measurements)
     else:
-        rows = _snapshot_measurements(database, connection, job["axis"], evidence)
+        rows, source_evidence = _snapshot_measurements(database, connection, job["axis"], evidence)
         if evidence is not None:
             _identify_selection(evidence, job, rows, snapshot)
         result = _analyze_selection(
             job, rows, include_statistics=include_statistics, database=database, connection=connection,
+            evidence=source_evidence,
         )
     if include_measurements:
         result["measurements"] = rows if result["summary"] is not None else None
@@ -364,12 +370,16 @@ def analyze_reports_database(
     return result
 
 
-def _analyze_selection(job, rows, *, include_statistics, database=None, connection=None):
+def _analyze_selection(job, rows, *, include_statistics, database=None, connection=None, evidence=None):
     report_ids = _validate_measurements(rows)
     groups = _validate_assignments(job["assignments"], report_ids)
-    measurements = build_export_dataframe(
-        [tuple(row[column] for column in _MEASUREMENT_COLUMNS) for row in rows], _MEASUREMENT_COLUMNS,
-    )
+    # Preserve the closed public job/JSON shape. Only database jobs have private evidence.
+    columns: tuple[str, ...] = _MEASUREMENT_COLUMNS
+    values = [tuple(row[column] for column in columns) for row in rows]
+    if evidence is not None:
+        columns += _SNAPSHOT_EVIDENCE
+        values = [row + extra for row, extra in zip(values, evidence, strict=True)]
+    measurements = build_export_dataframe(values, columns)
     prepared = prepare_report_group_analysis(
         measurements, prepare_grouping_dataframe(job["assignments"]),
         analysis_level=job["analysis_level"], requested_scope=job["reference_scope"],

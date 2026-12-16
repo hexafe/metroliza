@@ -19,7 +19,7 @@ from metroliza.analytics.row_table import (
     coerce_to_row_table as _coerce_to_row_table,
 )
 from metroliza.reports.db import execute_select_with_columns, quote_identifier
-
+from metroliza.reports.report_query_service import group_measurement_query
 
 _PARTITION_HEADER_EXPRESSIONS = frozenset({"HEADER || ' - ' || AX"})
 
@@ -97,9 +97,9 @@ def load_measurement_export_dataframe(db_file, filter_query, select_reader=execu
         select_reader: Callable that returns ``(rows, columns)``.
 
     Returns:
-        A measurement export row table.
+        A row table with private provenance on canonical Reports selections.
     """
-    return build_measurement_export_dataframe(select_reader(db_file, filter_query))
+    return build_measurement_export_dataframe(select_reader(db_file, group_measurement_query(filter_query)))
 
 
 def _build_scoped_export_query(filter_query):

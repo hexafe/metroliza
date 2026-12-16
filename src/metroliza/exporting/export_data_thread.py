@@ -3742,19 +3742,19 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         self._approved_report_ids = validated_request.approved_report_ids
         if self._approved_report_ids:
             selected_filter_query = restrict_to_approved_report_sources(build_measurement_filter_query())
-        self.filter_query = (
+        measurement_query = (
             build_industrial_measurement_export_query(selected_filter_query)
             if self.include_industrial_context and selected_filter_query
             else selected_filter_query or default_filter_query
         )
+        self.filter_query = self._measurement_selection_sql(measurement_query, validated_request.options)
+        self._private_measurement_evidence = self.filter_query != measurement_query
         self.df_for_grouping = validated_request.grouping_df
         self.export_target = validated_request.options.export_target
         self.backend_target = validated_request.options.backend_target
         self._active_backend = None
         self.generate_html_dashboard = validated_request.options.generate_html_dashboard
-        self.dashboard_visual_settings = dict(
-            validated_request.options.dashboard_visual_settings or {}
-        )
+        self.dashboard_visual_settings = dict(validated_request.options.dashboard_visual_settings or {})
         self.dashboard_plotly_visual_settings = dashboard_visual_settings_to_plotly_settings(
             validated_request.options.dashboard_visual_settings
         )
@@ -4298,6 +4298,14 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
         except sqlite3.Error:
             logger.warning("Parser revision metadata is unavailable for this snapshot.")
             self.completion_metadata["extensions"] = ()
+
+    @staticmethod
+    def _measurement_selection_sql(query, options):
+        from metroliza.reports.report_query_service import group_measurement_query
+
+        if str(options.group_analysis_level or 'off').strip().lower() in {'light', 'standard'}:
+            return group_measurement_query(query)
+        return query
 
     def _execute_export_snapshot(self, statement, typed):
         connection = self._db_connection
@@ -6442,7 +6450,13 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             if self._stream_measurements_sheet(excel_writer):
                 return
             export_df = self._build_export_filtered_dataframe()
-            self.write_data_to_excel(export_df, "MEASUREMENTS", excel_writer)
+            # The digest reads the frozen provenance, the raw worksheet retains its public columns.
+            public = export_df
+            if self._private_measurement_evidence:
+                if tuple(export_df.columns[-2:]) != ('SOURCE_IDENTITY', 'SOURCE_UNIT'):
+                    raise ValueError('Unexpected Reports evidence columns.')
+                public = RowTable(rows=tuple(row[:-2] for row in export_df.rows), columns=export_df.columns[:-2])
+            self.write_data_to_excel(public, "MEASUREMENTS", excel_writer)
             if self.include_industrial_context:
                 self.export_industrial_context_data(export_df, excel_writer)
         except XlsxWorksheetCapacityError:
