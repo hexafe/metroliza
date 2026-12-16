@@ -9,7 +9,10 @@ import os
 from pathlib import Path
 import tempfile
 
-from metroliza.reports.db import SQLiteFileBinding, backup_sqlite_database, sqlite_query_only_connection_scope
+from metroliza.reports.db import (
+    SQLiteFileBinding, backup_sqlite_database, sqlite_connection_scope, sqlite_query_only_connection_scope,
+)
+from metroliza.storage.industrial_schema import initialize_standalone_cache
 from metroliza.shared.sqlite_snapshot import (
     atomic_publish_no_replace,
     is_symlink_or_reparse,
@@ -96,12 +99,21 @@ def create_temporary_industrial_cache_target() -> IndustrialCacheTarget:
         delete=False,
     )
     temp.close()
-    return IndustrialCacheTarget(
+    target = IndustrialCacheTarget(
         mode="temporary",
         cache_db_file=temp.name,
         report_db_file=None,
         is_temporary=True,
     )
+    try:
+        # The marker follows SQLite backup, including Save cache as and reopen.
+        with sqlite_connection_scope(temp.name) as connection:
+            initialize_standalone_cache(connection)
+            connection.commit()
+    except Exception:
+        cleanup_temporary_industrial_cache(target)
+        raise
+    return target
 
 
 def existing_metroliza_cache_target(db_file: str | Path) -> IndustrialCacheTarget:

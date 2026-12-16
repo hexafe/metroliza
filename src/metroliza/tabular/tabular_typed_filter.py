@@ -30,8 +30,19 @@ TYPED_FILTER_COMBINATION = (
 )
 
 
+def _industrial_view(loaded):
+    store = loaded.sqlite_store
+    return (store is not None and not store.owns_file and not store.indexable
+            and loaded.csv_config.get("source") == "industrial_cache"
+            and store.table_name.startswith("industrial_tabular_rows_"))
+
+
 def supports_tabular_typed_filter(loaded: TabularAnalyticsLoadResult | None) -> bool:
-    if not isinstance(loaded, TabularAnalyticsLoadResult) or not loaded.source_snapshots:
+    if not isinstance(loaded, TabularAnalyticsLoadResult):
+        return False
+    if _industrial_view(loaded):
+        return bool(loaded.source_column_identities)
+    if not loaded.source_snapshots:
         return False
     columns = loaded.source_column_identities.values()
     if not columns or not all(snapshot.file_identity is not None for snapshot in loaded.source_snapshots):
@@ -54,9 +65,11 @@ def tabular_file_group_rule_columns(loaded: TabularAnalyticsLoadResult) -> tuple
 
 def _field_bindings(loaded):
     if not supports_tabular_typed_filter(loaded):
-        raise ValueError("Load a CSV or Excel file before using a typed expression.")
+        raise ValueError("Load CSV, Excel or industrial cache rows before using a typed expression.")
     store = loaded.sqlite_store
     metrics = store.metric_columns if store is not None else tuple(c.field_name for c in loaded.metric_candidates)
+    if _industrial_view(loaded):
+        metrics = tuple(candidate.field_name for candidate in loaded.metric_candidates)
     dates = store.date_filter_columns if store is not None else (loaded.timestamp_column,)
     identities = loaded.source_column_identities
     field_ids = {(raw, occurrence): _field_id(raw, occurrence) for raw, occurrence in identities}
@@ -131,6 +144,7 @@ class TabularTypedFilterScope:
     _store_revision: tuple[int, int, int, int, int] | None = field(default=None, repr=False)
     _compiled: CompiledSqliteFilter | None = field(default=None, repr=False)
     _prepared_memory: PreparedFilter | None = field(default=None, repr=False)
+    _wal_revision: tuple[int, ...] | None = field(default=None, repr=False)
 
     def matches_loaded(self, loaded: TabularAnalyticsLoadResult | None) -> bool:
         return loaded is self._loaded
@@ -144,6 +158,8 @@ class TabularTypedFilterScope:
             snapshot.require_current()
         if self._store_revision is not None:
             _require_tabular_source_revision(Path(self._loaded.sqlite_store.path), self._store_revision)
+            if self._wal_revision != _industrial_wal_revision(self._loaded):
+                raise ValueError(STALE_TYPED_FILTER)
 
     def filter_memory_frame(self):
         self._require_source_revision()
@@ -191,6 +207,16 @@ def prepare_tabular_typed_filter(loaded: TabularAnalyticsLoadResult, text: str) 
     return _compile_tabular_typed_filter(loaded, bindings, expression, text=text.strip())
 
 
+def _industrial_wal_revision(loaded):
+    if _industrial_view(loaded):
+        try:
+            revision = _tabular_source_revision(Path(str(loaded.sqlite_store.path) + "-wal"))
+            return revision if revision[3] else None
+        except FileNotFoundError:
+            pass
+    return None
+
+
 def _compile_tabular_typed_filter(loaded, bindings, expression, *, text) -> TabularTypedFilterScope:
     store = loaded.sqlite_store
     columns = {field_id: bindings[field_id][1] for field_id in dict.fromkeys(_referenced_fields(expression))}
@@ -209,4 +235,5 @@ def _compile_tabular_typed_filter(loaded, bindings, expression, *, text) -> Tabu
         numeric_shadows=numeric_shadows, source_values_column=store.typed_source_values_column,
     )
     revision = _tabular_source_revision(Path(store.path))
-    return TabularTypedFilterScope(text, expression, loaded, revision, compiled)
+    return TabularTypedFilterScope(text, expression, loaded, revision,
+                                   _wal_revision=_industrial_wal_revision(loaded), _compiled=compiled)

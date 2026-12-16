@@ -7,7 +7,9 @@ best-effort mode that never hard-fails when Oznak is absent or incomplete.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import wraps
+import math
 import hashlib
 import importlib
 import inspect
@@ -697,19 +699,17 @@ def _fetch_raw_sql_records_with_metroliza_fallback(
         query_parameters = tuple(parameters or ())
 
         with engine.connect() as connection:
-            cursor = _execute_raw_sql(connection, text, normalized_sql, query_parameters)
+            cursor = _timed_query(timeout_seconds, _execute_raw_sql, connection, text, normalized_sql, query_parameters)
             mapping_cursor = cursor.mappings()
             data: list[dict[str, Any]] = []
             fetch_size = min(row_limit, DEFAULT_OZNAK_FETCH_CHUNK_SIZE) if row_limit else DEFAULT_OZNAK_FETCH_CHUNK_SIZE
             while True:
                 _raise_if_cancelled(cancellation_token)
-                if timeout_seconds is not None and perf_counter() - started_at > float(timeout_seconds):
-                    raise TimeoutError(f"Query exceeded timeout of {timeout_seconds} seconds")
                 remaining = None if row_limit is None else row_limit - row_count
                 if remaining is not None and remaining <= 0:
                     break
                 batch_size = fetch_size if remaining is None else min(fetch_size, remaining)
-                rows = [dict(row) for row in mapping_cursor.fetchmany(batch_size)]
+                rows = [dict(row) for row in _timed_query(timeout_seconds, mapping_cursor.fetchmany, batch_size)]
                 if not rows:
                     break
                 for row in rows:
@@ -737,8 +737,6 @@ def _fetch_raw_sql_records_with_metroliza_fallback(
                 if len(rows) < batch_size:
                     break
             _raise_if_cancelled(cancellation_token)
-            if timeout_seconds is not None and perf_counter() - started_at > float(timeout_seconds):
-                raise TimeoutError(f"Query exceeded timeout of {timeout_seconds} seconds")
     except Exception as exc:
         message = f"Source '{alias}' raw SQL fallback failed: {_safe_exception_summary(exc)}"
         diagnostic = _diagnostic_payload(
@@ -845,6 +843,11 @@ def _construct_with_supported_kwargs(factory: Any, kwargs: dict[str, Any]) -> An
     if any(parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()):
         return factory(**kwargs)
 
+    for key in ("limit", "filters", "columns", "timeout_seconds", "query_timeout_seconds", "connect_timeout_seconds"):
+        if kwargs.get(key) and key not in parameters:
+            raise ValueError(f"Oznak connector does not support requested {key}.")
+    if kwargs.get("parameters") and not {"parameters", "params"}.intersection(parameters):
+        raise ValueError("Oznak connector does not support SQL parameters.")
     accepted = {
         name: value
         for name, value in kwargs.items()
@@ -865,6 +868,8 @@ def _call_with_supported_kwargs(callable_obj: Any, *args: Any, **kwargs: Any) ->
     if any(parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()):
         return callable_obj(*args, **{key: value for key, value in kwargs.items() if value is not None})
 
+    if kwargs.get("cancellation_token") is not None and "cancellation_token" not in parameters:
+        raise ValueError("Oznak connector does not support cancellation.")
     accepted = {
         key: value
         for key, value in kwargs.items()
@@ -908,6 +913,8 @@ def _normalize_query_filters(filters: Any) -> tuple[IndustrialQueryFilter, ...]:
             normalized.append(filter_state.validated())
             continue
         if isinstance(filter_state, Mapping):
+            if {"expression", "kind", "field", "children"}.intersection(filter_state):
+                raise ValueError("Typed filters require CSV Summary. Server collation and NULL rules can differ.")
             values = filter_state.get("values")
             if values is None and "value" in filter_state:
                 values = (filter_state.get("value"),)
@@ -920,6 +927,8 @@ def _normalize_query_filters(filters: Any) -> tuple[IndustrialQueryFilter, ...]:
                     values=tuple(values or ()),
                 ).validated()
             )
+            continue
+        raise ValueError("Unsupported industrial query filter. Review the source filters.")
     return tuple(normalized)
 
 
@@ -1033,6 +1042,108 @@ def create_oznak_cancellation_token(*, import_module: Any = None) -> Any:
     return token_type()
 
 
+def _timed_query(seconds, query, *args, **kwargs):
+    """Measure one synchronous driver call, excluding mapping and local writes."""
+    started = perf_counter()
+    result = query(*args, **kwargs)
+    if seconds is not None and perf_counter() - started > seconds:
+        raise TimeoutError(f"Query exceeded timeout of {seconds} seconds")
+    return result
+
+
+def _session_safe(value, secrets):
+    """Scrub session echoes without corrupting ordinary words or diagnostic states."""
+    if isinstance(value, str):
+        password, username = secrets
+        if password:
+            value = value.replace(password, "<redacted>")
+        if username:
+            prefix = r"""(?i:\b(?:user(?:name| id)?|uid|login|denied(?: for user)?)\b[\s:=]+['"]?|://)"""
+            value = re.sub(f"({prefix}){re.escape(username)}(?!\\w)", r"\1<redacted>", value)
+    elif isinstance(value, Mapping):
+        return {key: _session_safe(item, secrets) for key, item in value.items()}
+    elif isinstance(value, (list, tuple)):
+        return type(value)(_session_safe(item, secrets) for item in value)
+    return value
+
+
+def _validate_source_read(profile, options):
+    # Older Oznak profile objects carry only the saved profile ID. Metroliza's
+    # file and repository profiles always carry the explicit approval state.
+    enabled = _profile_value(profile, "is_enabled")
+    if enabled is None and not _profile_value(profile, "id", "profile_id"):
+        raise ValueError("A reviewed production profile is required.")
+    for flag in ("is_enabled", "enabled", "reviewed"):
+        value = _profile_value(profile, flag)
+        if value is not None and value is not True:
+            raise ValueError("Production source is disabled or not reviewed.")
+    if str(_profile_value(profile, "database_type", "dialect")).lower() not in {"mysql", "mssql"}:
+        raise ValueError("Unsupported industrial source. Choose MySQL or MSSQL.")
+    timeout = options.get("timeout_seconds")
+    timeout = 30 if timeout is None else float(timeout)
+    if not math.isfinite(timeout) or not 0 < timeout <= 86400:
+        raise ValueError("Production query timeout must be positive and at most 86400 seconds.")
+    options["timeout_seconds"] = timeout
+    limit = options.get("limit")
+    if limit is not None and (type(limit) is not int or limit < 0):
+        raise ValueError("Invalid production row limit.")
+
+
+def _guard_source_read(fetch):
+    """Keep cancellation and the row budget across chunks. Each driver query has its own timeout."""
+    @wraps(fetch)
+    def guarded(profile, *, username, password, **options):
+        secrets = (password, username)
+        try:
+            _validate_source_read(profile, options)
+
+            def checkpoint():
+                _raise_if_cancelled(options.get("cancellation_token"))
+
+            checkpoint()
+            progress = options.get("progress_callback")
+            if progress is not None:
+                def report(diagnostic):
+                    checkpoint()
+                    progress(SimpleNamespace(**_session_safe(_diagnostic_to_dict(diagnostic), secrets)))
+                options["progress_callback"] = report
+            if "sql_text" in options and options.get("limit") is None and not options.get("allow_unbounded"):
+                options["limit"] = 5000
+            limit = options.get("limit")
+            callback = options.get("record_batch_callback")
+            if callback is not None:
+                options["record_batch_callback"] = _bounded_delivery(callback, limit, checkpoint)
+            result = fetch(profile, username=username, password=password, _checkpoint=checkpoint, **options)
+            checkpoint()
+            if limit is not None and (result.row_count > limit or len(result.records) > limit):
+                raise ValueError("Connector exceeded the requested row limit. Cache unchanged.")
+            return replace(result, error=_session_safe(result.error, secrets),
+                           diagnostics=_session_safe(result.diagnostics, secrets))
+        except Exception as exc:
+            return OznakAdapterFetchResult(
+                status=OznakAdapterStatus(available=False), implemented=True,
+                diagnostics={"stage": "source_read_guard"},
+                error=_session_safe(_safe_exception_summary(exc), secrets),
+            )
+
+    return guarded
+
+
+def _bounded_delivery(callback, limit, checkpoint):
+    delivered = 0
+
+    def deliver(records):
+        nonlocal delivered
+        checkpoint()
+        delivered += len(records)
+        if limit is not None and delivered > limit:
+            raise ValueError("Connector exceeded the requested row limit.")
+        callback(records)
+
+    return deliver
+
+
+@_guard_source_read
 def fetch_oznak_records_for_source_profile(
     profile: Any,
     *,
@@ -1052,6 +1163,7 @@ def fetch_oznak_records_for_source_profile(
     max_workers: int | None = None,
     max_pending_events: int | None = None,
     import_module: Any = None,
+    _checkpoint=None,
 ) -> OznakAdapterFetchResult:
     """Fetch live Oznak rows for one saved Metroliza industrial source profile."""
 
@@ -1131,11 +1243,17 @@ def fetch_oznak_records_for_source_profile(
     configured_columns = _normalize_runtime_columns(
         tuple(_profile_value(profile, "allowed_columns") or ()),
     )
+    if configured_columns and _profile_value(profile, "is_enabled") is True:
+        requested = {item.column for item in normalized_query_filters}
+        if normalized_reference_values:
+            requested.add(reference_filter_column or "reference")
+        if requested.difference(configured_columns, (timestamp_column, pagination_column, "reference")):
+            raise ValueError("Filter column outside approved production columns. Review the source first.")
     validation_columns = _normalize_runtime_columns(
         configured_columns,
         timestamp_column,
         pagination_column,
-        reference_filter_column,
+        reference_filter_column or ("reference" if normalized_reference_values else None),
         *[filter_state.column for filter_state in normalized_query_filters],
     )
 
@@ -1189,6 +1307,7 @@ def fetch_oznak_records_for_source_profile(
 
     try:
         for reference_batch in reference_batches:
+            _checkpoint()
             batch_limit = remaining_limit if remaining_limit is not None else None
             if batch_limit is not None and batch_limit <= 0:
                 break
@@ -1237,6 +1356,7 @@ def fetch_oznak_records_for_source_profile(
                     max_workers=max_workers,
                     max_pending_events=max_pending_events,
                 ):
+                    _checkpoint()
                     event_frame = getattr(event, "frame", None)
                     if event_frame is not None:
                         batch_records = map_oznak_rows_to_industrial_records(
@@ -1296,8 +1416,8 @@ def fetch_oznak_records_for_source_profile(
                     max_pending_events=max_pending_events,
                 )
             else:
-                payload = _call_with_supported_kwargs(
-                    fetch_records,
+                payload = _timed_query(
+                    timeout_seconds, _call_with_supported_kwargs, fetch_records,
                     request,
                     credential_provider=credential_provider,
                     cancellation_token=cancellation_token,
@@ -1374,6 +1494,7 @@ def fetch_oznak_records_for_source_profile(
     )
 
 
+@_guard_source_read
 def fetch_oznak_records_for_source_sql(
     profile: Any,
     *,
@@ -1384,10 +1505,12 @@ def fetch_oznak_records_for_source_sql(
     limit: int | None = None,
     timeout_seconds: float | None = None,
     mode: str = "fetch",
+    allow_unbounded: bool = False,
     cancellation_token: Any = None,
     progress_callback: Any = None,
     record_batch_callback: Any = None,
     import_module: Any = None,
+    _checkpoint=None,
 ) -> OznakAdapterFetchResult:
     """Fetch live Oznak rows for one saved source profile using user-provided SELECT SQL."""
 
@@ -1488,6 +1611,7 @@ def fetch_oznak_records_for_source_sql(
         )
 
     try:
+        _checkpoint()
         if raw_contract_available:
             payload = _call_with_supported_kwargs(
                 fetch_raw_sql_records,

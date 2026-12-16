@@ -67,6 +67,7 @@ from metroliza.industrial.industrial_workers import (
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
 from metroliza.industrial.industrial_workflow_state import IndustrialFilterState, IndustrialGroupingState
 from metroliza.industrial.oznak_adapter import get_oznak_adapter_status
+from metroliza.industrial.realtime.timestamps import canonical_utc_timestamp
 from metroliza.reports.db import (
     SQLiteFileBinding,
     _is_transient_sqlite_error,
@@ -239,6 +240,15 @@ def _register_background_thread(thread, owner) -> bool:
         detached_threads.register(thread)
         thread.finished.connect(thread.release)
     return native
+
+
+def _process_utc(value):
+    if not value:
+        return None
+    try:
+        return canonical_utc_timestamp(value)
+    except (ValueError, OverflowError):
+        return None
 
 
 class IndustrialDataDialog(QDialog):
@@ -864,9 +874,10 @@ class IndustrialDataDialog(QDialog):
         self._present_next_action("Source setup needed. Next: Configure sources [Ctrl+D].", variant="warning")
 
     def _load_cache_status(self, repository):
-        config_error = ""
+        entry_errors = []
         try:
-            import_source_profiles_to_repository(self.config_path, repository)
+            import_source_profiles_to_repository(self.config_path, repository, entry_errors=entry_errors)
+            config_error = " ".join(entry_errors)
         except IndustrialSourceConfigError as exc:
             config_error = str(exc)
         counts = repository.summarize_counts()
@@ -1496,10 +1507,11 @@ class IndustrialDataDialog(QDialog):
         self.analysis_cache_scope.setVisible(detail is not None)
         if detail is not None:
             rows, start, end, updated = detail
-            date_range = f"{start} → {end}" if start and end else "no recorded process dates"
+            date_range = f"{start} → {end}" if start and end else "unknown"
             update_time = updated or "unknown"
             self.analysis_cache_scope.setText(
-                f"Local cache · {int(rows):,} rows · Process dates: {date_range} · Last cache update: {update_time}",
+                f"Local cache · {int(rows):,} rows · Process start → data through (UTC): {date_range}"
+                f" · Last cache update (UTC): {update_time}",
             )
 
     @staticmethod
@@ -1508,9 +1520,10 @@ class IndustrialDataDialog(QDialog):
 
         try:
             with sqlite_query_only_connection_scope(str(repository.database)) as connection:
+                connection.create_function("process_utc", 1, _process_utc, deterministic=True)
                 rows = connection.execute(
-                    """SELECT source_profile_id, COUNT(*), MIN(NULLIF(process_timestamp, '')),
-                              MAX(NULLIF(process_timestamp, '')), MAX(updated_at)
+                    """SELECT source_profile_id, COUNT(*), MIN(process_utc(process_timestamp)),
+                              MAX(process_utc(process_timestamp)), MAX(updated_at)
                        FROM industrial_records GROUP BY source_profile_id"""
                 ).fetchall()
         except Exception:

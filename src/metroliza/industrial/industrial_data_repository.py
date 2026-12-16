@@ -225,7 +225,7 @@ def redact_sensitive_text(value: Any, *, max_len: int | None = 320) -> str:
 def redact_payload_text(value: Any, *, max_len: int | None = 320) -> str:
     """Redact stored payload secrets while preserving useful non-secret URI context."""
 
-    text = str(value or "").strip()
+    text = str(value or "")
     text = _REDACT_URI_PASSWORD_ONLY.sub(r"\1<redacted>\3", text)
     text = _REDACT_SQL_TEXT_VALUE.sub(r"\1\2<redacted>", text)
     text = _REDACT_KEY_VALUE.sub(r"\1\2<redacted>", text)
@@ -1240,6 +1240,9 @@ class IndustrialDataRepository:
                 )
             record_values = int(cursor.fetchone()[0])
 
+            cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='industrial_join_rules'")
+            if cursor.fetchone() is None:
+                return IndustrialCacheCounts(source_profiles, sync_runs, records, record_values, 0, 0)
             cursor.execute("SELECT COUNT(*) FROM industrial_join_rules")
             join_rules = int(cursor.fetchone()[0])
 
