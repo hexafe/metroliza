@@ -71,7 +71,7 @@ they adjust colors, group emphasis, markers, lines, and opacity together.
 
 | Recipe | When to use it |
 | --- | --- |
-| **Metroliza default** | Everyday review when you want the normal Metroliza dashboard look. |
+| **Metroliza default** | Keep the chart style saved at export, including its colors, lines and opacity. |
 | **Corporate contrast** | Routine reports where comparison groups should stand out clearly from the population. |
 | **Accessible groups** | Reviews where color alone should not carry the message, including color-vision accessibility. |
 | **Dense group scan** | Many visible groups or busy dashboards where each group needs stronger separation. |
@@ -85,6 +85,40 @@ they adjust colors, group emphasis, markers, lines, and opacity together.
 
 For most exports, choose one recipe and stop there. If reviewers ask for a different
 visual emphasis, choose another recipe before editing individual controls.
+
+## Compare two styles
+
+In an interactive dashboard, change a recipe in **Visuals**, then press **Show
+exported style**. Press it again to return to your changes. The button reports
+when the exported style is showing. Both views use the same result, filters and
+axis definitions. Check the current zoom after switching. The comparison leaves
+your settings, marks and the saved file intact. Editing a style ends comparison.
+
+**Group comparison** compares subsets of the data. A reference population can
+include rows from a comparison group. Separate plots can choose their own scales.
+Where the export lacks per-group filter or scale evidence, the comparison says
+**unverified**. Check the axes and group definitions before comparing magnitudes.
+
+## Readability and compatibility
+
+**Metroliza default** leaves the exported style unchanged. The other built-in
+recipes use light and dark screen variants of their six swatches.
+The desktop color buttons show the saved swatches for customization and theme
+exchange. The chart preview shows the colors adjusted for a light background.
+The chart also uses shapes for points and patterns for bars. After six groups,
+check the legend labels because colors and shapes repeat. Ordered, diverging and
+monochrome recipes rely on position, labels and shapes as well as color.
+Custom and manually assigned colors can have lower contrast.
+
+The built-in text and chart marks target contrast ratios of at least 4.5 to 1
+and 3 to 1 respectively against the plot background. The categorical sets are
+checked for pairwise CIELAB distance of at least 10 after simulating deuteranopia,
+protanopia and tritanopia. This distance is a design check, separate from the
+contrast thresholds.
+
+If a chart family is unsupported, point coordinates are missing or series names
+are ambiguous, the dashboard keeps the original chart style and explains why.
+Check the series labels and fields before reusing a recipe.
 
 ## Customize versus recipes
 
@@ -174,6 +208,16 @@ In an exported interactive Plotly dashboard, click a point and open **Plot Visua
 add or clear a visible point marker. Point marks are saved in the browser for that HTML
 dashboard and do not change the exported data, the source database, or trace styling.
 
+Marks need a named series and an individual pair of x and y values. When the
+dashboard cannot match a saved mark to one point, it skips the mark and tells you.
+
+Marks belong to the export snapshot, whose identity includes its generation time.
+Exporting the same data again at a different time creates a new snapshot, even
+at the same file path. Marks stay with the earlier snapshot. Older marks without a snapshot
+identifier stay in browser storage and are ignored. If storage is unavailable,
+marks last only while the page is open. Use **Clear all marks** to remove marks
+for the current snapshot.
+
 Use **Find point** when you know a `TraceCode`, sample number, or another point value.
 The **Search in** dropdown controls which point fields are searched. It defaults to
 **TraceCode / record key** when point metadata is available, otherwise to **Any field**.
@@ -196,10 +240,34 @@ Some dashboard visuals are pre-rendered before the HTML file is opened. This can
 for image snapshots, static raw-point layers, or dashboards that fall back to snapshots
 because of size limits, static mode, or missing interactive chart support.
 
-Those static pieces use the dashboard visual colors that were resolved at export time.
-The live **Plot Visuals** dialog can restyle interactive Plotly traces, but it cannot
-repaint an already rendered image snapshot. If a static image needs a different color,
-change the dashboard visuals before export and export the dashboard again.
+The table lists the visual recipe options for each renderer. **yes** applies
+to compatible interactive traces, **local** stays in this browser, **export**
+is baked into the image when the dashboard is created, and **preview** is a
+sample in the desktop dialog. **no** means that the renderer ignores that option.
+For example, bar patterns apply to histograms and marker symbols apply to points.
+
+<!-- renderer-capabilities -->
+| Option | interactive_html | static_layers | csv_png | workbook_snapshot | preview_png |
+| --- | --- | --- | --- | --- | --- |
+| palette | yes | export | no | no | preview |
+| opacity | yes | no | no | no | preview |
+| marker_size | yes | no | no | no | preview |
+| marker_symbol | yes | no | no | no | preview |
+| outline | yes | no | no | no | preview |
+| bar_pattern | yes | no | no | no | preview |
+| stat_lines | yes | no | no | no | preview |
+| reference_lines | yes | no | no | no | preview |
+| point_marks | local | no | no | no | no |
+| theme_switch | yes | no | no | no | no |
+<!-- renderer-capabilities -->
+
+**Static layers** are pre-rendered raw or group points inside an interactive
+chart. Re-export to change their palette. **CSV PNG** images use the independent
+CSV Summary or Excel data renderer, including manual group colors where supported.
+**Workbook snapshots** retain the supplied report image. **Preview PNG** shows
+sample styling on a light background. The HTML theme switch and **Visuals** cannot
+repaint any of these images. The same table is available in the offline dashboard
+configuration as `rendererCapabilities`.
 
 ## Practical choices
 

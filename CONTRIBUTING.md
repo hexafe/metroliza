@@ -122,6 +122,13 @@ PYTHONPATH=src:. python -m ruff check .
 QT_QPA_PLATFORM=offscreen PYTHONPATH=src:. python -m pytest tests -q
 ```
 
+The offline dashboard runtime tests use `node` on `PATH`. The `unit-tests` job in
+[`ci.yml`](.github/workflows/ci.yml) runs pytest directly on `ubuntu-latest` and
+relies on the runner's Node.js installation. The workflow has no separate Node
+setup step. If `node` is missing, these tests fail when `CI` is set and skip
+locally otherwise. The additional keyboard tests use Playwright and a local
+`chromium` executable when both are available.
+
 Do not claim packaged, clean-machine, Google, or other manual behavior from baseline tests alone. See the validation tiers in `docs/project/development_workflow.md`.
 
 ## Architecture notes
