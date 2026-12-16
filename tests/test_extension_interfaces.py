@@ -1,5 +1,6 @@
 """Issue #951. Stable extension seams exercised through their production consumers."""
 
+from contextlib import closing
 from dataclasses import replace
 from hashlib import sha256
 import json
@@ -125,7 +126,7 @@ def test_run_manifest_uses_selected_parser_and_consumed_extensions(tmp_path, mon
     digest = sha256(b"approved revision").hexdigest()
     manifest = replace(Supplier.manifest, content_sha256=digest)
     payload = build_persistence_payload(parsed(), source_path="sample.pdf", manifest=manifest)
-    with sqlite3.connect(":memory:") as db:
+    with closing(sqlite3.connect(":memory:")) as db:
         db.execute("CREATE TABLE parsed_reports(id, parser_id, parser_version, raw_report_json)")
         db.execute("INSERT INTO parsed_reports VALUES(1, 'supplier', '1.2.3', ?)", (json.dumps(payload.raw_report_json),))
         db.execute("INSERT INTO parsed_reports VALUES(2, 'unused', '2.0', '{}')")
