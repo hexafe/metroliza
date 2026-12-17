@@ -1,4 +1,4 @@
-"""Legacy/internal grouped-comparison worksheet helpers pending removal.
+"""Legacy/internal grouped-comparison worksheet helpers for compatibility callers.
 
 This module preserves the old Group Comparison sheet only for migration and
 internal validation paths. It is no longer part of the supported user-facing
@@ -44,7 +44,8 @@ SECTION_GAP = 2
 DEPRECATION_NOTICE = (
     "The legacy Group Comparison worksheet API was deprecated in 2026.06 RC2 and remains "
     "available for compatibility. Apply grouping and read Group Analysis in the exported "
-    "HTML dashboard."
+    "HTML dashboard (Group comparison) or the Group Analysis workbook sheet when included. "
+    "The final supported version will be announced in the release notes."
 )
 _DEPRECATION_WARNING_EMITTED = False
 
@@ -1619,7 +1620,7 @@ def _write_matrix_collection(worksheet, row, title, matrices, *, matrix_type, ef
 
 
 def write_group_comparison_sheet(worksheet, payload):
-    """Render the legacy/internal Group Comparison worksheet pending removal.
+    """Render the legacy/internal Group Comparison worksheet on explicit request.
 
     This writer is retained only for non-default internal migration checks and
     is not part of the supported user-facing export contract. The canonical

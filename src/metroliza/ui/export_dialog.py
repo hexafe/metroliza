@@ -42,6 +42,7 @@ from metroliza.exporting.export_preset_utils import (
     get_export_preset_id_for_label,
     get_export_preset_ids,
     get_export_preset_label,
+    legacy_surface_name,
     load_export_dialog_config,
     migrate_export_dialog_config,
     save_export_dialog_config,
@@ -530,7 +531,6 @@ class ExportDialog(QDialog):
         self._import_batch = None
         self._grouping_applied = False
         self.config_path = Path.home() / '.metroliza' / '.export_dialog_config.json'
-        self.config = self._load_dialog_config()
         self.workspace_context = workspace_context or getattr(parent, "workspace_context", None) or WorkspaceContext()
         self._installing_preset = False
         self._preset_preview = ExportPresetPreview()
@@ -541,6 +541,7 @@ class ExportDialog(QDialog):
         self._refreshing_preset = False
         self._export_option_profiles = ExportOptionProfiles(workspace_context=self.workspace_context)
         profiles, self._profile_load_warnings = self._export_option_profiles.load_with_diagnostics()
+        self.config = self._load_dialog_config()
         self._saved_presets = {profile.profile_id: profile for profile in profiles}
         self.dashboard_visual_settings = load_dashboard_visual_settings()
 
@@ -561,29 +562,58 @@ class ExportDialog(QDialog):
     def _show_preset_dirty(self, dirty):
         self.save_options_button.setText("Save options as… *" if dirty else "Save options as…")
 
-    def _load_dialog_config(self):
-        """Load and migrate persisted dialog settings from disk.
+    def _preference_warning(self, warning):
+        if warning not in self._profile_load_warnings:
+            self._profile_load_warnings = (*self._profile_load_warnings, warning)
+        if hasattr(self, "preset_load_warning_label"):
+            self.preset_load_warning_label.setText("\n".join(self._profile_load_warnings))
+            self.preset_load_warning_label.show()
 
-        Returns:
-            dict: Configuration dictionary with at least a preset selection.
-        """
+    def _read_preset_preference(self):
+        """Return the configuration and whether migration is safe on open."""
         try:
-            config = load_export_dialog_config(self.config_path)
-            migrated, changed = migrate_export_dialog_config(config)
-            if changed:
-                save_export_dialog_config(self.config_path, migrated)
-            return migrated
-        except (OSError, ValueError, TypeError):
-            return {'selected_preset': 'fast_diagnostics'}
-        except Exception as exc:
-            _log_exception(exc, context="load export dialog config", reraise=False)
-            raise
+            raw = load_export_dialog_config(self.config_path, strict=True)
+        except (OSError, ValueError, RecursionError):
+            self._preference_warning(
+                "Could not read the export preference. The default preset is available. "
+                "Applying a preset or exporting will save your selection."
+            )
+            return migrate_export_dialog_config({})[0], False
+        config, changed = migrate_export_dialog_config(raw)
+        preset = raw.get("selected_preset", "")
+        if "selected_preset" in raw and str(preset).strip().lower() not in get_export_preset_ids():
+            guidance = {
+                "Group Comparison": "Use Group Analysis in Reports.",
+                "BOM Manager": "Keep your database and export JSON with metroliza.app.legacy_bom_export.",
+            }.get(legacy_surface_name(preset), "")
+            self._preference_warning(
+                f"Unrecognized export preset. The default preset is available. {guidance}".strip()
+            )
+            return config, False
+        return config, changed
+
+    def _persist_preference(self, config):
+        try:
+            save_export_dialog_config(self.config_path, config)
+        except (OSError, ValueError, RecursionError):
+            self._preference_warning("Could not save your export preference. Apply the preset again to retry.")
+
+    def _load_dialog_config(self):
+        config, migrate_now = self._read_preset_preference()
+        if migrate_now:
+            self._persist_preference(config)
+        return config
+
+    def _remember_preset(self, preset):
+        # A backup may have been restored after opening the dialog.
+        config, _ = self._read_preset_preference()
+        self.config = {**config, "selected_preset": preset}
+        self._persist_preference(self.config)
 
     def _save_dialog_config(self):
         """Persist currently selected preset to the user config file."""
         try:
-            self.config['selected_preset'] = self._base_preset_id(self._active_preset())
-            save_export_dialog_config(self.config_path, self.config)
+            self._remember_preset(self._base_preset_id(self._active_preset()))
         except Exception as e:
             self.log_and_exit(e)
 
@@ -671,7 +701,7 @@ class ExportDialog(QDialog):
         self._refreshing_preset = False
         self._preset_sources.clear()
 
-    def apply_selected_preset(self):
+    def apply_selected_preset(self, *, persist=True):
         """Recheck the proposed scope before changing any active option."""
         required_controls = (
             'export_type_combobox', 'sort_measurements_combobox', 'violin_plot_min_samplesize',
@@ -701,7 +731,8 @@ class ExportDialog(QDialog):
                 self._installing_preset = False
             if applied:
                 self._preview_selected_preset()
-                self._save_dialog_config()
+                if persist:
+                    self._save_dialog_config()
             feedback = preview.feedback(attempted=True)
             if feedback:
                 self._show_preset_feedback(feedback)
@@ -974,7 +1005,7 @@ class ExportDialog(QDialog):
             self._sync_dashboard_visual_controls()
             self._update_export_button_enabled_state()
 
-            self.apply_selected_preset()
+            self.apply_selected_preset(persist=False)
             self._connect_preset_edit_signals()
         except Exception as e:
             self.log_and_exit(e)
@@ -1013,11 +1044,11 @@ class ExportDialog(QDialog):
             content_layout.addLayout(preset_actions, row, 3)
             row += 1
             content_layout.addWidget(self.preset_preview_label, row, 0, 1, 4)
-            if self._profile_load_warnings:
-                row += 1
-                self.preset_load_warning_label = status_chip("\n".join(self._profile_load_warnings), "warning")
-                self.preset_load_warning_label.setTextFormat(Qt.TextFormat.PlainText)
-                content_layout.addWidget(self.preset_load_warning_label, row, 0, 1, 4)
+            row += 1
+            self.preset_load_warning_label = status_chip("\n".join(self._profile_load_warnings), "warning")
+            self.preset_load_warning_label.setTextFormat(Qt.TextFormat.PlainText)
+            content_layout.addWidget(self.preset_load_warning_label, row, 0, 1, 4)
+            self.preset_load_warning_label.setVisible(bool(self._profile_load_warnings))
 
             row += 1
             content_layout.addWidget(self.select_db_label, row, 0)
@@ -2472,8 +2503,7 @@ class ExportDialog(QDialog):
             self.violin_plot_min_samplesize.setText(str(export_request.options.violin_plot_min_samplesize))
             self.summary_plot_scale.setText(str(export_request.options.summary_plot_scale))
 
-            self.config['selected_preset'] = export_request.options.preset
-            save_export_dialog_config(self.config_path, self.config)
+            self._remember_preset(export_request.options.preset)
 
             self._start_export_worker(export_request, action_started_at)
         except Exception as e:

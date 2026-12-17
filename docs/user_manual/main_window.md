@@ -845,7 +845,38 @@ Reports also follows the selected application theme when you change it during th
 
 ## Migrate from legacy tools
 
+The legacy Group Comparison worksheet API and BOM Manager are deprecated.
+Both remain available while the [proposed changes](../project/legacy_surfaces.md)
+are under review. The final supported version will be announced in the
+release notes. Keep your original workbooks, workspaces and BOM database.
+
+### Recover settings that Export cannot apply
+
+If Export cannot read your preference or recognize the selected preset,
+it shows a warning and starts with **Main plots**. Opening the dialog leaves
+that file unchanged. Check the preset and grouping before you apply a preset
+or export. Either action saves your selection and replaces an unreadable
+preference. To keep the old file, copy `~/.metroliza/.export_dialog_config.json`
+first. For a legacy preset, Export keeps the old name in the file alongside
+the new selection. Saved profiles are stored separately.
+
+Workspaces that refer to a legacy page open on **Home**. Saving keeps the
+original page name. If Metroliza warns that unknown fields will not be
+saved, save a **new** workspace and keep the original for use with the
+version that created it. For new comparisons, recreate the grouping in
+Reports and check the groups and pairwise results in Group Analysis.
+A workspace cannot reconstruct a BOM database.
+
 ### Export a legacy BOM Manager database
+
+If the database is busy, wait for the other operation to finish and choose
+**Try again**. Editing resumes when the table loads successfully.
+
+If the editor cannot load the complete table, it disables editing. Keep
+the original database and try a copy with the version that created it.
+If the export fails, check that you selected the correct file and that
+it contains the six fields listed below. Avoid creating a new empty
+database in place of a missing one.
 
 From a source checkout using the [development setup](../../CONTRIBUTING.md#setup),
 pass the legacy BOM Manager database (usually `bom.db`) and a new `.json` filename

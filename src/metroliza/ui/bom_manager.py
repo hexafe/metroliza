@@ -1,9 +1,10 @@
 """Manage parent/child BOM relationships in the desktop UI.
 
-The dialog reads and updates BOM records in SQLite so grouping and export flows
-can resolve parent part context consistently.
+This standalone legacy editor owns a separate SQLite hierarchy. Reports grouping
+does not consume it. Keep the database when exporting metadata to JSON.
 """
 
+from sqlite3 import SQLITE_BUSY, SQLITE_LOCKED, DatabaseError, OperationalError
 import warnings
 
 from PyQt6.QtWidgets import (
@@ -28,8 +29,10 @@ from metroliza.reports.db import (
 
 
 DEPRECATION_NOTICE = (
-    "BOMManager is deprecated for the 2026.06 RC2 compatibility window and is no longer "
-    "a supported primary workflow; migrate callers before the next release line."
+    "BOM Manager has been deprecated since 2026.06 RC2. Keep the SQLite database. "
+    "From a source checkout with PYTHONPATH set to src, export JSON with "
+    "python -m metroliza.app.legacy_bom_export SOURCE OUTPUT.json. "
+    "The final supported version will be announced in the release notes."
 )
 _DEPRECATION_WARNING_EMITTED = False
 
@@ -42,6 +45,18 @@ def _warn_deprecated_bom_manager() -> None:
     warnings.warn(DEPRECATION_NOTICE, DeprecationWarning, stacklevel=3)
 
 
+def _database_busy(error):
+    if not isinstance(error, OperationalError):
+        return False
+    # SQLite extended result codes carry the primary code in the low byte.
+    code = getattr(error, "sqlite_errorcode", None)
+    if code is not None:
+        return (code & 0xFF) in {SQLITE_BUSY, SQLITE_LOCKED}
+    return str(error).casefold().startswith((
+        "database is busy", "database is locked", "database table is locked", "database schema is locked",
+    ))
+
+
 class _WriteResult:
     def __init__(self, lastrowid=None):
         self.lastrowid = lastrowid
@@ -52,7 +67,7 @@ def _qt_user_role():
 
 
 class BOMManager(QMainWindow):
-    """BOMManager public interface used by export and UI workflows."""
+    """Legacy editor for callers with an existing BOM database."""
 
     def __init__(self, database_path='bom.db'):
         _warn_deprecated_bom_manager()
@@ -61,13 +76,19 @@ class BOMManager(QMainWindow):
         self.setGeometry(200, 200, 600, 400)
         self.database_path = database_path
 
-        # Create the BOM table if it doesn't exist
-        self.create_bom_table()
+        self._table_ready = False
 
         # Create the main widget and layout
         self.main_widget = QWidget(self)
         self.setCentralWidget(self.main_widget)
         self.layout = QVBoxLayout(self.main_widget)
+        self.deprecation_label = QLabel(DEPRECATION_NOTICE)
+        self.deprecation_label.setWordWrap(True)
+        self.deprecation_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.layout.addWidget(self.deprecation_label)
+        self.retry_button = QPushButton("Try again")
+        self.retry_button.clicked.connect(self.refresh_table)
+        self.layout.addWidget(self.retry_button)
 
         # Create the input widgets
         self.create_input_widgets()
@@ -87,6 +108,7 @@ class BOMManager(QMainWindow):
         # Track whether a row is being modified
         self.modifying_row = False
         self.selected_entry_id = None
+        self.refresh_table()
 
     def _execute_write(self, query, params=()):
         result = execute_many_with_retry(self.database_path, [(query, params)])
@@ -169,7 +191,6 @@ class BOMManager(QMainWindow):
 
         self.parent_label = QLabel("Parent Entry:")
         self.parent_combo_box = QComboBox()
-        self.populate_parent_combo_box()
 
         # Add the parent combo box to the layout
         self.layout.addWidget(self.parent_label)
@@ -244,28 +265,58 @@ class BOMManager(QMainWindow):
         # Add the save button to the layout
         self.layout.addWidget(self.save_button)
 
+    def _read_hierarchy(self):
+        rows = self._execute_read(
+            "SELECT id, product_reference, description, part_reference, part_description, parent_id FROM bom ORDER BY id"
+        )
+        for row in rows:
+            if not isinstance(row[0], int) or (row[5] is not None and not isinstance(row[5], int)):
+                raise ValueError("Invalid BOM identifier.")
+            if any(value is not None and not isinstance(value, str) for value in row[1:5]):
+                raise ValueError("Invalid BOM text.")
+        return rows
+
+    def _show_load_failure(self, error):
+        busy = _database_busy(error)
+        if busy:
+            message = "The database is busy. Try again."
+        else:
+            message = (
+                "Could not load the complete BOM. Editing is disabled. Keep the original database "
+                "and open a copy with the version that created it."
+            )
+            self.bom_table.setRowCount(0)
+            self.parent_combo_box.clear()
+        self.deprecation_label.setText(f"{message}\n{DEPRECATION_NOTICE}")
+        self.retry_button.setVisible(busy)
+        for control in (self.bom_table, self.add_button, self.delete_button, self.save_button):
+            set_available(control, False, message)
+
     def refresh_table(self):
-        # Clear the table
-        """Handle `refresh_table` for `BOMManager`.
+        """Display existing rows and parent links from one snapshot before allowing edits."""
+        try:
+            if not self._table_ready:
+                self.create_bom_table()
+                self._table_ready = True
+            bom_entries = self._read_hierarchy()
+        except (DatabaseError, ValueError) as error:
+            self._show_load_failure(error)
+            return
 
-        Args:
-
-        Returns:
-            object | None: Method result for caller workflows.
-
-        Side Effects:
-            May update UI state, database rows, or in-memory export context.
-        """
-
+        self.retry_button.hide()
+        self.deprecation_label.setText(DEPRECATION_NOTICE)
+        for control in (self.bom_table, self.add_button, self.delete_button):
+            set_available(control, True)
+        parent = self.parent_combo_box.currentData()
+        # Parents may sort after their children.
+        parent_references = {row[0]: row[3] for row in bom_entries}
         self.bom_table.setRowCount(0)
-        self.populate_parent_combo_box()
-
-        # Retrieve the BOM entries from the database
-        bom_entries = self._execute_read("SELECT * FROM bom")
+        self.parent_combo_box.clear()
 
         # Populate the table with the BOM entries
         for row_data in bom_entries:
             entry_id, product_reference, description, part_reference, part_description, parent_id = row_data
+            self.parent_combo_box.addItem(f"{entry_id} - {product_reference}", entry_id)
 
             # Create a new row in the table
             row_num = self.bom_table.rowCount()
@@ -280,7 +331,7 @@ class BOMManager(QMainWindow):
             item_part_reference.setData(_qt_user_role(), row_data)
             item_part_description = QTableWidgetItem(part_description)
             item_part_description.setData(_qt_user_role(), row_data)
-            item_parent_reference = QTableWidgetItem(self.get_parent_reference(parent_id))
+            item_parent_reference = QTableWidgetItem(parent_references.get(parent_id, "None"))
             item_parent_reference.setData(_qt_user_role(), row_data)
 
             self.bom_table.setItem(row_num, 0, item_product_reference)
@@ -288,6 +339,11 @@ class BOMManager(QMainWindow):
             self.bom_table.setItem(row_num, 2, item_part_reference)
             self.bom_table.setItem(row_num, 3, item_part_description)
             self.bom_table.setItem(row_num, 4, item_parent_reference)
+
+        editing = self.modifying_row and self.selected_entry_id in parent_references
+        if editing:
+            self.parent_combo_box.setCurrentIndex(self.find_parent_index_by_id(parent))
+        set_available(self.save_button, editing, "Edit a BOM entry before saving.")
 
     def get_parent_reference(self, parent_id):
         # Retrieve the parent reference based on the parent_id

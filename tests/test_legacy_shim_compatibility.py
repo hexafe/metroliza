@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import importlib
+import os
+from pathlib import Path
 import unittest
 
 from tests.test_directory_reorganization_architecture import _legacy_test_references_by_area
@@ -105,3 +107,34 @@ from modules import export_data_thread as legacy
 assert legacy is export_data_thread
 assert legacy.fit_measurement_distribution is fit_measurement_distribution
 """)
+
+
+def test_legacy_reporting_aliases_resolve_directly_without_a_second_shim():
+    import subprocess
+    import sys
+
+    subprocess.run([sys.executable, "-c", """
+import sys
+from modules import bom_manager, export_group_comparison_writer
+from metroliza.ui import bom_manager as ui
+from metroliza.exporting import export_group_comparison_writer as writer
+assert bom_manager is ui
+assert export_group_comparison_writer is writer
+assert "metroliza.shared.bom_manager" not in sys.modules
+assert writer.prepare_group_comparison_payload is export_group_comparison_writer.prepare_group_comparison_payload
+assert writer.write_group_comparison_sheet is export_group_comparison_writer.write_group_comparison_sheet
+"""], check=True, timeout=30, cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "PYTHONPATH": f"src{os.pathsep}."})
+
+
+def test_legacy_callers_get_release_guidance_from_both_entry_points(qapplication_session, tmp_path, monkeypatch):
+    import pytest
+    from modules import bom_manager, export_group_comparison_writer as writer
+
+    for module in (bom_manager, writer):
+        monkeypatch.setattr(module, "_DEPRECATION_WARNING_EMITTED", False)
+    with pytest.warns(DeprecationWarning, match="final supported version will be announced"):
+        assert writer.prepare_group_comparison_payload([])["pairwise_rows"] == []
+    with pytest.warns(DeprecationWarning, match="final supported version will be announced"):
+        editor = bom_manager.BOMManager(str(tmp_path / "bom.db"))
+        editor.close()

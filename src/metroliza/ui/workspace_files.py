@@ -16,6 +16,7 @@ from metroliza.app.workspace_session import (
     WorkspaceSession,
     save_workspace as write_workspace,
 )
+from metroliza.exporting.export_preset_utils import legacy_surface_name
 from metroliza.reports.db import DatabaseSourceChanged
 from metroliza.shared.sqlite_paths import SQLITE_FILE_FILTER
 from metroliza.ui.analysis_history_dialog import collect_output_consent
@@ -102,8 +103,10 @@ class WorkspaceFiles(QObject):
                 selection, draft, export.workspace_export_options,
                 pending_preview=export.workspace_filter_source is not None and export.workspace_preview_pending,
             )
+        saved_page = self.session.configuration.page
+        page = saved_page if legacy_surface_name(saved_page) else self.window.navigation_combo.currentData()
         return WorkspaceConfiguration(
-            self.window.navigation_combo.currentData(), snapshot.source_directory, snapshot.database_file,
+            page, snapshot.source_directory, snapshot.database_file,
             draft, selection, options,
         )
 
@@ -267,8 +270,9 @@ class WorkspaceFiles(QObject):
             return
         use_snapshot = state.report_filter is not None or "database" in prepared.accepted_changes
         settings = {"verified_workspace_source": database_binding} if use_snapshot else {}
+        page = "home" if legacy_surface_name(state.page) else state.page
         if self.window.restore_workspace_locations(
-            prepared.database, prepared.source, state.page, report_grouping_draft=state.report_grouping_draft,
+            prepared.database, prepared.source, page, report_grouping_draft=state.report_grouping_draft,
             **settings,
         ):
             if state.report_filter is not None and not self._restore_filter(state, database_binding):
@@ -282,6 +286,7 @@ class WorkspaceFiles(QObject):
             else:
                 context = self.window.workspace_context
                 context.mark_saved(context.snapshot)
+            notice = " ".join((*state.notices, notice)).strip()
             self.window.statusBar().showMessage(f"Workspace restored. {notice}".strip(), 8000)
 
     def _can_restore_filter(self, database, binding):
