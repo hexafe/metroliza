@@ -11,11 +11,13 @@ from PyQt6.QtWidgets import (
 )
 
 from metroliza.app.analysis_history import (
-    analysis_is_stale, bundle_analysis, has_report_folder_revision, load_recent_analyses,
+    analysis_is_stale, bundle_analysis, delete_analysis, has_report_folder_revision, load_recent_analyses,
     plan_results_bundle, result_still_matches,
 )
 from metroliza.app.evidence_bundle import EXTRACT_LABEL, has_bundle_identity
+from metroliza.app.run_manifest import compare_runs
 from metroliza.exporting.output_publication import OutputConsent
+from metroliza.ui.confirmations import confirm_change
 from metroliza.ui.control_state import set_available
 from metroliza.ui.help_menu import attach_help_menu_to_layout
 from metroliza.ui.local_file_task import LocalFileTask
@@ -156,6 +158,9 @@ class AnalysisHistoryDialog(QDialog):
         self.result = LastResultRow(self, "Saved result")
         self.pack = QPushButton("Create ZIP of results…")
         self.reload_button = QPushButton("Refresh list")
+        self.compare_button = QPushButton("Compare from here")
+        self.delete_button = QPushButton("Delete entry…")
+        self._reference = None
         self.close_button = QPushButton("Close")
         self.listing_notice = QLabel()
         self.listing_notice.setTextFormat(Qt.TextFormat.PlainText)
@@ -178,11 +183,13 @@ class AnalysisHistoryDialog(QDialog):
         layout.addWidget(self.details)
         layout.addWidget(self.result)
         controls = QHBoxLayout()
-        for button in (self.pack, self.reload_button, self.close_button):
+        for button in (self.pack, self.compare_button, self.delete_button, self.reload_button, self.close_button):
             controls.addWidget(button)
         layout.addLayout(controls)
         layout.addWidget(self.status)
         self.pack.clicked.connect(self._package)
+        self.compare_button.clicked.connect(self._select_reference)
+        self.delete_button.clicked.connect(self.delete_entry)
         self.reload_button.clicked.connect(self.reload)
         self.close_button.clicked.connect(self.close)
         self.date_filter.toggled.connect(
@@ -240,7 +247,8 @@ class AnalysisHistoryDialog(QDialog):
                 label = {"recipe": "Recipe", "csv": "CSV Summary", "reports": "Reports", "industrial": "Industrial"}.get(
                     run["kind"], run["kind"],
                 )
-                item = QListWidgetItem(f"{at} · {label} · {Path(run['files'][0]).name}")
+                file_label = Path(run["files"][0]).name if run["files"] else "No saved outputs"
+                item = QListWidgetItem(f"{at} · {label} · {file_label}")
                 item.setData(Qt.ItemDataRole.UserRole, run)
                 self.runs.addItem(item)
             self.runs.setCurrentRow(0)
@@ -294,6 +302,8 @@ class AnalysisHistoryDialog(QDialog):
         self._cancel_source_check()
         run = current.data(Qt.ItemDataRole.UserRole) if current is not None else None
         self._update_pack_availability(run)
+        set_available(self.delete_button, bool(run and run.get("run_id")), "Select an entry with a run ID.")
+        set_available(self.compare_button, bool(run and run.get("manifest")), "Select a run with a manifest.")
         if run is None:
             self.details.clear()
             self.result.clear()
@@ -312,7 +322,13 @@ class AnalysisHistoryDialog(QDialog):
             self._source_pending = run
             self._start_source_check()
         else:
-            outcome = _source_status(analysis_is_stale(run))
+            stale = analysis_is_stale(run)
+            outcome = _source_status(stale)
+            if stale and (run.get("manifest") or {}).get("input_basis") == "report-selection-v1":
+                outcome = "Published · database file metadata changed · rerun to check current data"
+        terminal = (run.get("manifest") or {}).get("outcome")
+        if terminal and terminal != "complete":
+            outcome = str(terminal).replace("_", " ") + (" · " + outcome if available and outcome != "Published" else "")
         self.result.set_result(outcome, available, validate=validate)
 
     def _cancel_source_check(self):
@@ -354,9 +370,54 @@ class AnalysisHistoryDialog(QDialog):
         task.deleteLater()
         self._start_source_check()
 
+    def _select_reference(self):
+        current = self.runs.currentItem()
+        if current is None:
+            return
+        self._reference = current.data(Qt.ItemDataRole.UserRole).get("manifest")
+        self.status.setPlainText("Select another run to compare its recorded inputs, configuration and method.")
+        self._selection_changed(current)
+
+    def delete_entry(self):
+        current = self.runs.currentItem()
+        if current is None:
+            return
+        run = current.data(Qt.ItemDataRole.UserRole)
+        if not confirm_change(
+            self, "Delete history entry?",
+            "Permanently delete the selected local history entry? Source data and output files will be kept.",
+        ):
+            return
+        try:
+            delete_analysis(run)
+        except (OSError, KeyError, ValueError, TypeError, RecursionError, OverflowError):
+            self.status.setPlainText("Could not delete the selected entry. Refresh and check its identity.")
+            return
+        if self._reference and self._reference.get("run_id") == run["run_id"]:
+            self._reference = None
+        self.status.setPlainText("History entry deleted. Source data and outputs were kept.")
+        self.reload()
+
     def _describe(self, run):
         source = run.get("source")
         lines = [f"Input: {source}"] if source else []
+        manifest = run.get("manifest")
+        if self._reference:
+            comparison = compare_runs(self._reference, manifest)
+            if comparison == "equivalent":
+                stale = analysis_is_stale(run) if run.get("source") else None
+                if stale is None:
+                    comparison = "unavailable"
+            lines.insert(0, f"Compared with {self._reference.get('run_id')}: {comparison}")
+        if manifest:
+            lines.extend((
+                f"Run: {run.get('run_id')} · {manifest.get('outcome')} · Metroliza {run.get('application_version')}",
+                f"Data through: {manifest.get('data_through') or 'unknown'}",
+                f"Analysis (UTC): {manifest.get('analysis_started_at')} – {manifest.get('analysis_finished_at')}",
+                f"Method version: {manifest.get('method_version') or 'unknown'} · "
+                f"Capability version: {manifest.get('capability_version') or 'unknown'}",
+                f"Warnings: {manifest.get('warning_count')} · Fallback: {manifest.get('fallback')}",
+            ))
         for field, value in run["settings"].items():
             if isinstance(value, (tuple, list)):
                 value = ", ".join(map(str, value))

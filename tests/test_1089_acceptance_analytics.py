@@ -276,6 +276,15 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         assert workbook == workbook_path and dashboard == tmp_path / "reports_dashboard.html"
         assert assets.is_dir() and assets.parent == dashboard.parent
 
+        from metroliza.app.analysis_history import record_analysis
+        saved = record_analysis(records[0], directory=tmp_path / "history")
+        manifest = saved["manifest"]
+        assert manifest["run_id"] == records[0]["manifest"]["run_id"] == saved["run_id"]
+        assert manifest["import_versions_sha256"] and manifest["config_sha256"]
+        assert manifest["stage_seconds"] and manifest["elapsed_seconds"] > 0
+        assert {item["type"] for item in manifest["artifacts"]} >= {"xlsx", "html", "resource"}
+        assert "Batch A" not in str(manifest)
+
         result = load_workbook(workbook)
         try:
             headings, *rows = result["MEASUREMENTS"].values
@@ -304,6 +313,7 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
             expected_parsers = {parser_id for _, parser_id, _ in imported_sources} | {"synthetic-value-states"}
             assert scope["Parser IDs"] == ", ".join(sorted(expected_parsers))
             assert scope["Data through (report date)"] == "2026-05-04"
+            assert manifest["data_through"] == scope["Data through (report date)"]
             assert scope["Metroliza version"] == VERSION_LABEL
             assert any("without a reference" in warning for warning in warnings)
             assert not any(warning.startswith("Summary chart") for warning in warnings)
@@ -359,6 +369,8 @@ def test_reports_import_filter_grouping_and_published_output_scope(tmp_path, mon
         QTest.keyClick(export.export_button, Qt.Key.Key_Space)
         wait_until(app, lambda: export.export_thread is None)
         assert len(records) == len(completion) == 2
+        assert records[1]["manifest"]["run_id"] != manifest["run_id"]
+        assert records[1]["manifest"]["config_sha256"] == manifest["config_sha256"]
         repeated_workbook, repeated_dashboard, _ = map(Path, records[1]["artifacts"])
         assert repeated_workbook == workbook_path
         repeated_content = repeated_dashboard.read_text(encoding="utf-8")

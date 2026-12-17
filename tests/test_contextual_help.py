@@ -271,6 +271,7 @@ def test_invalid_filter_explains_the_actual_error_and_clears_it(qapplication_ses
 # Persistent changes, lost drafts, source load and replacement prompts. No wipe-database
 # command exists. Restore creates a separate copy. Selection resets do not erase records.
 RISKS = {
+    ("analysis_history_dialog", "delete_entry"): "Source data and output files will be kept",
     ("analysis_history_dialog", "collect_output_consent"): "overwrites its previous contents",
     ("workspace_files", "_apply"): "unsaved grouping draft",
     ("main_window", "_resolve_realtime_session_before_discard"): "removing the session",

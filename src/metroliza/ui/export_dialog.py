@@ -6,6 +6,7 @@ from datetime import date
 
 from metroliza.ui.confirmations import confirm_output_replacement
 from metroliza.ui.control_state import set_available
+from metroliza.app.run_manifest import RunStart, export_manifest
 from metroliza.app.version import VERSION_LABEL
 from metroliza.shared.progress_status import build_three_line_status
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
@@ -2556,6 +2557,7 @@ class ExportDialog(QDialog):
             self.loading_dialog.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self._cancel_requested = False
         self.export_error_message = None
+        self._run_start = RunStart()
         self._submitted_source_stamp = capture_source_stamp(request.paths.db_file)
         self.export_thread = create_export_data_thread(request)
         self._submitted_export_request = request
@@ -2733,10 +2735,10 @@ class ExportDialog(QDialog):
             return
         try:
             kwargs = self._export_completion_evidence(cancelled)
-            level, title, message = build_export_completion_message(**kwargs)
-            outcome = self._retain_export_result(kwargs, title, message)
+            level, outcome = self._complete_export_task(kwargs)
             self._dismiss_loading_progress(rejected=cancelled)
             if not getattr(self, "_close_requested", False):
+                self._retain_export_result(kwargs, outcome)
                 self._present_export_outcome(outcome, level, kwargs)
             if not sip.isdeleted(self):
                 self._cancel_requested = False
@@ -2753,13 +2755,15 @@ class ExportDialog(QDialog):
         result = getattr(self.export_thread, "export_run_result", None)
         path = (metadata.get("html_dashboard_path") if target == "html_dashboard"
                 else metadata.get("published_output_path", self.excel_file))
-        kwargs = {"excel_file": path, "export_target": target, "completion_metadata": metadata}
         if result is not None:
-            kwargs["run_result"] = result
+            metadata = {**metadata, "export_run_result": result}
+        kwargs = {"excel_file": path, "export_target": target, "completion_metadata": metadata}
         if cancelled:
             kwargs["cancelled"] = True
         elif self.export_error_message:
             kwargs["terminal_failure"] = self.export_error_message
+        # A confirmed late cancellation overrides success, preserving published artifacts.
+        kwargs["run_result"] = derive_export_run_result(**kwargs)
         return kwargs
 
     def _present_export_outcome(self, outcome, level, kwargs):
@@ -2778,20 +2782,23 @@ class ExportDialog(QDialog):
             show = QMessageBox.warning if level in {"warning", "error"} else QMessageBox.information
             show(self, outcome.title, outcome.message)
 
-    def _retain_export_result(self, outcome_kwargs, title, message):
+    def _complete_export_task(self, outcome_kwargs):
         from metroliza.ui.ui_outcomes import finish_workflow
 
-        result = outcome_kwargs.get("run_result") or derive_export_run_result(
-            **{key: value for key, value in outcome_kwargs.items() if key != "run_result"}
-        )
+        level, title, message = build_export_completion_message(**outcome_kwargs)
+        result = outcome_kwargs["run_result"]
         status = result.status.value
         outcome = finish_workflow(
             self, title, message, paths=export_result_files(result),
             failed=status == "failed", cancelled=status == "cancelled",
             warning=status == "complete_with_omissions",
         )
+        return level, outcome
+
+    def _retain_export_result(self, outcome_kwargs, outcome):
+        result = outcome_kwargs["run_result"]
         paths = outcome.paths
-        completed = status in {"complete", "complete_with_omissions"}
+        completed = result.status.value in {"complete", "complete_with_omissions"}
         preview = ""
         if completed and not (outcome_kwargs.get("terminal_failure") or outcome_kwargs.get("cancelled")):
             preview = _group_preview_text(getattr(self.export_thread, "_report_group_analysis_preview", None), paths)
@@ -2800,18 +2807,15 @@ class ExportDialog(QDialog):
         source_stamp = getattr(self, "_submitted_source_stamp", None)
         self._submitted_export_request = None
         self._submitted_source_stamp = None
-        if request is not None and paths and completed:
+        if request is not None:
             self._record_completed_analysis(
-                request, paths, outcome_kwargs.get("completion_metadata") or {}, source_stamp=source_stamp,
+                request, paths, outcome_kwargs.get("completion_metadata") or {}, source_stamp=source_stamp, result=result,
             )
-        return outcome
 
-    def _record_completed_analysis(self, request, paths, metadata, *, source_stamp):
+    def _record_completed_analysis(self, request, paths, metadata, *, source_stamp, result):
         published = {Path(metadata[key]) for key in ("published_output_path", "html_dashboard_path")
                      if metadata.get(key)}
         paths = tuple(path for path in paths if path in published)
-        if not paths:
-            return
         artifacts = [str(path) for path in paths]
         assets = metadata.get("html_dashboard_assets_path")
         if assets:
@@ -2820,7 +2824,17 @@ class ExportDialog(QDialog):
                                           for path in paths):
                 artifacts.append(str(asset_dir))
         scope = metadata.get(REPORT_SCOPE_KEY)
+        try:
+            manifest = export_manifest(
+                getattr(self, "_run_start", None) or RunStart(), request, source_stamp, result,
+                scope if isinstance(scope, ReportExportScope) else None, metadata,
+                getattr(self.export_thread, "_stage_timings", {}),
+            )
+        except Exception:
+            logger.warning("Reports manifest unavailable. Keeping the export result without run comparison.")
+            manifest = None
         self.analysis_completed.emit({
+            "manifest": manifest,
             "kind": "reports",
             "extensions": metadata.get("extensions", ()),
             "source": request.paths.db_file,

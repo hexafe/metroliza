@@ -1,4 +1,4 @@
-"""Private successful-run receipts and portable bundles of generated outputs."""
+"""Private analysis receipts and portable bundles of generated outputs."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -30,6 +30,7 @@ from metroliza.app.bundle_resources import (
 from metroliza.app.evidence_bundle import (
     EXTRACT, INDEX, INDEX_VERSION, README, RUN, RUN_VERSION, BundlePlan, inventory_notices, make_plan, valid_run_identity,
 )
+from metroliza.app.run_manifest import artifact_manifest
 from metroliza.app.version import RELEASE_VERSION
 from metroliza.exporting.output_publication import publish_output
 from metroliza.shared.local_app_paths import local_metroliza_directory
@@ -132,7 +133,10 @@ class PendingAnalysis:
 
     def save(self):
         hashes = _recorded_digests(self.entry["entries"])
-        return _save_analysis(self.target, {**self.entry, "artifact_sha256": hashes})
+        entry = {**self.entry, "artifact_sha256": hashes}
+        if "manifest" in entry:
+            entry["manifest"] = {**entry["manifest"], "artifacts": artifact_manifest(entry["entries"], hashes)}
+        return _save_analysis(self.target, entry)
 
 
 def record_analysis(receipt, *, directory=None):
@@ -145,13 +149,16 @@ def prepare_analysis_record(receipt, *, directory=None):
     if history_recording_enabled() is not True:
         return None
     files, entries = _output_entries((*receipt["artifacts"], *receipt.get("assets", ())))
-    if not files:
+    manifest = receipt.get("manifest")
+    if not files and manifest is None:
         return None
     source = str(Path(receipt["source"]).absolute()) if receipt.get("source") else None
     current_stamp = None if "report_folder_revision" in receipt else capture_source_stamp(source)
     submitted_stamp = receipt.get("source_stamp", current_stamp)
     timestamp = datetime.now(timezone.utc)
-    run_id = uuid4().hex
+    run_id = manifest["run_id"] if manifest is not None else uuid4().hex
+    if not re.fullmatch("[a-f0-9]{32}", run_id):
+        raise ValueError("Invalid history run ID.")
     name = f"{timestamp.strftime(_RECEIPT_TIME_FORMAT)}-{run_id}.json"
     entry = {
         "version": 1,
@@ -164,7 +171,7 @@ def prepare_analysis_record(receipt, *, directory=None):
         "source_changed_during_run": bool(
             source and submitted_stamp and current_stamp is not None and submitted_stamp != current_stamp
         ),
-        "settings": receipt.get("settings", {}),
+        "settings": _private_settings(receipt),
         "files": [str(path) for path in files],
         "entries": entries,
     }
@@ -172,10 +179,65 @@ def prepare_analysis_record(receipt, *, directory=None):
         from metroliza.app.evidence_bundle import extension_records
 
         entry.update(extension_records(receipt["extensions"]))
+    if manifest is not None:
+        entry["manifest"] = _bind_manifest(entry, manifest, current_stamp, name)
     if "report_folder_revision" in receipt:
         entry["report_folder_revision"] = receipt["report_folder_revision"]
     root = Path(directory) if directory is not None else _history_directory()
     return PendingAnalysis(root / name, entry)
+
+
+_SCOPE_NUMBERS = {
+    "Selected source reports", "Analysed measurement rows", "Report scope schema",
+    "Analysis method version", "Capability method version", "Recipe format version",
+    "Recipe method version", "Violin minimum observations", "Summary Y-axis scale",
+}
+_SCOPE_FLAGS = {"Extended plots", "HTML dashboard", "Hide OK-only columns"}
+_SCOPE_TEXT = {
+    "Report scope": r"Selected database|[0-9,]+ approved imported reports",
+    "Parser IDs": r"[\w.-]{1,80}(?:, [\w.-]{1,80}){0,11}(?: and more)?",
+    "Data through (report date)": r"Unavailable|\d{4}-\d\d-\d\d(?: \(other report dates unavailable\))?",
+    "Metroliza version": r"\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?",
+    "Analysis method": "Reports measurements by reference or report, header and axis",
+    "Group Analysis effective scope": "Auto|Single Reference|Multi Reference",
+    "Group analysis": "Off|Light|Standard",
+    "Recipe ID": r"[\w.-]{1,80}",
+    "Preset": "Main plots|Extended plots|HTML dashboard only",
+    "Target": r"Excel workbook(?: \+ Google Sheets)?|Standalone HTML dashboard",
+    "Chart type": "Line|Scatter",
+    "Sort by": "Date|Sample number",
+    "Filters": "All measurements in the report scope|Custom measurement filter",
+    "Grouping": "No group assignments",
+}
+
+
+def _private_settings(receipt):
+    settings = receipt.get("settings", {})
+    if receipt["kind"] != "reports" or "manifest" not in receipt:
+        return settings
+    # The same signal serves the preview, including free-text descriptions and group names.
+    return {
+        key: value for key, value in settings.items()
+        if (key in _SCOPE_NUMBERS and type(value) is int)
+        or (key in _SCOPE_FLAGS and type(value) is bool)
+        or (key in _SCOPE_TEXT and isinstance(value, str) and re.fullmatch(_SCOPE_TEXT[key], value))
+    }
+
+
+def _bind_manifest(entry, manifest, current_stamp, name):
+    if manifest.get("input_basis") == "report-selection-v1":
+        # A change to the live database cannot mutate the worker's frozen input.
+        return {**manifest, "run_receipt_id": Path(name).stem}
+    bound = {**manifest, "run_receipt_id": Path(name).stem,
+             "source_changed_during_run": entry["source_changed_during_run"]}
+    if not current_stamp or entry["source_changed_during_run"]:
+        bound["input_sha256"] = None
+    return bound
+
+
+def _receipt_identity(info, content):
+    # Qt may convert numeric values in a QVariantMap. Keep the binding opaque and in memory.
+    return f"{info.st_dev}:{info.st_ino}:{hashlib.sha256(content).hexdigest()}"
 
 
 def _save_analysis(target, entry):
@@ -191,11 +253,12 @@ def _save_analysis(target, entry):
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
+            identity = _receipt_identity(os.fstat(stream.fileno()), content)
         os.replace(temporary, target)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return entry
+    return {**entry, "_receipt_identity": identity}
 
 
 def _recent_receipt_names(root, interrupted, day_bounds):
@@ -234,8 +297,8 @@ def _read_receipt(path, budget):
         named = path.lstat()
         if (not stat.S_ISREG(named.st_mode) or not os.path.samestat(info, named)
                 or info.st_size > _MAX_RECEIPT_BYTES):
-            return b""
-        return stream.read(min(budget, _MAX_RECEIPT_BYTES) + 1)
+            return b"", info
+        return stream.read(min(budget, _MAX_RECEIPT_BYTES) + 1), info
 
 
 def load_recent_analyses(*, directory=None, day=None, cancelled=lambda: False):
@@ -264,7 +327,7 @@ def load_recent_analyses(*, directory=None, day=None, cancelled=lambda: False):
             partial = True
             break
         try:
-            content = _read_receipt(root / name, budget)
+            content, info = _read_receipt(root / name, budget)
             budget -= len(content)
             if budget < 0:
                 partial = True
@@ -274,6 +337,7 @@ def load_recent_analyses(*, directory=None, day=None, cancelled=lambda: False):
                 if _readable_receipt(receipt) and (
                     day is None or datetime.fromisoformat(receipt["at"]).astimezone().date() == day
                 ):
+                    receipt["_receipt_identity"] = _receipt_identity(info, content)
                     receipts.append(receipt)
         except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
             continue
@@ -289,12 +353,35 @@ def _readable_receipt(receipt):
     return (
         receipt["version"] == 1
         and isinstance(receipt["kind"], str)
+        and isinstance(receipt.get("manifest", {}), dict)
         and isinstance(receipt["entries"], list)
         and isinstance(receipt["settings"], dict)
         and isinstance(receipt["files"], list)
-        and bool(receipt["files"])
+        and (bool(receipt["files"]) or isinstance(receipt.get("manifest"), dict))
         and all(isinstance(path, str) for path in receipt["files"])
     )
+
+
+def delete_analysis(receipt, *, directory=None):
+    """Delete only the selected, unchanged local receipt. Never follow stored paths."""
+    root = Path(directory) if directory is not None else _history_directory()
+    at = datetime.fromisoformat(receipt["at"]).astimezone(timezone.utc)
+    name = f"{at.strftime(_RECEIPT_TIME_FORMAT)}-{receipt.get('run_id')}.json"
+    if not _RECEIPT_NAME.fullmatch(name) or root.is_symlink():
+        raise ValueError("Invalid history identity.")
+    target = root / name
+    original = target.lstat()
+    if not stat.S_ISREG(original.st_mode) or original.st_nlink != 1:
+        raise ValueError("Expected a single private receipt.")
+    content, info = _read_receipt(target, _MAX_RECEIPT_BYTES)
+    if (receipt.get("_receipt_identity") != _receipt_identity(info, content)
+            or not os.path.samestat(original, info)):
+        raise ValueError("History entry changed. Refresh the list.")
+    stored = json.loads(content)
+    if (stored.get("run_id") != receipt["run_id"] or not _readable_receipt(stored)
+            or not os.path.samestat(original, target.lstat())):
+        raise ValueError("History entry changed. Refresh the list.")
+    target.unlink()
 
 
 def has_report_folder_revision(receipt):

@@ -111,7 +111,67 @@ def report_selection_from_snapshot(connection, snapshot_name) -> tuple[tuple[str
         ("Selected source reports", report_count),
         ("Parser IDs", parser_text or "Unavailable"),
         ("Data through (report date)", latest_date or "Unavailable"),
+        ("Import versions SHA-256", import_versions_digest(connection) or "Unavailable"),
     )
+
+
+def report_snapshot_digest(connection, snapshot_query, *, cancelled):
+    """Hash the frozen selection in export order, one row at a time on the export worker."""
+    import hashlib
+    import json
+    import sqlite3
+
+    digest = hashlib.sha256(b"report-selection-v1\n")
+
+    def add(row):
+        digest.update(json.dumps(row, allow_nan=False, separators=(",", ":")).encode("ascii"))
+        digest.update(b"\n")
+
+    try:
+        rows = connection.execute(snapshot_query)
+        add([column[0] for column in rows.description])
+        for row in rows:
+            if cancelled():
+                return None
+            add(tuple(row))
+        digest.update(b"aliases\n")
+        if connection.execute("""
+            SELECT 1 FROM main.sqlite_master
+            WHERE type = 'table' AND name = 'CHARACTERISTIC_ALIASES' COLLATE NOCASE
+        """).fetchone():
+            for row in connection.execute("""
+                SELECT alias_name, canonical_name, scope_type, scope_value
+                FROM main.CHARACTERISTIC_ALIASES ORDER BY id
+            """):
+                if cancelled():
+                    return None
+                add(tuple(row))
+    except (sqlite3.Error, TypeError, ValueError, OverflowError):
+        return None
+    return digest.hexdigest()
+
+
+def import_versions_digest(connection):
+    """Bound the database-wide version inventory. Legacy schemas can lack these fields."""
+    import hashlib
+    import json
+    import sqlite3
+
+    try:
+        rows = connection.execute("""
+            SELECT DISTINCT substr(p.parser_id, 1, 257), substr(p.parser_version, 1, 257),
+                   substr(m.metadata_profile_id, 1, 257), substr(m.metadata_profile_version, 1, 257)
+            FROM main.parsed_reports p LEFT JOIN main.report_metadata m ON m.report_id = p.id
+            LIMIT 65
+        """).fetchall()
+    except sqlite3.Error:
+        return None
+    if not rows or len(rows) > 64:
+        return None
+    if any(v is not None and (not isinstance(v, str) or len(v) > 256) for row in rows for v in row):
+        return None
+    inventory = sorted(json.dumps(tuple(row), ensure_ascii=True) for row in rows)
+    return hashlib.sha256("\n".join(inventory).encode("ascii")).hexdigest()
 
 
 def report_scope_warnings(metadata) -> tuple[str, ...]:
@@ -121,11 +181,20 @@ def report_scope_warnings(metadata) -> tuple[str, ...]:
     return (*unique[:8], *remainder)
 
 
+_ANALYSIS_WARNINGS = ("summary_sheet_warnings", "group_analysis_warnings")
+_OUTPUT_WARNINGS = ("html_dashboard_warnings", "conversion_warnings")
+
+
+def _warning_count(metadata, keys) -> int:
+    return sum(len(metadata.get(key) or ()) for key in keys)
+
 
 @dataclass(frozen=True)
 class ReportExportScope:
     entries: tuple[tuple[str, str | int | bool], ...]
     warnings: tuple[str, ...]
+    import_versions_sha256: str | None = None
+    analysis_warning_count: int = 0
 
     def completion_text(self) -> str:
         fields = dict(self.entries)
@@ -135,6 +204,16 @@ class ReportExportScope:
             lines.append("Analysis warnings")
             lines.extend(f"- {warning}" for warning in self.warnings)
         return "\n".join(lines)
+
+
+def terminal_warning_count(metadata, scope: ReportExportScope | None) -> int | None:
+    """Count warning occurrences once, excluding mirrored diagnostics and fallback text."""
+    if scope is None and not any(key in metadata for key in _ANALYSIS_WARNINGS + _OUTPUT_WARNINGS):
+        return None
+    analysis = _warning_count(metadata, _ANALYSIS_WARNINGS)
+    if scope is not None and not any(key in metadata for key in _ANALYSIS_WARNINGS):
+        analysis = scope.analysis_warning_count
+    return analysis + _warning_count(metadata, _OUTPUT_WARNINGS)
 
 
 def freeze_report_export_scope(
@@ -161,7 +240,11 @@ def freeze_report_export_scope(
             "Recipe format version": recipe.format_version,
             "Recipe method version": recipe.method_version,
         })
-    return ReportExportScope(tuple(entries.items()), report_scope_warnings(metadata))
+    versions = entries.pop("Import versions SHA-256", None)
+    return ReportExportScope(
+        tuple(entries.items()), report_scope_warnings(metadata), versions if versions != "Unavailable" else None,
+        analysis_warning_count=_warning_count(metadata, _ANALYSIS_WARNINGS),
+    )
 
 
 def parser_extensions_from_snapshot(connection, snapshot_name):

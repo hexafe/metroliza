@@ -186,10 +186,24 @@ def _statistics(metrics, groups, *, include_pairs):
     return statistics
 
 
-def analyze_reports_job(path: Path, *, include_statistics: bool) -> dict:
+def analyze_reports_job(path: Path, *, include_statistics: bool, evidence=None) -> dict:
     """Compute Group Analysis and project its results onto the CLI allowlist."""
     job = _load_job(path, _JOB_FIELDS)
+    if evidence is not None:
+        _identify_selection(evidence, job, job["measurements"])
     return _analyze_selection(job, job["measurements"], include_statistics=include_statistics)
+
+
+def _identify_selection(evidence, job, rows, snapshot=None):
+    from metroliza.app.run_manifest import fingerprint
+
+    evidence["config_sha256"] = fingerprint({key: value for key, value in job.items() if key != "measurements"})
+    evidence["input_sha256"] = fingerprint([snapshot.stamp if snapshot else None, rows])
+    evidence["source_schema"] = job["version"]
+    if snapshot:
+        from metroliza.reports.report_schema import SCHEMA_VERSION
+
+        evidence["source_schema"] = SCHEMA_VERSION
 
 
 def _closed_snapshot(database: Path) -> SQLiteSnapshotBinding:
@@ -210,7 +224,7 @@ def _closed_snapshot(database: Path) -> SQLiteSnapshotBinding:
 
 
 def _snapshot_measurements(
-    database: str, connection: sqlite3.Connection, axis: str,
+    database: str, connection: sqlite3.Connection, axis: str, evidence=None,
 ) -> tuple[list[dict[str, object]], list[tuple[object, ...]]]:
     connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 128 * 1024)
     require_report_typed_view(connection)
@@ -221,14 +235,26 @@ def _snapshot_measurements(
     # Keep duplicate and null readings. The existing job validator rejects
     # overflow instead of silently analyzing a truncated selection.
     rows = []
-    evidence = []
+    dates, parsers = [], []
+    source_evidence = []
     for values in selection.as_dicts():
+        if evidence is not None:
+            dates.append(values.get("DATE"))
+            parsers.append(values.get("PARSER_ID"))
         row = {name: values[name] for name in _MEASUREMENT_COLUMNS}
         if row["REFERENCE"] == "":
             row["REFERENCE"] = None
         rows.append(row)
-        evidence.append(tuple(values[name] for name in _SNAPSHOT_EVIDENCE))
-    return rows, evidence
+        source_evidence.append(tuple(values[name] for name in _SNAPSHOT_EVIDENCE))
+    if evidence is not None:
+        from metroliza.app.run_manifest import fingerprint, report_date
+        from metroliza.exporting.report_export_context import import_versions_digest
+
+        known = [report_date(value) for value in dates]
+        evidence["data_through"] = max(known) if known and all(known) else None
+        evidence["parser_sha256"] = fingerprint(parsers) if any(parsers) else None
+        evidence["import_versions_sha256"] = import_versions_digest(connection)
+    return rows, source_evidence
 
 
 def _database_selection(path):
@@ -297,15 +323,17 @@ def _describe_report(rows, include_statistics, include_measurements):
     return result
 
 
-def _database_result(database, connection, job, include_statistics, include_measurements):
+def _database_result(database, connection, job, include_statistics, include_measurements, evidence=None, snapshot=None):
     if "source_sha256" in job:
         rows = _digest_measurements(database, connection, job["source_sha256"])
         result = _describe_report(rows, include_statistics, include_measurements)
     else:
-        rows, evidence = _snapshot_measurements(database, connection, job["axis"])
+        rows, source_evidence = _snapshot_measurements(database, connection, job["axis"], evidence)
+        if evidence is not None:
+            _identify_selection(evidence, job, rows, snapshot)
         result = _analyze_selection(
             job, rows, include_statistics=include_statistics, database=database, connection=connection,
-            evidence=evidence,
+            evidence=source_evidence,
         )
     if include_measurements:
         result["measurements"] = rows if result["summary"] is not None else None
@@ -314,6 +342,7 @@ def _database_result(database, connection, job, include_statistics, include_meas
 
 def analyze_reports_database(
     database: Path, path: Path | ReportDigestSelection, *, include_statistics: bool, include_measurements: bool,
+    evidence=None,
 ) -> dict:
     """Analyze a closed snapshot or a locked job store with a WAL-aware read."""
     job = _database_selection(path)
@@ -329,7 +358,9 @@ def analyze_reports_database(
         ) as connection:
             if live:
                 connection.execute("BEGIN DEFERRED")
-            result = _database_result(str(snapshot.path), connection, job, include_statistics, include_measurements)
+            result = _database_result(
+                str(snapshot.path), connection, job, include_statistics, include_measurements, evidence, snapshot,
+            )
         if live:
             snapshot.require(database)
         elif _closed_snapshot(database) != snapshot:

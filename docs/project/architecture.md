@@ -457,6 +457,52 @@ key/value export rows that show unknown provenance explicitly. An optional compa
 section to the HTML dashboard. The portable replay adapter reads saved sample summaries
 (`n`, `mean`, `sd` by characteristic) and projects current Groupstats descriptive results.
 
+**Reports run manifests (#949).** [RunStart](../../src/metroliza/app/run_manifest.py)
+allocates a UUID before execution. Its optional `parent_run_id` links derived
+work. The desktop embeds schema 1 as `manifest` in the existing private history
+receipt. The three Reports CLI commands expose the same object per attempt with
+`--json --manifest`, without writing to disk. The CLI's ordinary output stays
+unchanged. Use `compare_runs(old, new)` on the two manifest objects.
+An unattended caller (#943) can consume each item directly, including failed
+attempts. A baseline (#948) can use `run_receipt_id` when a local receipt exists.
+The ZIP projection (#953) continues to use that receipt's run ID, application
+version and artifact hashes. No scheduler, baseline or archive is required.
+
+- `data_through` is a complete selection's maximum report date, otherwise null.
+  `analysis_started_at` and `analysis_finished_at` are ISO UTC. Durations use
+  monotonic clocks. Optional stage seconds come from the export worker.
+  `artifacts[].ref` is a zero-based private entry index. Its `generated_at` is
+  file mtime in UTC and `hashed` means the file was stable during SHA-256 capture.
+  CLI stdout has no file artifact. Only confirmed published local files qualify.
+- Desktop `input_basis=report-selection-v1` hashes the frozen export columns
+  and rows in export order, followed by stored characteristic alias mappings
+  in ID order. The worker streams one JSON row at a time into SHA-256. A failed
+  snapshot digest cannot establish equivalence. The receipt's SQLite/WAL stamps
+  flag potential live changes separately. They do not invalidate a frozen
+  selection. Callers without a snapshot worker can identify a stable file of
+  at most 1 MiB without a nonempty WAL by its bytes (`closed-file-v1`).
+  Different or legacy desktop identity formats cannot establish equivalence.
+  CLI input covers the ordered selection and any closed snapshot stamp.
+  `config_sha256` hashes the submitted
+  options, filters, approved scope, assignments and applicable recipe and baseline
+  identity, or the non-measurement job fields. Destinations and overwrite consent
+  do not define a method. Values are hashed before persistence.
+- `parser_sha256` identifies the selected parser summary. `import_versions_sha256`
+  covers the database-wide parser and metadata profile ID/version combinations
+  (up to 64 combinations of fields up to 256 characters). Missing or oversized
+  inventories are null. The build, method and capability revisions are separate.
+  Source mode fingerprints core calculation files once per process. Packaged
+  builds use clean embedded provenance. Neither identifies every dependency.
+- Compare only successful runs of the same workflow. Missing required identities
+  and unstable inputs yield `unavailable`. Compare input, configuration and
+  method in order. This measures recorded equivalence, never bitwise identity.
+  Keep free text, credentials, labels and measurements outside the manifest.
+  The private receipt retains locators and allowlisted scope fields even if
+  manifest construction fails. Receipt deletion derives the filename from UTC
+  and UUID, then rechecks the run ID, device, inode and SHA-256 of the original
+  bytes. This in-memory binding survives Qt conversions of displayed fields.
+  It never follows payload paths to remove files.
+
 **Analysis bundles (#953).** New history receipts bind a run ID and application version to
 SHA-256 hashes of the published files. The desktop captures their identities on completion
 and sends large reads to a file worker. Older receipts remain browsable and need a new export
