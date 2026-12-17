@@ -382,6 +382,7 @@ def _open_workspace(args):
             action += " Use --accept-changed-inputs to confirm the current content."
         issues.append(action)
     scope = " Folder checks cover built-in PDF reports." if prepared.state.source and prepared.state.source.directory else ""
+    scope += "".join(f" {notice}" for notice in prepared.state.notices)
     if issues:
         return "unresolved", " ".join(issues) + scope, 2, codes
     if replacements or accepted:
