@@ -1200,6 +1200,22 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
 
+      - name: Fetch the pinned release docs commit
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          from scripts.check_release_docs_ref import FULL_COMMIT_SHA, pinned_docs_ref
+
+          ref = pinned_docs_ref(Path.cwd())
+          if not FULL_COMMIT_SHA.fullmatch(ref):
+              raise SystemExit("Release docs ref is not a full commit SHA")
+          subprocess.run(
+              ["git", "fetch", "--no-tags", "--no-write-fetch-head", "origin", ref],
+              check=True,
+          )
+          PY
+
       - name: Run test suite with combined coverage (pytest)
         run: |
           set -euo pipefail

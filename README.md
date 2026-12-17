@@ -357,7 +357,7 @@ module remains as a compatibility import for existing scripts.
 ### Changelog highlights (release `0.8.0-dev.13`)
 
 - Run Reports analysis from the command line or a watched folder, reopen complete workspaces with their run history, compare results with approved baselines and share verifiable evidence bundles.
-- Group Analysis shows pooled statistics, capability details and each warning on its own row; effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds.
+- Group Analysis shows pooled statistics, capability details and each warning on its own row; effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds, while the first pair and the overall interval stay the same.
 - See [`CHANGELOG.md`](CHANGELOG.md) for end-user release notes and version history.
 
 Sync docs from release metadata:

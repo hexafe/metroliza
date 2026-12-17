@@ -40,7 +40,7 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
                 ),
                 (
                     '- Group Analysis shows pooled statistics, capability details and each warning on its own row; '
-                    'effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds<br>'
+                    'effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds, while the first pair and the overall interval stay the same<br>'
                 ),
             ],
         )
@@ -95,7 +95,7 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
                 ),
                 (
                     '- Group Analysis shows pooled statistics, capability details and each warning on its own row; '
-                    'effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds<br>'
+                    'effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds, while the first pair and the overall interval stay the same<br>'
                 ),
                 '- Continue by keyboard from the visible status when an offline Reports chart fails<br>',
                 '- Reconnect moved files when reopening a Reports workspace<br>',
