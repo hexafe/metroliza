@@ -1,24 +1,14 @@
 # Changelog (for end users)
 
-**Unreleased Group Analysis changes**
-
-When effect-size confidence intervals are enabled (`include_effect_size_ci`), intervals
-after the first eligible pair can differ from earlier builds. Each eligible pair now uses
-the next bootstrap seed. The first eligible pair and the overall (omnibus) interval are unchanged.
-
-Distribution tests now use only the pairs accepted for comparison. Holm adjusts p-values
-over that subset, so adjusted values can change. If pairwise comparisons are blocked,
-the report explains why it omits both the overall and pairwise distribution tests.
-
-## 0.8.0-dev.12 — current version
+## 0.8.0-dev.13 — current version
 
 ### New features
 
-- Continue by keyboard from the visible status when an offline Reports chart fails.
+- Run Reports analysis from the command line or a watched folder, reopen complete workspaces with their run history, compare results with approved baselines and share verifiable evidence bundles.
 
 ### Behavior changes
 
-- Preserve distribution ranking when using native batch fitting.
+- Group Analysis shows pooled statistics, capability details and each warning on its own row; effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds.
 
 ### Migrations
 
@@ -32,6 +22,11 @@ The online manuals need access to GitHub.
 ### Manual gates
 
 Release qualification checks startup and core workflows on a clean Windows machine using the exact package.
+
+## 0.8.0-dev.12 — previous development version
+
+- Continue by keyboard from the visible status when an offline Reports chart fails.
+- Preserve distribution ranking when using native batch fitting.
 
 ## 0.8.0-dev.11 — previous development version
 

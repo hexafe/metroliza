@@ -22,7 +22,7 @@
       "src/metroliza/native/group_stats_coercion/Cargo.toml": "581365466a3e21c49ef84e7504e85d2d0099c4acae060e48e2865a587f170fd5"
     },
     "records_sha256": "23ef628445cde4796c4bccbbcc866ab163d9a0b19ef594e615c2e31151e7b509",
-    "release_label": "0.8.0-dev.12"
+    "release_label": "0.8.0-dev.13"
   },
   "python": {
     "bundled_roots": [
