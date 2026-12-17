@@ -10,7 +10,7 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
     def test_load_metadata_has_required_fields(self):
         metadata = sync_release_metadata.load_metadata()
 
-        self.assertEqual(metadata.release_version, "0.8.0-dev.12")
+        self.assertEqual(metadata.release_version, "0.8.0-dev.13")
         self.assertEqual(metadata.build, "")
         self.assertEqual(metadata.version_label, metadata.release_version)
         self.assertEqual(metadata.public_version_label, metadata.release_version)
@@ -34,8 +34,14 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
         self.assertEqual(
             [line.strip() for line in version_section.splitlines() if line.strip().startswith("- ")],
             [
-                '- Continue by keyboard from the visible status when an offline Reports chart fails<br>',
-                '- Preserve distribution ranking when using native batch fitting<br>',
+                (
+                    '- Run Reports analysis from the command line or a watched folder, reopen complete workspaces '
+                    'with their run history, compare results with approved baselines and share verifiable evidence bundles<br>'
+                ),
+                (
+                    '- Group Analysis shows pooled statistics, capability details and each warning on its own row; '
+                    'effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds, while the first pair and the overall interval stay the same<br>'
+                ),
             ],
         )
         release_bullets = [
@@ -83,8 +89,15 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
         self.assertEqual(
             current_bullets,
             [
+                (
+                    '- Run Reports analysis from the command line or a watched folder, reopen complete workspaces '
+                    'with their run history, compare results with approved baselines and share verifiable evidence bundles<br>'
+                ),
+                (
+                    '- Group Analysis shows pooled statistics, capability details and each warning on its own row; '
+                    'effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds, while the first pair and the overall interval stay the same<br>'
+                ),
                 '- Continue by keyboard from the visible status when an offline Reports chart fails<br>',
-                '- Preserve distribution ranking when using native batch fitting<br>',
                 '- Reconnect moved files when reopening a Reports workspace<br>',
                 '- Check report sources and inspect saved projects from the command line<br>',
                 '- Open contextual help from Reports, Production analytics, Realtime Monitor and CSV Summary<br>',
@@ -104,6 +117,7 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
                 '- Parser Profiles separates installed profiles from adding a format, with preparation, check, validation and installation stages<br>',
                 '- Industrial Data shows source setup, access checks, cache readiness and the next available action<br>',
                 '- Help opens manuals pinned to this build, including the shared keyboard reference<br>',
+                '- Preserve distribution ranking when using native batch fitting<br>',
                 '- Filter dialogs show hidden selection counts; groups have explicit column and member controls<br>',
                 '- Keep compatible CSV recipe settings when refreshing the input<br>',
                 '- Keep report corrections after reviewing again<br>',
@@ -163,7 +177,7 @@ class ReleaseMetadataSyncTests(unittest.TestCase):
             updated = temp_readme.read_text(encoding="utf-8")
             self.assertIn(f"Current release highlight (`{metadata.public_version_label}`):", updated)
             self.assertIn(f"### Changelog highlights (release `{metadata.public_version_label}`)", updated)
-            self.assertIn("0.8.0-dev.12", updated)
+            self.assertIn("0.8.0-dev.13", updated)
             self.assertNotIn("2000.01rc1", updated)
 
     def test_sync_changelog_writes_current_header(self):

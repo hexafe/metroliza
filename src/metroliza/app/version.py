@@ -1,16 +1,22 @@
-RELEASE_VERSION = "0.8.0-dev.12"
+RELEASE_VERSION = "0.8.0-dev.13"
 # Deprecated import compatibility only; actual build time is provenance.built_at_utc.
 VERSION_DATE = ""
 VERSION_LABEL = RELEASE_VERSION
 CURRENT_RELEASE_HIGHLIGHT = (
-    "Recover keyboard focus after offline Reports chart failures and preserve distribution ranking in native batch fits."
+    "Run Reports analysis from the command line or a watched folder, reopen complete workspaces and compare results with approved baselines."
 )
 PUBLIC_VERSION_LABEL = VERSION_LABEL
 
 # One template for the in-app release notes and the current changelog entry.
 CURRENT_RELEASE_SECTIONS = {
-    "New features": "- Continue by keyboard from the visible status when an offline Reports chart fails",
-    "Behavior changes": "- Preserve distribution ranking when using native batch fitting",
+    "New features": (
+        "- Run Reports analysis from the command line or a watched folder, reopen complete workspaces with their run history, "
+        "compare results with approved baselines and share verifiable evidence bundles"
+    ),
+    "Behavior changes": (
+        "- Group Analysis shows pooled statistics, capability details and each warning on its own row; "
+        "effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds, while the first pair and the overall interval stay the same"
+    ),
     "Migrations": (
         "The changelog lists no migration steps for this version.\n"
         "No migration is required for Group Comparison or BOM Manager. Both remain available. "
@@ -35,19 +41,10 @@ def render_current_notes():
     return "\n".join(sections)
 
 
-_UNRELEASED_GROUP_ANALYSIS_NOTES = """
-    <br><b>Unreleased Group Analysis changes</b><br>
-    When effect-size confidence intervals are enabled (include_effect_size_ci), intervals
-    after the first eligible pair can differ from earlier builds. Each eligible pair now uses
-    the next bootstrap seed. The first eligible pair and the overall (omnibus) interval are unchanged.<br>
-    Distribution tests now use only the pairs accepted for comparison. Holm adjusts p-values
-    over that subset, so adjusted values can change. If pairwise comparisons are blocked,
-    the report explains why it omits both the overall and pairwise distribution tests.<br>
-"""
-
-release_notes = _UNRELEASED_GROUP_ANALYSIS_NOTES + render_current_notes() + """
+release_notes = render_current_notes() + """
     <br><b>Earlier development highlights:</b><br>
     <br><b>Features:</b><br>
+    - Continue by keyboard from the visible status when an offline Reports chart fails<br>
     - Reconnect moved files when reopening a Reports workspace<br>
     - Check report sources and inspect saved projects from the command line<br>
     - Open contextual help from Reports, Production analytics, Realtime Monitor and CSV Summary<br>
@@ -68,6 +65,7 @@ release_notes = _UNRELEASED_GROUP_ANALYSIS_NOTES + render_current_notes() + """
     - Industrial Data shows source setup, access checks, cache readiness and the next available action<br>
     - Help opens manuals pinned to this build, including the shared keyboard reference<br>
     <br><b>Behavior changes:</b><br>
+    - Preserve distribution ranking when using native batch fitting<br>
     - Filter dialogs show hidden selection counts; groups have explicit column and member controls<br>
     - Keep compatible CSV recipe settings when refreshing the input<br>
     - Keep report corrections after reviewing again<br>
