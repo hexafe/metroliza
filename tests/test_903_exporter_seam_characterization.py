@@ -1,6 +1,6 @@
 """Characterize #903 via ExportDataThread.run() on the shared #912 fixture.
 
-The re-captured baseline uses the dev exporter at 90a74ec3. The same fixture
+The re-captured baseline uses the dev exporter at 5ea452e6. The same fixture
 and normalization yield equal descriptions before and immediately after the
 extraction at f438a5ec and f34f3e78, including the summary warning variants.
 See baseline provenance for the replay and the later changes to the dev
@@ -304,7 +304,7 @@ def _characterize_summary_warning(tmp_path, monkeypatch, *, grouped):
 
 def _assert_provenance(provenance, workbook):
     assert provenance["baseline_sha"] == "27616278c6e34f6a7a0cc6aa1548487f7db49632"
-    assert provenance["baseline_dev_sha"] == "90a74ec38c58e061080804da88772d76cd7b40ab"
+    assert provenance["baseline_dev_sha"] == "5ea452e67fb52833f24d7e91d6480cd29aac38d6"
     assert provenance["pre_extraction_sha"] == "f438a5ec77e28a2ae0be45453aa271d1f21c342d"
     assert provenance["immediate_post_extraction_sha"] == "f34f3e78bf977df034fe9fc729934fb29da3f6d2"
     assert provenance["entry_point"] == "ExportDataThread.run()"
@@ -320,7 +320,8 @@ def _assert_provenance(provenance, workbook):
             [26, 15], {"A5:O6": [2, 15], "A17:O19": [3, 15], "A22:O23": [2, 15]},
             [(933, 1355, "7d6a87299571b84af2f427c72fc468b3688aa834"),
              (934, 1378, "c4144247468d16c954b5e5e7f68cb33ecd9c2308"),
-             (934, 1414, "b49ebeb22dbcadca722d81ed424770e2c1137a60")],
+             (934, 1414, "b49ebeb22dbcadca722d81ed424770e2c1137a60"),
+             (933, 1431, "a9d3744ff66e02a68281bcfd505f95ed8c27e02d")],
         ),
         "REPORT SCOPE": (
             [24, 2], {"A1:B24": [24, 2]},

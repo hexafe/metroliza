@@ -1,7 +1,7 @@
 {
   "provenance": {
     "baseline_sha": "27616278c6e34f6a7a0cc6aa1548487f7db49632",
-    "baseline_dev_sha": "90a74ec38c58e061080804da88772d76cd7b40ab",
+    "baseline_dev_sha": "5ea452e67fb52833f24d7e91d6480cd29aac38d6",
     "pre_extraction_sha": "f438a5ec77e28a2ae0be45453aa271d1f21c342d",
     "entry_point": "ExportDataThread.run()",
     "pre_extraction_vs_baseline": "different",
@@ -23,16 +23,18 @@
     },
     "pre_extraction_vs_baseline_workbook_differences": {
       "Group Analysis": {
-        "shape": {"pre_extraction": [26, 15], "baseline": [33, 15]},
+        "shape": {"pre_extraction": [26, 15], "baseline": [38, 15]},
         "tables_removed": {"A17:O19": [3, 15], "A22:O23": [2, 15]},
-        "tables_added": {"A18:O20": [3, 15], "A23:L24": [2, 12], "A28:O29": [2, 15]},
+        "tables_added": {"A23:O25": [3, 15], "A28:L29": [2, 12], "A33:O34": [2, 15]},
         "features": [
           {"issue": 933, "pr": 1355, "sha": "7d6a87299571b84af2f427c72fc468b3688aa834",
            "effect": "Added the four-row Combined sample section and the pairwise sample-count row."},
           {"issue": 934, "pr": 1378, "sha": "c4144247468d16c954b5e5e7f68cb33ecd9c2308",
            "effect": "Added the Capability method highlight before Descriptive stats."},
           {"issue": 934, "pr": 1414, "sha": "b49ebeb22dbcadca722d81ed424770e2c1137a60",
-           "effect": "Added seven pooled fit and risk columns to Combined sample and moved its note to a separate row, shifting the pairwise table down one row."}
+           "effect": "Added seven pooled fit and risk columns to Combined sample and moved its note to a separate row, shifting the pairwise table down one row."},
+          {"issue": 933, "pr": 1431, "sha": "a9d3744ff66e02a68281bcfd505f95ed8c27e02d",
+           "effect": "Added the Warning details section (section title, column header and one row per warning detail) before the metric sections; on this fixture it adds five rows, so every later table starts five rows lower."}
         ]
       },
       "REPORT SCOPE": {
@@ -125,8 +127,8 @@
     },
     {
       "name": "Group Analysis",
-      "shape": [33, 15],
-      "tables": {"A5:O6": [2, 15], "A18:O20": [3, 15], "A23:L24": [2, 12], "A28:O29": [2, 15]},
+      "shape": [38, 15],
+      "tables": {"A5:O6": [2, 15], "A23:O25": [3, 15], "A28:L29": [2, 12], "A33:O34": [2, 15]},
       "excel_tables": {},
       "embedded_images": 0,
       "charts": []
