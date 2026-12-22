@@ -33,6 +33,9 @@ IMPORT_SCAN_DIRS = ("src/metroliza", "modules", "scripts", "tests")
 BANDIT_SCAN_DIRS = ("src/metroliza", "modules", "scripts")
 PIP_AUDIT_CACHE_DIR = str(Path(tempfile.gettempdir()) / "pip-audit-cache")
 BANDIT_BASELINE_PATH = REPO_ROOT / "config" / "security" / "bandit_baseline.json"
+ADVISORY_EXCEPTIONS_PATH = (
+    REPO_ROOT / "config" / "security" / "dependency_advisory_exceptions.json"
+)
 MAX_SECRET_SCAN_BYTES = 5 * 1024 * 1024
 SECRET_ASSIGNMENT_SUFFIXES = {
     ".bash",
@@ -240,6 +243,16 @@ class BanditBaselineEntry:
     fingerprint: str
     test_id: str
     path: str
+    owner: str
+    rationale: str
+    expires_on: date
+
+
+@dataclass(frozen=True)
+class AdvisoryException:
+    package: str
+    package_version: str
+    advisory: str
     owner: str
     rationale: str
     expires_on: date
@@ -535,7 +548,93 @@ def run_command(command: Sequence[str], cwd: Path) -> subprocess.CompletedProces
     return subprocess.run(command, cwd=cwd, text=True, capture_output=True, check=False)
 
 
-def run_pip_audit(root: Path, sibling_root: Path | None) -> AuditResult:
+def load_advisory_exceptions(path: Path) -> tuple[list[AdvisoryException], list[str]]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [], [f"Advisory exceptions are unreadable: {path}: {exc}"]
+    if (
+        not isinstance(payload, dict)
+        or payload.get("version") != 1
+        or not isinstance(payload.get("entries"), list)
+    ):
+        return [], [f"Advisory exceptions must contain version 1 and an entries list: {path}"]
+
+    exceptions: list[AdvisoryException] = []
+    errors: list[str] = []
+    for index, raw_entry in enumerate(payload["entries"]):
+        try:
+            entry = AdvisoryException(
+                package=normalize_package_name(str(raw_entry["package"]).strip()),
+                package_version=str(raw_entry["package_version"]).strip(),
+                advisory=str(raw_entry["advisory"]).strip(),
+                owner=str(raw_entry["owner"]).strip(),
+                rationale=str(raw_entry["rationale"]).strip(),
+                expires_on=date.fromisoformat(str(raw_entry["expires_on"])),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            errors.append(f"Advisory exception {index} is invalid: {exc!r}")
+            continue
+        if not all(
+            (entry.package, entry.package_version, entry.advisory, entry.owner, entry.rationale)
+        ):
+            errors.append(f"Advisory exception {index} has an empty required field")
+            continue
+        exceptions.append(entry)
+    return exceptions, errors
+
+
+def evaluate_pip_audit_report(
+    report: object,
+    exceptions: Sequence[AdvisoryException],
+    *,
+    today: date,
+) -> AuditResult:
+    """Accept only a reviewed, unexpired advisory that still has no fixed release."""
+    dependencies = report.get("dependencies") if isinstance(report, dict) else None
+    if not isinstance(dependencies, list) or not dependencies:
+        return AuditResult(errors=["pip-audit returned no dependency report"], warnings=[])
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    for dependency in dependencies:
+        name = normalize_package_name(str(dependency["name"]))
+        if "skip_reason" in dependency:
+            errors.append(f"pip-audit skipped {name}: {dependency['skip_reason']}")
+            continue
+        version = str(dependency["version"])
+        for vulnerability in dependency["vulns"]:
+            identifiers = {vulnerability["id"], *vulnerability.get("aliases", [])}
+            fixes = vulnerability.get("fix_versions", [])
+            label = f"{name} {version}: {', '.join(sorted(identifiers))}"
+            match = next(
+                (
+                    entry
+                    for entry in exceptions
+                    if entry.package == name
+                    and entry.package_version == version
+                    and entry.advisory in identifiers
+                ),
+                None,
+            )
+            if match is None:
+                errors.append(f"{label} (fixed in: {', '.join(fixes) or 'no release yet'})")
+            elif fixes:
+                errors.append(f"{label} has a fixed release ({', '.join(fixes)}); upgrade it")
+            elif today > match.expires_on:
+                errors.append(f"{label}: the reviewed exception expired on {match.expires_on}")
+            else:
+                warnings.append(f"{label} accepted until {match.expires_on}: {match.rationale}")
+    return AuditResult(errors=errors, warnings=warnings)
+
+
+def run_pip_audit(
+    root: Path,
+    sibling_root: Path | None,
+    *,
+    exceptions_path: Path = ADVISORY_EXCEPTIONS_PATH,
+) -> AuditResult:
+    exceptions, exception_errors = load_advisory_exceptions(exceptions_path)
     public_lines, warnings = build_public_audit_requirements(root, sibling_root)
     if not public_lines:
         return AuditResult(errors=["No public requirements were available for pip-audit"], warnings=warnings)
@@ -550,19 +649,29 @@ def run_pip_audit(root: Path, sibling_root: Path | None) -> AuditResult:
             PIP_AUDIT_CACHE_DIR,
             "--progress-spinner",
             "off",
+            "--format",
+            "json",
             "-r",
             str(requirements_path),
         ]
         completed = run_command(command, root)
-    output = "\n".join(part for part in (completed.stdout, completed.stderr) if part.strip())
-    if output:
-        print(output)
-    if completed.returncode != 0:
-        return AuditResult(
-            errors=[f"pip-audit failed with exit code {completed.returncode}"],
-            warnings=warnings,
+    if completed.stderr.strip():
+        print(completed.stderr)
+    result = AuditResult(errors=exception_errors, warnings=warnings)
+    try:
+        report = json.loads(completed.stdout)
+    except ValueError:
+        result.errors.append(
+            f"pip-audit gave no readable report (exit code {completed.returncode})"
         )
-    return AuditResult(errors=[], warnings=warnings)
+        return result
+    evaluated = evaluate_pip_audit_report(report, exceptions, today=date.today())
+    result.extend(evaluated)
+    # Exit code 1 is legitimate only when the report itself names a vulnerability.
+    explained = bool(evaluated.errors or evaluated.warnings)
+    if completed.returncode != 0 and not (completed.returncode == 1 and explained):
+        result.errors.append(f"pip-audit failed with exit code {completed.returncode}")
+    return result
 
 
 def _relative_result_path(root: Path, result: dict[str, object]) -> str:

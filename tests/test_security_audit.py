@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import ast
+from datetime import date
 import json
+import subprocess
+
+import pytest
 
 from scripts import security_audit
 
@@ -324,3 +329,136 @@ def test_ci_bandit_medium_gate_accepts_only_reviewed_unexpired_fingerprints(tmp_
     assert accepted.errors == []
     assert accepted.warnings
     assert any("Unbaselined Bandit medium finding" in error for error in rejected.errors)
+
+
+def _pillow_report(*, version="13.0.0", advisory="CVE-2026-137940", fixes=(), name="pillow"):
+    vulnerability = {"id": "GHSA-test", "aliases": [advisory], "fix_versions": list(fixes)}
+    return {
+        "dependencies": [
+            {"name": "scipy", "version": "1.17.1", "vulns": []},
+            {"name": name, "version": version, "vulns": [vulnerability]},
+        ]
+    }
+
+
+def _pillow_exception():
+    return security_audit.AdvisoryException(
+        package="pillow",
+        package_version="13.0.0",
+        advisory="CVE-2026-137940",
+        owner="owner",
+        rationale="reviewed",
+        expires_on=date(2027, 1, 19),
+    )
+
+
+def test_committed_advisory_exceptions_are_valid():
+    _, errors = security_audit.load_advisory_exceptions(security_audit.ADVISORY_EXCEPTIONS_PATH)
+    assert errors == []
+
+
+def test_reviewed_advisory_exception_is_accepted_through_its_last_day():
+    result = security_audit.evaluate_pip_audit_report(
+        _pillow_report(), [_pillow_exception()], today=date(2027, 1, 19)
+    )
+    assert result.errors == []
+    assert "accepted until 2027-01-19" in result.warnings[0]
+
+
+@pytest.mark.parametrize(
+    ("report", "today"),
+    [
+        (_pillow_report(), date(2027, 1, 20)),
+        (_pillow_report(fixes=["13.0.1"]), date(2026, 12, 23)),
+        (_pillow_report(version="12.9.0"), date(2026, 12, 23)),
+        (_pillow_report(advisory="CVE-2026-999999"), date(2026, 12, 23)),
+        (_pillow_report(name="numpy"), date(2026, 12, 23)),
+        ({"dependencies": [{"name": "pillow", "skip_reason": "not found"}]}, date(2026, 12, 23)),
+        ({"dependencies": []}, date(2026, 12, 23)),
+        ([], date(2026, 12, 23)),
+    ],
+    ids=[
+        "expired",
+        "fix-released",
+        "other-version",
+        "other-advisory",
+        "other-package",
+        "skipped",
+        "empty",
+        "not-a-report",
+    ],
+)
+def test_advisory_exception_does_not_cover_anything_else(report, today):
+    result = security_audit.evaluate_pip_audit_report(report, [_pillow_exception()], today=today)
+    assert result.errors
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{",
+        "[]",
+        '{"version": 2, "entries": []}',
+        '{"version": 1, "entries": [{}]}',
+        '{"version": 1, "entries": [{"package": "pillow", "package_version": "13.0.0", '
+        '"advisory": "CVE-1", "owner": " ", "rationale": "r", "expires_on": "2027-01-19"}]}',
+    ],
+)
+def test_invalid_advisory_exceptions_fail_closed(tmp_path, content):
+    path = tmp_path / "exceptions.json"
+    path.write_text(content, encoding="utf-8")
+    exceptions, errors = security_audit.load_advisory_exceptions(path)
+    assert exceptions == []
+    assert errors
+    assert security_audit.load_advisory_exceptions(tmp_path / "missing.json")[1]
+
+
+_CLEAN_REPORT = json.dumps({"dependencies": [{"name": "a", "version": "1", "vulns": []}]})
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout"),
+    [(1, ""), (2, _CLEAN_REPORT), (1, _CLEAN_REPORT)],
+    ids=["no-report", "tool-failure", "unexplained-failure"],
+)
+def test_pip_audit_tool_failure_is_never_a_pass(monkeypatch, returncode, stdout):
+    monkeypatch.setattr(
+        security_audit,
+        "run_command",
+        lambda command, cwd: subprocess.CompletedProcess(command, returncode, stdout, "boom"),
+    )
+    assert security_audit.run_pip_audit(security_audit.REPO_ROOT, None).errors
+
+
+def test_sources_do_not_use_the_excepted_pillow_module():
+    offenders = [
+        path.relative_to(security_audit.REPO_ROOT).as_posix()
+        for path in security_audit.iter_python_files(
+            security_audit.REPO_ROOT, ("src/metroliza", "modules", "scripts")
+        )
+        if _mentions_imagemath(path.read_text(encoding="utf-8"))
+    ]
+    assert offenders == []
+
+
+def _mentions_imagemath(source: str) -> bool:
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [alias.name for alias in node.names] + [getattr(node, "module", None) or ""]
+        elif isinstance(node, ast.Attribute):
+            names = [node.attr]
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            names = [node.value]
+        else:
+            continue
+        if any("ImageMath" in name for name in names):
+            return True
+    return False
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["from PIL import ImageMath", "import PIL.ImageMath", "PIL.ImageMath", "f('PIL.ImageMath')"],
+)
+def test_imagemath_detector_sees_every_import_form(source):
+    assert _mentions_imagemath(source)
