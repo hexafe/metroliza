@@ -7,13 +7,49 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 10
+    # A dependency joins the first group that matches it.
     groups:
-      python-dependencies:
+      dev-tools:
+        patterns:
+          - "pytest*"
+          - "mypy"
+          - "bandit"
+          - "pip-audit"
+          - "pre-commit"
+          - "defusedxml"
+          - "playwright"
+      packaging-tools:
+        patterns:
+          - "nuitka"
+          - "pyinstaller*"
+          - "setuptools"
+          - "zstandard"
+          - "maturin"
+          - "cibuildwheel"
+          - "build"
+          - "packaging"
+      ocr:
+        patterns:
+          - "rapidocr"
+          - "onnxruntime"
+          - "opencv-python"
+          - "openvino"
+      runtime:
         patterns:
           - "*"
         # Ruff upgrades need their own rule review and pre-commit pin update.
         exclude-patterns:
           - "ruff"
+    ignore:
+      # requirements.txt holds PyMuPDF on 1.x and Qt on one qualified line. These entries skip
+      # routine version updates only; security updates still open a pull request.
+      - dependency-name: "pymupdf"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "pyqt6*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
 
   - package-ecosystem: "github-actions"
     directory: "/"
