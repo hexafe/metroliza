@@ -33,6 +33,7 @@ from metroliza.analytics.baseline_manifest import (
 )
 from metroliza.shared.exclusive_file_lock import FileLockTimeout, exclusive_file_lock
 from metroliza.shared.local_app_paths import local_metroliza_directory
+from metroliza.shared.path_checks import path_is_dir
 
 _NAME = re.compile(r"([0-9a-f]{32})-v([1-9][0-9]{0,8})\.json")
 _BASELINE_ID = re.compile(r"[0-9a-f]{32}")
@@ -301,7 +302,7 @@ def discard_draft(baseline_id: str, version: int, *, directory=None) -> None:
         raise BaselineValidationError("version must be a positive integer.")
     root = _root(directory)
     target = root / _file_name(baseline_id, version)
-    if not root.is_dir():
+    if not path_is_dir(root):
         raise _conflict("No stored draft with this id and version exists.")
     with _SAVE_LOCK, _process_lock(root):
         stored = _stored_copy(target)

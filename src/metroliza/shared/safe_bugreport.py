@@ -25,6 +25,7 @@ import time
 import uuid
 
 from metroliza.shared import diagnostic_store as _diagnostic_store
+from metroliza.shared.path_checks import path_exists
 from metroliza.shared.safe_bugreport_context import (
     MAX_CONTEXT_EVENTS, MAX_OPTION_SNAPSHOTS, MAX_COUNTER, BugReportContextSelection, ContextOperationOutcome,
     ExceptionCategory, ExceptionSite, OutputVerificationKind, SafeBugReportContextSnapshot,
@@ -472,7 +473,7 @@ class LocalBugReportHistoryStore:
 
     def load_locked(self) -> tuple[tuple[SafeBugReportEvent, ...], bool]:
         path = self.root / self._FILE_NAME
-        if not path.exists():
+        if not path_exists(path):
             return (), False
         return _decode_history(_diagnostic_store._safe_file_bytes(path, MAX_HISTORY_BYTES))
 
@@ -515,7 +516,7 @@ class LocalBugReportHistoryStore:
             data = json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode("ascii")
             if len(data) > MAX_HISTORY_BYTES:
                 return False
-            if path.exists():
+            if path_exists(path):
                 _diagnostic_store._safe_file_bytes(path, MAX_HISTORY_BYTES)
             stage = _diagnostic_store._write_stage(self.root, data)
             os.replace(stage, path)

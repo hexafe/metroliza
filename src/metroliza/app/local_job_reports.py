@@ -15,6 +15,7 @@ from metroliza.parsing.report_batch import parse_new_reports
 from metroliza.reports.db import sqlite_readonly_connection_scope
 from metroliza.reports.report_repository import ReportImportPolicy
 from metroliza.reports.report_schema import ensure_report_schema, is_report_schema_ready
+from metroliza.shared.path_checks import path_exists
 
 
 def check_job_store(job):
@@ -34,7 +35,7 @@ def check_job_store(job):
 
 
 def committed_report(job, digest):
-    if not job.database.exists():
+    if not path_exists(job.database):
         return None
     with sqlite_readonly_connection_scope(str(job.database)) as connection:
         row = connection.execute(
@@ -89,7 +90,7 @@ def import_job_report(job, path, entry, cancelled):
             raise ValueError("Requires review.")
         if observed_file(path) != (entry["sha256"], entry["stamp"]):
             raise ValueError("Changed source.")
-        if not job.database.exists():
+        if not path_exists(job.database):
             ensure_report_schema(str(job.database))
         return parser.import_prepared_report_if_absent()
 

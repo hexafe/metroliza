@@ -4,6 +4,8 @@ from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 
+from metroliza.shared.path_checks import path_is_file
+
 
 PLOTLY_NOTICE_FILENAME = "plotly.min.js.LICENSE.txt"
 
@@ -11,7 +13,7 @@ PLOTLY_NOTICE_FILENAME = "plotly.min.js.LICENSE.txt"
 def copy_plotly_runtime_assets(source: Path, destination: Path) -> str | None:
     """Distribute the complete runtime, or let the caller render snapshots."""
     notice = source.with_name(PLOTLY_NOTICE_FILENAME)
-    if not source.is_file() or not notice.is_file():
+    if not path_is_file(source) or not path_is_file(notice):
         return None
 
     with TemporaryDirectory(prefix=".plotly-", dir=destination) as scratch:

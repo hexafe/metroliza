@@ -27,6 +27,7 @@ from metroliza.industrial.realtime.sample_repository import RealtimeSampleReposi
 from metroliza.industrial.realtime.stream_contracts import IndustrialSample, SignalDefinition
 from metroliza.industrial.realtime.timestamps import canonical_utc_timestamp
 from metroliza.industrial.realtime.timestamps import validate_source_timezone
+from metroliza.shared.path_checks import path_exists
 
 
 _BASELINE_DETECTORS = frozenset({"iqr", "mad_zscore"})
@@ -278,7 +279,7 @@ def replay_industrial_stream(request: ReplayRequest) -> ReplaySummary:
 
 @contextmanager
 def _replay_read_cursor(repository: RealtimeSampleRepository):
-    if Path(repository.database).exists():
+    if path_exists(repository.database):
         with repository.open_readonly() as connection, closing(connection.cursor()) as cursor:
             yield cursor
     else:

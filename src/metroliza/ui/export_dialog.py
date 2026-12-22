@@ -55,6 +55,7 @@ from metroliza.charts.dashboard_visual_options import (
     normalize_dashboard_visual_settings,
     load_dashboard_visual_settings,
 )
+from metroliza.shared.path_checks import path_exists, path_is_dir, path_is_file
 from PyQt6 import sip
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices
@@ -429,7 +430,7 @@ def _open_export_result_link(parent, link, excel_file):
 def reveal_file_in_explorer(file_path):
     """Open OS file explorer and highlight exported file when possible."""
     target_path = Path(file_path)
-    if not target_path.exists():
+    if not path_exists(target_path):
         raise FileNotFoundError(f"Exported file does not exist: {target_path}")
 
     if sys.platform.startswith('win'):
@@ -648,7 +649,7 @@ class ExportDialog(QDialog):
         from metroliza.ui.local_file_task import LocalFileTask
 
         try:
-            if not database or not Path(database).is_file():
+            if not database or not path_is_file(database):
                 return read_preset_source(profile, None, filter_query, columns)
             path = Path(database).resolve()
             key = (profile, path, _database_stamp(path), filter_query)
@@ -2313,7 +2314,7 @@ class ExportDialog(QDialog):
                 file_path = directory / f"{stem}_{date.today().isoformat()}{suffix}"
                 base_name, extension = file_path.stem, file_path.suffix
                 counter = 1
-                while file_path.exists():
+                while path_exists(file_path):
                     file_path = directory / f"{base_name}_{counter}{extension}"
                     counter += 1
 
@@ -2591,7 +2592,7 @@ class ExportDialog(QDialog):
         conflicts = conflicting_outputs(paths)
         if not conflicts:
             return request
-        consents = tuple(OutputConsent.for_path(path) for path in paths if path.exists())
+        consents = tuple(OutputConsent.for_path(path) for path in paths if path_exists(path))
         copy_path = free_copy_path(primary, html_only=html_only, dashboard=request.options.generate_html_dashboard)
         choice = self._choose_output_collision(request.paths.db_file, paths, conflicts, copy_path)
         if choice == "cancel":
@@ -2820,7 +2821,7 @@ class ExportDialog(QDialog):
         assets = metadata.get("html_dashboard_assets_path")
         if assets:
             asset_dir = Path(assets)
-            if asset_dir.is_dir() and any(path.suffix.lower() == ".html" and path.parent == asset_dir.parent
+            if path_is_dir(asset_dir) and any(path.suffix.lower() == ".html" and path.parent == asset_dir.parent
                                           for path in paths):
                 artifacts.append(str(asset_dir))
         scope = metadata.get(REPORT_SCOPE_KEY)

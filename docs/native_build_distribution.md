@@ -16,7 +16,7 @@ actual build date. The artifact names below use the full supported semantic labe
 
 ## Supported platforms and architectures
 
-Native wheels are built for CPython 3.11 on:
+Native wheels are built for CPython 3.14 on:
 
 - Linux: `x86_64` (`manylinux`) and `aarch64`.
 - Windows: `AMD64`.
@@ -82,9 +82,9 @@ The helper script:
 - verifies backend availability in that same environment,
 - then optionally hands off to `packaging/build_nuitka.ps1` or `python -m PyInstaller`.
 
-On Windows, prefer CPython 3.11 x64 for release packaging. The helper warns on other interpreter versions because the project CI/wheel path is validated there first.
+On Windows, prefer CPython 3.14 x64 for release packaging. The helper warns on other interpreter versions because the project CI/wheel path is validated there first.
 
-The required [native CI job](ci-policy.md) uses CPython 3.11 and Rust 1.95.0
+The required [native CI job](ci-policy.md) uses CPython 3.14.11 and Rust 1.95.0
 to build all five Linux wheels with `maturin build --locked --release`. It
 installs the wheels and checks imports, explicit fallbacks, chart dispatch and
 parser parity. Release platform support also needs evidence from its own build
@@ -360,7 +360,7 @@ and offline dashboards for that kind with fallback available. Keep layout and pu
    when the entry expires, PyPI lists a fixed release or the package version changes. Remove
    an expired entry even if its advisory no longer applies.
    The audit also looks up the exact versions in `packaging/windows-rc-constraints.txt`,
-   `requirements-linux-py311.lock` and `requirements-anomaly.txt`. It does not cover Rust
+   `requirements-linux-py314.lock` and `requirements-anomaly.txt`. It does not cover Rust
    crates or libraries bundled inside wheels and Python itself, such as Qt, SQLite and OpenSSL.
 2. Run the [packaging checks](../tests/test_packaging_spec_hiddenimports.py) and
    [Nuitka and PyInstaller contracts](../tests/test_packaged_pdf_parser_validation.py).

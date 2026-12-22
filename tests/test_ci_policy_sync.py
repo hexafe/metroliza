@@ -287,9 +287,9 @@ def test_native_windows_realtime_step_keeps_the_complete_dialog_contract() -> No
     assert parent_node + 'test_dirty_realtime_source_cancel_never_arms_automatic_root_close' in step
     assert ' -k ' not in step
     assert 'continue-on-error' not in step
-    assert 'METROLIZA_EXPECT_PRIVACY_PYTHON: 3.11.9' in step
+    assert 'METROLIZA_EXPECT_PRIVACY_PYTHON: 3.14.11' in step
     windows = workflow.split('  windows-core-smoke:', 1)[1].split('  windows-startup-benchmark:', 1)[0]
-    assert "python-version: '3.11.9'" in windows
+    assert "python-version: '3.14.11'" in windows
     assert 'Windows owner/DACL/effective access' in policy
     assert 'restricted_current_user' in policy
     assert name in policy
@@ -467,7 +467,7 @@ def test_nuitka_notice_qualification_is_owner_only_and_uploads_one_bound_receipt
     )
     checkout, python, prepare, build, verification, upload = job['steps']
     assert checkout['with'] == {'ref': '${{ github.sha }}', 'persist-credentials': 'false'}
-    assert job['runs-on'] == 'windows-2025' and python['with'] == {'python-version': '3.11', 'architecture': 'x64'}
+    assert job['runs-on'] == 'windows-2025' and python['with'] == {'python-version': '3.14.11', 'architecture': 'x64'}
     assert 'git rev-parse HEAD' in prepare['run'] and 'git rev-parse HEAD' in verification['run']
     assert "$tree -cne $env:NUITKA_SOURCE_TREE" in verification['run']
     assert job['env']['NUITKA_OUTPUT_DIRECTORY'] == '${{ github.workspace }}/build/nuitka/qualification'

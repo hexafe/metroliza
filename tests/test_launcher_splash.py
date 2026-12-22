@@ -123,7 +123,7 @@ class _StubTimeline:
         if scenario == self.fail_on:
             raise OSError(28, "No space left on device")
         (root / "1.0_abc" / "_internal").mkdir(parents=True, exist_ok=True)
-        (root / "1.0_abc" / "_internal" / "python311.dll").write_bytes(b"x" * 8192)
+        (root / "1.0_abc" / "_internal" / "python314.dll").write_bytes(b"x" * 8192)
         (self.temp / f"{scenario}.tmp").write_bytes(b"t")
         return {"variant": variant, "scenario": scenario, "status": "ok"}
 

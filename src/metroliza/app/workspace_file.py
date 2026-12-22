@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from metroliza.exporting.export_preset_utils import legacy_surface_name
 from metroliza.exporting.output_publication import publish_output
 from metroliza.shared.filter_state import FilterState
+from metroliza.shared.path_checks import path_is_dir
 
 if TYPE_CHECKING:
     from metroliza.exporting.contracts import ExportOptions
@@ -50,7 +51,7 @@ class WorkspaceLocation:
     def capture(cls, path: Path | None, *, portable: bool):
         if path is None:
             return None
-        directory = path.is_dir()
+        directory = path_is_dir(path)
         revision, digests = _fingerprint(path, directory, portable=portable)
         return cls(str(path), directory, *revision.identity, digests[0], portable=portable)
 
@@ -71,7 +72,7 @@ class WorkspaceLocation:
             if self.portable and not candidate.is_absolute():
                 return False
             candidate = candidate.resolve(strict=True)
-            if self.directory != candidate.is_dir():
+            if self.directory != path_is_dir(candidate):
                 return False
             if not self.portable and not require_content:
                 info = candidate.stat()
@@ -302,7 +303,7 @@ def _relative_location_path(path: Path | None, root: Path) -> str | None:
         return None
     try:
         relative = path.relative_to(root).as_posix()
-        _portable_path_parts(relative, relative == "." and path.is_dir())
+        _portable_path_parts(relative, relative == "." and path_is_dir(path))
     except ValueError:
         return None
     return relative

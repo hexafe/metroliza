@@ -326,8 +326,8 @@ try {
             Write-Host "      Active Python: $($pythonInfo.version) [$($pythonInfo.platform)]"
             Write-Host "      Python executable: $($pythonInfo.executable)"
 
-            if ($pythonInfo.platform -eq 'win32' -and "$($pythonInfo.major).$($pythonInfo.minor)" -ne '3.11') {
-                Write-Warning "Windows native packaging is validated primarily on CPython 3.11 x64. Current runtime is $($pythonInfo.version)."
+            if ($pythonInfo.platform -eq 'win32' -and "$($pythonInfo.major).$($pythonInfo.minor)" -ne '3.14') {
+                Write-Warning "Windows native packaging is validated primarily on CPython 3.14 x64. Current runtime is $($pythonInfo.version)."
             }
         }
     }

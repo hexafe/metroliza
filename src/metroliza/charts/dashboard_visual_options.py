@@ -20,6 +20,7 @@ from metroliza.charts.plotly_stat_helpers import (
     strip_group_count_suffix as _strip_group_count_suffix,
 )
 from metroliza.charts.summary_plot_palette import SUMMARY_PLOT_PALETTE
+from metroliza.shared.path_checks import path_exists
 
 
 DASHBOARD_VISUAL_PRESETS = ("auto", "distinct", "print", "custom")
@@ -473,7 +474,7 @@ def load_dashboard_visual_theme_library(
         if config_path is not None
         else default_dashboard_visual_theme_library_path()
     )
-    if not path.exists():
+    if not path_exists(path):
         return default_dashboard_visual_theme_library()
     try:
         with path.open("r", encoding="utf-8") as handle:
@@ -610,7 +611,7 @@ def load_dashboard_visual_settings(config_path: str | Path | None = None) -> dic
     """Load persisted visual settings, returning defaults when unavailable."""
 
     path = Path(config_path) if config_path is not None else default_dashboard_visual_config_path()
-    if not path.exists():
+    if not path_exists(path):
         return default_dashboard_visual_settings()
     try:
         with path.open("r", encoding="utf-8") as handle:

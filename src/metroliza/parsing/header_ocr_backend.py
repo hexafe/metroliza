@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from metroliza.shared.env_utils import env_bool, env_int, env_value
+from metroliza.shared.path_checks import path_exists
 
 
 DEFAULT_HEADER_OCR_BACKEND = "rapidocr_latin"
@@ -181,7 +182,7 @@ def _runtime_root() -> Path:
     if frozen_root:
         frozen_path = Path(frozen_root)
         package_root = frozen_path / "metroliza"
-        return package_root if package_root.exists() else frozen_path
+        return package_root if path_exists(package_root) else frozen_path
     return Path(__file__).resolve().parents[1]
 
 
@@ -207,7 +208,7 @@ def missing_rapidocr_latin_model_paths(model_paths: RapidOcrLatinModelPaths) -> 
         model_paths.rec_model_path,
         model_paths.rec_keys_path,
     )
-    return tuple(Path(path) for path in paths if path is not None and not Path(path).exists())
+    return tuple(Path(path) for path in paths if path is not None and not path_exists(path))
 
 
 def _env_value(env: Mapping[str, str] | None, name: str) -> str | None:
@@ -631,7 +632,7 @@ class RapidOcrLatinBackend:
         """Run OCR against a rendered crop and normalize the result."""
 
         image = Path(image_path).expanduser()
-        if not image.exists():
+        if not path_exists(image):
             raise FileNotFoundError(str(image))
 
         if (not _in_process and sys.platform == "win32" and getattr(sys, "frozen", False)

@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from metroliza.shared.log_context import build_google_conversion_log_extra, get_operation_logger
+from metroliza.shared.path_checks import path_exists, path_is_file
 from metroliza.shared.runtime_backend_policy import is_frozen_runtime
 
 GOOGLE_DRIVE_UPLOAD_URL = (
@@ -158,7 +159,7 @@ class TokenStore:
     path: Path
 
     def load(self) -> dict[str, Any]:
-        if not self.path.exists():
+        if not path_exists(self.path):
             raise GoogleDriveAuthError(
                 "Missing token.json for Google Drive export. "
                 "Please complete OAuth authorization first."
@@ -233,7 +234,7 @@ def _resolve_token_path(token_path: str | Path | None) -> Path:
 def _migrate_legacy_token_if_present(token_store: TokenStore) -> None:
     """Move the old cwd token cache after a successful private write."""
 
-    if token_store.path.exists():
+    if path_exists(token_store.path):
         return
     legacy_path = Path("token.json")
     try:
@@ -241,10 +242,10 @@ def _migrate_legacy_token_if_present(token_store: TokenStore) -> None:
             return
     except OSError:
         return
-    if not legacy_path.exists():
+    if not path_exists(legacy_path):
         return
     _reject_token_symlink(legacy_path)
-    if not legacy_path.is_file():
+    if not path_is_file(legacy_path):
         raise GoogleDriveAuthError(f"Legacy OAuth token path is not a regular file: {legacy_path}")
     payload = _read_json_file(legacy_path)
     token_store.save(payload)
@@ -304,7 +305,7 @@ def _read_json_file(path: Path) -> dict[str, Any]:
         GoogleDriveAuthError: If the file does not exist or contains invalid JSON.
     """
 
-    if not path.exists():
+    if not path_exists(path):
         raise GoogleDriveAuthError(f"Required file not found: {path}")
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -338,7 +339,7 @@ def _resolve_credentials_path(credentials_path: str) -> Path:
         candidates.append(Path(executable_path).resolve().parent / path)
 
     for candidate in candidates:
-        if candidate.exists():
+        if path_exists(candidate):
             return candidate.resolve()
     return path
 
@@ -609,7 +610,7 @@ def _ensure_access_token(credentials_path: Path, token_path: Path) -> str:
     """
 
     credentials = _read_credentials(credentials_path)
-    if token_path.exists():
+    if path_exists(token_path):
         token_payload = _load_token_payload(token_path)
         persistable_payload = _persistable_token_payload(token_payload)
         if persistable_payload != token_payload:
@@ -1222,7 +1223,7 @@ def upload_and_convert_workbook(
     """
 
     excel_file = Path(excel_path)
-    if not excel_file.exists():
+    if not path_exists(excel_file):
         raise GoogleDriveResponseError(f"Excel export file not found: {excel_path}")
 
     started_at = time.monotonic()

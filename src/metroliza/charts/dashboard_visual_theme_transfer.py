@@ -13,6 +13,7 @@ from metroliza.charts.dashboard_visual_options import (
     dashboard_visual_swatch_palette,
     normalize_dashboard_visual_settings,
 )
+from metroliza.shared.path_checks import path_is_file
 from metroliza.shared.sqlite_snapshot import SQLiteSnapshotPublicationError, atomic_publish_no_replace
 
 _FORMAT = "metroliza-dashboard-visual-theme"
@@ -168,7 +169,7 @@ def read_dashboard_visual_theme(path: str | Path) -> dict[str, Any]:
     """Validate a portable document, then return normalized dialog settings."""
 
     path = Path(path)
-    if not path.is_file():
+    if not path_is_file(path):
         raise OSError("Choose a regular dashboard visual theme file.")
     with path.open("rb") as source:
         raw = source.read(_MAX_THEME_BYTES + 1)

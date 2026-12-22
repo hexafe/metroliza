@@ -90,7 +90,7 @@ def test_onefile_spec_collects_ocr_runtime_assets_and_model_data():
 def test_windows_pyinstaller_build_validates_ocr_packaging_inputs():
     script_text = Path("build_windows_exe.ps1").read_text(encoding="utf-8")
 
-    assert "@('-3.11', '-m', 'venv', $venvDir)" in script_text
+    assert "@('-3.14', '-m', 'venv', $venvDir)" in script_text
     assert "@('-3', '-m', 'venv', $venvDir)" not in script_text
     assert "sys.version_info[:2] == (3, 11)" in script_text
     assert "Assert-BuildPythonVersion" in script_text
@@ -492,7 +492,7 @@ def test_windows_runtime_setup_and_diagnostic_scripts_cover_ocr_prerequisites():
     diagnose_text = Path("diagnose_windows_ocr.ps1").read_text(encoding="utf-8")
     runtime_diag_text = Path("scripts/windows_ocr_runtime_diagnostics.py").read_text(encoding="utf-8")
 
-    assert "[string]$PythonVersion = '3.11'" in setup_text
+    assert "[string]$PythonVersion = '3.14'" in setup_text
     assert "requirements.txt" in setup_text
     assert "requirements-ocr.txt" in setup_text
     assert "vc_redist.x64.exe" in setup_text

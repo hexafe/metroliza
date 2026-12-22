@@ -11,6 +11,8 @@ import tempfile
 import weakref
 from ctypes import wintypes
 
+from metroliza.shared.path_checks import path_is_dir
+
 
 _PREFIX = "metroliza-realtime-dashboard-"
 _ERROR = "private_dashboard_directory_unavailable"
@@ -154,7 +156,7 @@ class _WindowsPrivateDashboardDirectory:
         handle = self._handle
         try:
             for child in Path(self.name).iterdir():
-                if child.is_dir():
+                if path_is_dir(child):
                     shutil.rmtree(child)
                 else:
                     child.unlink()
@@ -366,7 +368,7 @@ def _finalize_pinned_directory(name: str, handle, kernel) -> None:
     """Best-effort tempfile-style finalization through the verified pinned handle."""
     try:
         for child in Path(name).iterdir():
-            if child.is_dir():
+            if path_is_dir(child):
                 shutil.rmtree(child)
             else:
                 child.unlink()

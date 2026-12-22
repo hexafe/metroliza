@@ -70,7 +70,7 @@ the same fixed observation and `git_sha` as before (the manifest SHA for `compon
 `unknown` for every other reason). The incident schema has no reason field and is not extended.
 
 Callers share one result. The supervisor shows a fixed Polish notice built only from the reason and
-the fixed file name (for example "plik python311.dll jest zmieniony lub uszkodzony"), always ending
+the fixed file name (for example "plik python314.dll jest zmieniony lub uszkodzony"), always ending
 with "Pobierz Metroliza ponownie i uruchom pobrany plik.". The qualification-mode notice
 suppression is unchanged. The OCR worker launch still fails closed with
 `ocr_package_identity_failed`, now suffixed with `:<reason>[:<file>]` built from the same

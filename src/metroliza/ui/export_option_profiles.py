@@ -12,6 +12,7 @@ from PyQt6.QtCore import QIODeviceBase, QSaveFile, QSettings
 from metroliza.exporting.contracts import ExportOptions, validate_export_options
 from metroliza.exporting.export_preset_utils import get_export_preset_ids
 from metroliza.shared.local_app_paths import local_metroliza_directory
+from metroliza.shared.path_checks import path_is_file
 
 
 _PROFILE_GROUP_PREFIX = "export_options_v"
@@ -190,7 +191,7 @@ def match_imported_export_profile_name(profile, saved_profiles):
 
 def read_export_option_profile(path):
     path = Path(path)
-    if not path.is_file():
+    if not path_is_file(path):
         raise OSError("Choose a regular export profile file.")
     with path.open("rb") as source:
         raw = source.read(_MAX_PROFILE_BYTES + 1)

@@ -36,7 +36,7 @@ REQUIREMENT_FILES = (
 # Exact versions that ship or run without a resolver, so they are looked up as written.
 PINNED_CLOSURE_FILES = (
     "packaging/windows-rc-constraints.txt",
-    "requirements-linux-py311.lock",
+    "requirements-linux-py314.lock",
     "requirements-anomaly.txt",
 )
 IMPORT_SCAN_DIRS = ("src/metroliza", "modules", "scripts", "tests")

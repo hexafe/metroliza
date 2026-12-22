@@ -50,6 +50,7 @@ from PyQt6.QtWidgets import (
 from metroliza.ui.workspace_context import WorkspaceContext
 from metroliza.ui.ui_preferences import UiPreferences
 from metroliza.app.recent_locations import RecentLocations
+from metroliza.shared.path_checks import path_exists, path_is_dir, path_is_file
 from metroliza.ui.window_coordinator import (
     WindowContextPolicy,
     WindowCoordinator,
@@ -1014,7 +1015,7 @@ class MainWindow(QMainWindow):
     def _open_recent_location(self, kind, path):
         if not self._report_context_change_allowed():
             return
-        exists = Path(path).is_dir() if kind == "folders" else Path(path).is_file()
+        exists = path_is_dir(path) if kind == "folders" else path_is_file(path)
         if not exists:
             self.recent_locations.remove(kind, path)
             self._refresh_recent_menus()
@@ -1046,7 +1047,7 @@ class MainWindow(QMainWindow):
 
     def _inspect_database(self, db_file):
         """Validate existing SQLite without creating it; only real rows imply readiness."""
-        if not db_file or not Path(db_file).is_file():
+        if not db_file or not path_is_file(db_file):
             return False
         from metroliza.reports.report_schema import (
             ReportUpgradeAsCopyRequired,
@@ -2493,7 +2494,7 @@ class MainWindow(QMainWindow):
         binding = self._database_source_binding(database)
         if database and (binding is None or binding.identity is not None):
             return database, False
-        if self._realtime_session_db_path is None or not self._realtime_session_db_path.exists():
+        if self._realtime_session_db_path is None or not path_exists(self._realtime_session_db_path):
             session_dir = Path(tempfile.gettempdir()) / "metroliza" / "realtime_sessions"
             session_dir.mkdir(parents=True, exist_ok=True)
             session_file = tempfile.NamedTemporaryFile(
@@ -2517,7 +2518,7 @@ class MainWindow(QMainWindow):
 
     def _realtime_session_disposable_counts(self) -> dict[str, int]:
         session_path = self._realtime_session_db_path
-        if session_path is None or not session_path.is_file():
+        if session_path is None or not path_is_file(session_path):
             return {}
         from metroliza.industrial.industrial_cache_target import disposable_cache_counts
 
@@ -2840,7 +2841,7 @@ class MainWindow(QMainWindow):
         self._accepted_database_source = (str(db_file), binding)
         self._export_ready = readiness
         self._apply_database_location(db_file, workspace_source)
-        if db_file and Path(db_file).is_file():
+        if db_file and path_is_file(db_file):
             self.recent_locations.record("databases", db_file)
             self._refresh_recent_menus()
         self._sync_workflow_next_step()
@@ -2889,7 +2890,7 @@ class MainWindow(QMainWindow):
             self.workspace_context.set_database_file(db_file)
             return
         self.workspace_context.update(database_file=db_file, source_directory=workspace_source)
-        if workspace_source and Path(workspace_source).is_dir():
+        if workspace_source and path_is_dir(workspace_source):
             self.recent_locations.record("folders", workspace_source)
             self._refresh_recent_menus()
 
@@ -2981,7 +2982,7 @@ class MainWindow(QMainWindow):
             if directory != self.directory and not self._report_selection_change_allowed(directory, self.directory):
                 return False
             self.workspace_context.set_source_directory(directory)
-            if directory and Path(directory).is_dir():
+            if directory and path_is_dir(directory):
                 self.recent_locations.record("folders", directory)
                 self._refresh_recent_menus()
             return True

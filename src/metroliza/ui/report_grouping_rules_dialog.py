@@ -12,6 +12,7 @@ from metroliza.reports.report_grouping_rules import (
     MAX_LABEL_CHARS, MAX_PRESET_BYTES, ReportGroupingDraft,
     ReportGroupingSource, dump_grouping_preset, load_grouping_preset, preview_grouping_preset,
 )
+from metroliza.shared.path_checks import path_is_file
 from metroliza.ui import detached_threads
 from metroliza.ui.confirmations import confirm_output_replacement
 from metroliza.ui.control_state import set_available
@@ -282,7 +283,7 @@ class ReportGroupingRulesDialog(QDialog):
             return
         try:
             file_path = Path(path)
-            if not file_path.is_file():
+            if not path_is_file(file_path):
                 raise ValueError("Choose a regular grouping preset file.")
             with file_path.open("rb") as stream:
                 preset = load_grouping_preset(stream.read(MAX_PRESET_BYTES + 1))

@@ -64,6 +64,7 @@ from metroliza.shared.dashboard_interactivity import (
     summarize_dashboard_sampling_options,
     summarize_dashboard_size_limit_options,
 )
+from metroliza.shared.path_checks import path_exists
 from metroliza.tabular.tabular_typed_filter import TabularTypedFilterScope
 from metroliza.tabular.tabular_analytics_service import (
     TABULAR_GROUP_COLUMN,
@@ -1381,7 +1382,7 @@ def default_workbook_path(base_file: str | Path, *, suffix: str = "analytics") -
 
 
 def _unique_default_output_path(path: Path) -> Path:
-    if not path.exists():
+    if not path_exists(path):
         return path
     suffix = path.suffix
     stem = path.stem
@@ -1389,7 +1390,7 @@ def _unique_default_output_path(path: Path) -> Path:
     counter = 1
     while True:
         candidate = parent / f"{stem}_{counter}{suffix}"
-        if not candidate.exists():
+        if not path_exists(candidate):
             return candidate
         counter += 1
 

@@ -1669,7 +1669,7 @@ def _interrupt_after_call(code, store_name: str | None, primary, action) -> None
     transfer = next(
         instruction.offset
         for index, instruction in enumerate(instructions)
-        if instructions[index - 1].opname == "CALL"
+        if instructions[index - 1].opname in ("CALL", "CALL_KW")
         and instruction.opname in (
             ("POP_TOP",) if store_name is None else ("STORE_FAST", "STORE_DEREF")
         )
@@ -1678,7 +1678,8 @@ def _interrupt_after_call(code, store_name: str | None, primary, action) -> None
 
     def trace(frame, event, _argument):
         if frame.f_code is code:
-            if event == "call":
+            if event in ("call", "line"):
+                # Python 3.14 ignores the request made in the "call" event.
                 frame.f_trace_opcodes = True
             elif event == "opcode" and frame.f_lasti == transfer:
                 raise primary

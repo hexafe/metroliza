@@ -11,6 +11,7 @@ from metroliza.exporting.output_publication import OutputConsent
 from metroliza.shared.extension_interfaces import Extension
 from metroliza.recipes.contracts import ResolvedRunPlan, StepKind
 from metroliza.recipes.ports import ResultCode, StepContext, StepResult, StepStatus
+from metroliza.shared.path_checks import path_exists, path_is_file
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ class ExportRecipeService:
     @staticmethod
     def verify(path: Path | None) -> bool:
         try:
-            if path is None or not path.is_file() or path.stat().st_size <= 0:
+            if path is None or not path_is_file(path) or path.stat().st_size <= 0:
                 return False
             if path.suffix.lower() == ".xlsx":
                 from zipfile import ZipFile
@@ -67,4 +68,4 @@ class ExportRecipeService:
 
     @staticmethod
     def replacement_consents(paths) -> tuple[OutputConsent, ...]:
-        return tuple(OutputConsent.for_path(path) for path in paths if Path(path).exists())
+        return tuple(OutputConsent.for_path(path) for path in paths if path_exists(path))

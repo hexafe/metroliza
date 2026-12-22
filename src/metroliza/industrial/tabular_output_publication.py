@@ -23,6 +23,7 @@ from metroliza.exporting.output_publication import (
     publish_output,
 )
 from metroliza.industrial.industrial_cache_target import _is_symlink_or_reparse
+from metroliza.shared.path_checks import path_exists, path_is_file
 
 _ASSET_OWNER_FILE = ".metroliza-tabular-dashboard"
 _LEGACY_DASHBOARD_HEAD_LIMIT = 128 * 1024
@@ -81,7 +82,7 @@ class TabularOutputFiles:
         for path in self.paths:
             if not os.path.lexists(path):
                 continue
-            if path.is_symlink() or not path.is_file():
+            if path.is_symlink() or not path_is_file(path):
                 return None
             consents.append(OutputConsent.for_path(path))
         return tuple(consents)
@@ -307,7 +308,7 @@ def _approved_legacy_assets(outputs, consents):
         directory = base.with_name(name)
         approval = OutputConsent.for_path(directory)
         if (approval.path != directory or not _same_plain_directory(approval)
-                or (directory / _ASSET_OWNER_FILE).exists()):
+                or path_exists(directory / _ASSET_OWNER_FILE)):
             return None
         return approval
     except (OSError, ValueError):
@@ -347,7 +348,7 @@ def _retire_legacy_assets(approved, sources):
 
 
 def _verified_legacy_asset(asset, bundled):
-    if _is_symlink_or_reparse(asset.lstat()) or not asset.is_file():
+    if _is_symlink_or_reparse(asset.lstat()) or not path_is_file(asset):
         return None
     identity = OutputConsent.for_path(asset)
     if identity.path != asset or identity.identity[2] != bundled.stat().st_size:

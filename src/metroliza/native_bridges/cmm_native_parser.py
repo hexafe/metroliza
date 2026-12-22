@@ -12,6 +12,7 @@ from metroliza.reports.cmm_schema import ensure_cmm_report_schema
 from metroliza.reports.db import run_transaction_with_retry
 from metroliza.reports.report_repository import ReportRepository, compute_sha256
 from metroliza.shared.env_utils import env_choice
+from metroliza.shared.path_checks import path_is_file
 from metroliza.shared.runtime_backend_policy import should_prefer_python_backend_in_auto_mode
 
 try:
@@ -354,7 +355,7 @@ def persist_measurement_rows_python(database: str, rows: list[tuple[Any, ...]]) 
     report_identity = (first[9], first[10], first[11], first[12], first[13])
     reference, fileloc, filename, report_date, sample_number = report_identity
     source_path = Path(str(fileloc or "")) / str(filename or "unknown.pdf")
-    if source_path.is_file():
+    if path_is_file(source_path):
         source_hash = compute_sha256(source_path)
     else:
         import hashlib

@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 from metroliza.shared.exclusive_file_lock import FileLockTimeout, exclusive_file_lock
 from metroliza.shared.local_app_paths import local_metroliza_directory
+from metroliza.shared.path_checks import path_exists, path_is_dir
 
 from .contracts import (
     FORMAT_VERSION, MAX_PAYLOAD_BYTES, DataKind, DerivationRule, LocalBinding, ParameterKey, ParameterMode,
@@ -120,7 +121,7 @@ class RecipeStore:
         if self.root.is_symlink():
             raise RecipeError("unsafe_store")
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if not self.root.is_dir():
+        if not path_is_dir(self.root):
             raise RecipeError("unsafe_store")
         if os.name != "nt":
             os.chmod(self.root, 0o700)
@@ -220,7 +221,7 @@ class RecipeStore:
 
     def _next_revision(self, path: Path, binding: LocalBinding,
                        expected_revision: int | None) -> int:
-        if path.exists() or path.is_symlink():
+        if path_exists(path) or path.is_symlink():
             current = self.load(binding.recipe_id)
             if expected_revision != current.binding.revision or binding.revision != expected_revision:
                 raise RecipeError("revision_conflict")

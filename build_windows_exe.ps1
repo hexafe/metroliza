@@ -60,13 +60,13 @@ function New-BuildVenv {
 
     $pythonLauncher = Get-Command py -ErrorAction SilentlyContinue
     if ($pythonLauncher) {
-        Invoke-Checked -Executable 'py' -Arguments @('-3.11', '-m', 'venv', $venvDir)
+        Invoke-Checked -Executable 'py' -Arguments @('-3.14', '-m', 'venv', $venvDir)
         return
     }
 
     $python = Get-Command python -ErrorAction SilentlyContinue
     if (-not $python) {
-        throw 'Python was not found on PATH. Install Python 3.11+ or the Python launcher for Windows, then rerun this script.'
+        throw 'Python was not found on PATH. Install Python 3.14 or the Python launcher for Windows, then rerun this script.'
     }
 
     Invoke-Checked -Executable 'python' -Arguments @('-m', 'venv', $venvDir)

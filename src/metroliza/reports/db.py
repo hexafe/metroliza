@@ -16,6 +16,7 @@ from metroliza.reports.import_persist_profile import (
     observe_persist_checkpoint,
     persist_sqlite_options,
 )
+from metroliza.shared.path_checks import path_exists, path_is_file
 from metroliza.shared.sqlite_paths import sqlite_sidecar_path_problem
 
 
@@ -187,7 +188,7 @@ def connect_sqlite(
         if existing_identity is not None:
             _require_database_identity(path, existing_identity, include_empty=True)
         if existing_identity is None:
-            if path is not None and before is None and not path.exists():
+            if path is not None and before is None and not path_exists(path):
                 _validate_new_database_name(path)
             connection = sqlite3.connect(db_path, timeout=timeout_s, **_managed_connect_options())
         else:
@@ -244,7 +245,7 @@ class SQLiteFileBinding:
     def capture(cls, db_path: str | Path):
         path = Path(db_path).expanduser().resolve()
         identity = sqlite_file_identity(path, include_empty=True)
-        if identity is None and path.exists():
+        if identity is None and path_exists(path):
             raise ValueError("Choose a regular SQLite database file.")
         return cls(path, identity)
 
@@ -265,7 +266,7 @@ def capture_sqlite_source_stamp(source):
     try:
         path = Path(source)
         wal = path.with_name(path.name + "-wal")
-        live = file_stat_stamp(wal) if wal.is_file() and wal.stat().st_size else None
+        live = file_stat_stamp(wal) if path_is_file(wal) and wal.stat().st_size else None
         return [file_stat_stamp(path), live]
     except (TypeError, OSError):
         return None
@@ -417,7 +418,7 @@ def _preflight_report_schema_write(db_path: str) -> tuple[tuple[int, int] | None
     if str(db_path) == ":memory:":
         return None, False
     path = Path(db_path).resolve()
-    if not path.is_file():
+    if not path_is_file(path):
         return None, False
     identity = sqlite_file_identity(path)
     with sqlite_readonly_connection_scope(db_path, resolve_path=False) as connection:
@@ -627,7 +628,7 @@ def is_unopened_import_database_absent(connection) -> bool:
     if connection._existing_identity is not None or (binding is not None and binding.identity is not None):
         return False
     database = connection._db_path
-    return str(database) == ":memory:" or not Path(database).exists()
+    return str(database) == ":memory:" or not path_exists(database)
 
 
 def _checkpoint_import_connection(connection):
@@ -1087,7 +1088,7 @@ def sqlite_query_only_connection_scope(
     """
 
     if plain_path:
-        if not Path(db_path).is_file():
+        if not path_is_file(db_path):
             raise sqlite3.OperationalError("database does not exist")
         target = str(db_path)
     else:

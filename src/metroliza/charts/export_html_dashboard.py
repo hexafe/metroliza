@@ -87,6 +87,7 @@ from metroliza.shared.capability_provenance import (
 )
 from metroliza.shared.grouping_labels import group_definition_rows, group_warning_rows
 from metroliza.shared.pairwise_interval import format_pairwise_effect_size_interval
+from metroliza.shared.path_checks import path_exists, path_is_dir
 
 
 _PLOTLY_COLORWAY = [
@@ -885,13 +886,13 @@ def _remove_obsolete_dashboard_generations(asset_base: Path, *, keep: Path) -> N
     """Best-effort cleanup after the new HTML generation is committed."""
 
     candidates = list(asset_base.parent.glob(f"{asset_base.name}.generation-*"))
-    if asset_base.exists():
+    if path_exists(asset_base):
         candidates.append(asset_base)
     for candidate in candidates:
         if candidate == keep:
             continue
         try:
-            if candidate.is_dir():
+            if path_is_dir(candidate):
                 shutil.rmtree(candidate)
             else:
                 candidate.unlink(missing_ok=True)

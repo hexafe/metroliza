@@ -80,6 +80,7 @@ from metroliza.parsing.report_batch import (
     _release_report_inspections,
     parse_new_reports,
 )
+from metroliza.shared.path_checks import path_is_file
 
 
 get_parser = report_parser_factory.get_parser
@@ -854,7 +855,7 @@ class ParseReportsThread(MonotonicProgressEmitterMixin, QThread):
     def _resolve_report_root(self):
         source_path = Path(self.directory)
 
-        if source_path.is_file() and is_supported_report_archive(source_path):
+        if path_is_file(source_path) and is_supported_report_archive(source_path):
             self._extracted_archive_dir = TemporaryDirectory()
             safe_unpack_report_archive(source_path, self._extracted_archive_dir.name)
             return Path(self._extracted_archive_dir.name)
@@ -884,12 +885,12 @@ class ParseReportsThread(MonotonicProgressEmitterMixin, QThread):
                 )
             )
             self._emit_stage_progress('discover_reports', 0.0)
-            candidates = (report_root,) if report_root.is_file() else report_root.rglob("*")
+            candidates = (report_root,) if path_is_file(report_root) else report_root.rglob("*")
             for path in candidates:
                 if self.parsing_canceled:
                     break
                 if (
-                    path.is_file()
+                    path_is_file(path)
                     and path.suffix.lower() in supported_extensions
                     and path.stat().st_size
                 ):
@@ -920,7 +921,7 @@ class ParseReportsThread(MonotonicProgressEmitterMixin, QThread):
 
     def _occurrence_id_for_report(self, report: Path) -> str:
         report_root = self._resolved_report_root or Path(self.directory)
-        if report_root.is_file():
+        if path_is_file(report_root):
             return report_root.name
         return report.relative_to(report_root).as_posix()
 

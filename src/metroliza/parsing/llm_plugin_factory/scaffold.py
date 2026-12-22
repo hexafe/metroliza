@@ -9,6 +9,7 @@ import re
 
 from metroliza.parsing.parser_plugin_paths import default_external_plugin_dir_display
 from metroliza.shared.docs_links import github_blob_url
+from metroliza.shared.path_checks import path_exists
 
 
 @dataclass(frozen=True)
@@ -1156,7 +1157,7 @@ def write_plugin_workspace(
     """Write a parser-plugin workspace bundle to disk."""
 
     target_dir = Path(output_dir)
-    if target_dir.exists() and any(target_dir.iterdir()) and not overwrite:
+    if path_exists(target_dir) and any(target_dir.iterdir()) and not overwrite:
         raise FileExistsError(f"Workspace already exists and is not empty: {target_dir}")
 
     target_dir.mkdir(parents=True, exist_ok=True)

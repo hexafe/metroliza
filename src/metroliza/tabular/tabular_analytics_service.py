@@ -40,6 +40,7 @@ from metroliza.industrial.industrial_analytics_state import (
     ProductionMetricSelection,
 )
 from metroliza.shared.lazy_modules import LazyPandas as _LazyPandas
+from metroliza.shared.path_checks import path_exists, path_is_file
 from metroliza.tabular.column_types import ColumnIdentity, ColumnType, normalize_column_types
 from metroliza.tabular.csv_source_numbers import (
     CsvSourceNumbers,
@@ -1685,7 +1686,7 @@ def load_tabular_analytics_files(
     if not paths:
         raise ValueError("Select at least one CSV or Excel file.")
     for path in paths:
-        if not path.is_file():
+        if not path_is_file(path):
             raise FileNotFoundError(str(path))
         if path.suffix.lower() not in TABULAR_INPUT_SUFFIXES:
             raise ValueError("Unsupported analytics file type. Use CSV or Excel.")
@@ -1723,7 +1724,7 @@ def load_tabular_analytics_file(
 
     path = Path(input_file)
     _raise_if_tabular_load_cancelled(cancel_check)
-    if not path.exists():
+    if not path_exists(path):
         raise FileNotFoundError(str(path))
     suffix = path.suffix.lower()
     if suffix not in TABULAR_INPUT_SUFFIXES:

@@ -3,6 +3,7 @@ from pathlib import Path
 
 from metroliza.shared.grouping_filter_core import DataFrameGroupingIndex, normalize_grouping_key
 from metroliza.shared.lazy_modules import LazyPandas as _LazyPandas
+from metroliza.shared.path_checks import path_exists
 from metroliza.tabular.csv_source_numbers import (
     CsvSourceNumbers,
     CsvSourceSample,
@@ -31,7 +32,7 @@ def _preferred_csv_config(preferred_config):
 def load_csv_with_fallbacks(file_path, preferred_config=None):
     """Load CSV with bounded delimiter detection and source-aware numeric conversion."""
     path = Path(file_path)
-    if not path.exists():
+    if not path_exists(path):
         raise FileNotFoundError(file_path)
 
     preferences = _preferred_csv_config(preferred_config)
@@ -61,7 +62,7 @@ def load_csv_with_fallbacks(file_path, preferred_config=None):
 def detect_csv_read_configs(file_path, preferred_config=None):
     """Return likely CSV read configurations ordered by field boundary evidence."""
     path = Path(file_path)
-    if not path.exists():
+    if not path_exists(path):
         raise FileNotFoundError(file_path)
 
     preferences = _preferred_csv_config(preferred_config)

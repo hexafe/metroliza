@@ -12,6 +12,7 @@ import tempfile
 from metroliza.reports.db import (
     SQLiteFileBinding, backup_sqlite_database, sqlite_connection_scope, sqlite_query_only_connection_scope,
 )
+from metroliza.shared.path_checks import path_is_file
 from metroliza.storage.industrial_schema import initialize_standalone_cache
 from metroliza.shared.sqlite_snapshot import (
     atomic_publish_no_replace,
@@ -158,7 +159,7 @@ def disposable_cache_counts(database: str | Path) -> dict[str, int]:
     """Return persisted operator-data counts without creating or migrating a database."""
 
     path = Path(database)
-    if not path.is_file():
+    if not path_is_file(path):
         return {table: 0 for table in _DISPOSABLE_DATA_TABLES}
 
     counts = {table: 0 for table in _DISPOSABLE_DATA_TABLES}

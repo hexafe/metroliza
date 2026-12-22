@@ -27,6 +27,7 @@ from metroliza.parsing.source_inspection import (
 from metroliza.shared.progress_status import build_three_line_status, format_progress_duration
 from metroliza.reports.report_metadata_profiles import DEFAULT_CMM_PDF_HEADER_BOX_PROFILE
 from metroliza.parsing.report_parser_factory import get_parser, invoke_parser_factory
+from metroliza.shared.path_checks import path_is_file
 
 
 logger = logging.getLogger(__name__)
@@ -164,7 +165,7 @@ def enrich_existing_report_metadata(db_file, work_item, *, connection=None, pars
     """Run complete metadata extraction for one existing report and persist metadata only."""
 
     source_path = Path(work_item.source_path)
-    if not source_path.is_file():
+    if not path_is_file(source_path):
         return False
     expected_sha256 = str(work_item.sha256 or "").strip().casefold()
     source_inspection = SourceInspectionContext.from_path(

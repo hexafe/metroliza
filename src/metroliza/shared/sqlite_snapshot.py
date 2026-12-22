@@ -10,6 +10,7 @@ import stat
 import tempfile
 
 from metroliza.shared.atomic_file import rename_noreplace
+from metroliza.shared.path_checks import path_is_file
 from metroliza.shared.sqlite_paths import SQLiteSnapshotNameError, sqlite_sidecar_path_problem
 
 _SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
@@ -194,7 +195,7 @@ def publish_database_snapshot(
     publish: Callable[[Path, Path], None] | None = None,
 ) -> Path:
     """Stage a verified snapshot privately and publish it at an unused filename."""
-    if not source_path.is_file():
+    if not path_is_file(source_path):
         raise FileNotFoundError(source_path)
 
     _validate_destination_absent(destination_path, source_path, forbidden_paths)

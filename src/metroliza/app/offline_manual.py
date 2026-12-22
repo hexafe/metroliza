@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 
 from metroliza.app.build_provenance import BuildProvenance, load_build_provenance, runtime_mode
+from metroliza.shared.path_checks import path_is_dir, path_is_file
 
 
 MANUAL_DIRECTORY = "offline_manual"
@@ -37,7 +38,7 @@ def read_manual_bytes(root: Path, relative: str, limit: int) -> bytes:
     if relative != MANUAL_MANIFEST and not manual_resource_path(relative):
         raise ValueError("Invalid offline manual resource path")
     path = root / relative
-    if path.resolve(strict=True) != path or not path.is_file():
+    if path.resolve(strict=True) != path or not path_is_file(path):
         raise ValueError("Offline manual resource must be a regular bundled file")
     with path.open("rb") as stream:
         contents = stream.read(limit + 1)
@@ -107,7 +108,7 @@ def local_manual() -> OfflineManual | SourceManual | None:
     if runtime_mode() == "frozen":
         return packaged_offline_manual()
     root = Path(__file__).resolve().parents[3] / "docs" / "user_manual"
-    return SourceManual(root, load_build_provenance()) if root.is_dir() else None
+    return SourceManual(root, load_build_provenance()) if path_is_dir(root) else None
 
 
 def manual_link_options(

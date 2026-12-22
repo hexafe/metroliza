@@ -27,6 +27,7 @@ from metroliza.shared.diagnostic_incident import (
 from metroliza.shared.safe_bugreport_context import parse_v2_report
 from metroliza.shared.exclusive_file_lock import exclusive_file_lock
 from metroliza.shared.exclusive_file_lock import is_reparse_or_link as _is_reparse_or_link
+from metroliza.shared.path_checks import path_exists, path_is_dir
 
 MAX_REPORTS = 20
 MAX_MARKERS = 32
@@ -286,7 +287,7 @@ def _ensure_private_root(path: Path) -> bool:
         current = Path(path.anchor)
         for part in path.parts[1:]:
             current /= part
-            if not current.exists():
+            if not path_exists(current):
                 current.mkdir(mode=0o700, exist_ok=True)
         if not _existing_ancestors_safe(path):
             return False
@@ -427,7 +428,7 @@ def _sync_publication_parent(path: Path) -> None:
 
 
 def _publish_stage(stage: Path, final: Path) -> tuple[int, int]:
-    if final.exists() or final.is_symlink():
+    if path_exists(final) or final.is_symlink():
         raise FileExistsError("diagnostic_target_exists")
     staged = stage.lstat()
     identity = (staged.st_dev, staged.st_ino)
@@ -446,7 +447,7 @@ def _publish_stage(stage: Path, final: Path) -> tuple[int, int]:
         return identity
     except OSError:
         _unlink_if_identity(final, identity)
-        if final.exists() and stage.exists():
+        if path_exists(final) and path_exists(stage):
             with contextlib.suppress(OSError):
                 stage.unlink()
             _unlink_if_identity(final, identity)
@@ -549,7 +550,7 @@ def _recover_publication_pairs(root: Path) -> bool:
                 return False
             _unlink_if_identity(stage, identity)
             after = final.lstat()
-            if (stage.exists() or (after.st_dev, after.st_ino) != identity
+            if (path_exists(stage) or (after.st_dev, after.st_ino) != identity
                     or not _valid_inventory_metadata(after)):
                 return False
         if pairs and os.name != "nt":
@@ -605,7 +606,7 @@ def export_safe_bug_report(report: str, destination: Path | None) -> StoreStatus
 def _publish_safe_bug_report_archive(destination: Path, archive: bytes) -> StoreStatus:
     stage = None
     try:
-        if not destination.parent.is_dir() or not _existing_ancestors_safe(destination.parent):
+        if not path_is_dir(destination.parent) or not _existing_ancestors_safe(destination.parent):
             return StoreStatus.ROOT_UNAVAILABLE
         if os.path.lexists(destination):
             return StoreStatus.DESTINATION_EXISTS
@@ -729,7 +730,7 @@ class IncidentStore:
                     return False
                 if now_ms - incident.created_at_ms > MAX_AGE_MS:
                     _unlink_if_identity(path, identity)
-                    if path.exists():
+                    if path_exists(path):
                         return False
                     removed = True
             if removed and os.name != "nt":
@@ -813,7 +814,7 @@ class IncidentStore:
             _unlink_if_identity(final, published_identity)
             return StoreResult(StoreStatus.IO_FAILED)
         finally:
-            if stage is not None and stage.exists() and not final.exists():
+            if stage is not None and path_exists(stage) and not path_exists(final):
                 with contextlib.suppress(OSError):
                     stage.unlink()
 
@@ -834,7 +835,7 @@ class IncidentStore:
                         raise IncidentValidationError("invalid diagnostic incident")
                     if now_ms - incident.created_at_ms > MAX_AGE_MS:
                         _unlink_if_identity(path, identity)
-                        if path.exists():
+                        if path_exists(path):
                             raise OSError("expired_incident_cleanup_failed")
                         continue
                     records.append(
@@ -888,11 +889,11 @@ class IncidentStore:
         target = Path(destination)
         if (
             not target.is_absolute()
-            or not target.parent.is_dir()
+            or not path_is_dir(target.parent)
             or not _existing_ancestors_safe(target.parent)
         ):
             return StoreResult(StoreStatus.ROOT_UNAVAILABLE, identifier)
-        if target.exists() or target.is_symlink():
+        if path_exists(target) or target.is_symlink():
             return StoreResult(StoreStatus.DESTINATION_EXISTS, identifier)
         loaded = self.load(identifier)
         if loaded.status is not StoreStatus.AVAILABLE or loaded.incident is None:
@@ -916,7 +917,7 @@ class IncidentStore:
             _unlink_if_identity(target, published_identity)
             return StoreResult(StoreStatus.IO_FAILED, identifier)
         finally:
-            if stage is not None and stage.exists() and not target.exists():
+            if stage is not None and path_exists(stage) and not path_exists(target):
                 with contextlib.suppress(OSError):
                     stage.unlink()
 
@@ -990,7 +991,7 @@ class IncidentStore:
         except OSError:
             return StoreResult(StoreStatus.IO_FAILED)
         finally:
-            if stage is not None and stage.exists() and not final.exists():
+            if stage is not None and path_exists(stage) and not path_exists(final):
                 with contextlib.suppress(OSError):
                     stage.unlink()
 
@@ -1105,7 +1106,7 @@ class IncidentStore:
                         finally:
                             os.close(descriptor)
                 finally:
-                    if stage.exists():
+                    if path_exists(stage):
                         stage.unlink()
                 return StoreResult(result_status)
             except FileNotFoundError:

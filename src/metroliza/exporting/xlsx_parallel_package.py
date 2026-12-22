@@ -30,11 +30,11 @@ from xlsxwriter.xmlwriter import XMLwriter
 _MIN_MEMBER_BYTES = 256 * 1024
 _CHUNK_BYTES = 256 * 1024
 _MAX_WORKERS = 4
-# Python 3.11 / XlsxWriter 3.2.9: bytecode, names and constants, no source paths.
-_STORE_DIGEST = '0b7602c46edc653f5f5563dfd7767086fa9c1bb770fdb58fb28e40c83d0066b7'
+# Python 3.14.11 / XlsxWriter 3.2.9: bytecode, names and constants, no source paths.
+_STORE_DIGEST = 'a66efe53ad25b052abf9140a1a76d2697ba5537da21d3ba43748167e8bdd4ec0'
 _ZIP_DIGESTS = (
-    'ca6ad2805fd9ef415ae6b6f8d764c150d38de90b146d1186cf69e1741272b00d',
-    'c92f4eb43638dc91a04d9b4b4cf61984b2d15cd0af6a7f42b35fef4048287467',
+    '5e4fff40c70ee26036d1efc70e432e1543cbc44be74c4a5d2dbb5944195fe5d5',
+    '8b9aea8a752f7927cb08b6c03dbf8a9f3d6c7bc49cadde7636ebe22aca4d5dd8',
 )
 
 
@@ -81,7 +81,7 @@ class _PreparedZipFile(zipfile.ZipFile):
             return super().write(filename, arcname, compress_type, compresslevel)
         info = zipfile.ZipInfo.from_file(filename, arcname, strict_timestamps=getattr(self, '_strict_timestamps'))
         info.compress_type = self.compression
-        setattr(info, '_compresslevel', self.compresslevel)
+        info.compress_level = self.compresslevel
         # open() retains stock ZIP64 selection, attributes, header layout and
         # central-directory accounting. Only the already-deflated payload differs.
         with self.open(info, 'w') as raw_handle:

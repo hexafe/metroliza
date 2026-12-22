@@ -29,7 +29,7 @@ class RequirementsHygieneTests(unittest.TestCase):
                     self.assertEqual(pins.setdefault(name, pin), pin, 'duplicate pins must agree')
 
     def test_linux_reference_lock_matches_canonical_direct_pins(self):
-        lock = pathlib.Path('requirements-linux-py311.lock')
+        lock = pathlib.Path('requirements-linux-py314.lock')
         locked = {}
         locked_sources = set()
         manifests = ('requirements.txt', 'requirements-dev.txt', 'requirements-build.txt', 'requirements-google.txt')

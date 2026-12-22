@@ -15,6 +15,7 @@ from uuid import uuid4
 from metroliza.app.build_provenance import load_build_provenance, runtime_mode
 from metroliza.app.version import RELEASE_VERSION
 from metroliza.shared.capability_provenance import CAPABILITY_METHOD_VERSION
+from metroliza.shared.path_checks import path_is_file
 
 
 _DIGEST = re.compile("[0-9a-f]{64}")
@@ -140,7 +141,7 @@ def _small_closed_input(path, stamp):
     if not stamp or stamp[1] or not 0 < stamp[0][2] <= 1024**2:
         return None
     try:
-        if not Path(path).is_file() or capture_sqlite_source_stamp(path) != stamp:
+        if not path_is_file(path) or capture_sqlite_source_stamp(path) != stamp:
             return None
         with Path(path).open("rb") as stream:
             data = stream.read(stamp[0][2] + 1)

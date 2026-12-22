@@ -55,7 +55,7 @@ APPLICATION = "metroliza_application.exe"
 LAUNCHER = "metroliza.exe"
 OCR_WORKER = "metroliza_ocr_worker.exe"
 COMPUTE_WORKER = "metroliza_compute_worker.exe"
-PYTHON_DLL = "_internal/python311.dll"
+PYTHON_DLL = "_internal/python314.dll"
 
 
 class Unsupported(Exception):

@@ -20,6 +20,7 @@ from metroliza.industrial.industrial_data_repository import (
     utc_timestamp,
 )
 from metroliza.industrial.industrial_workflow_state import require_identifier
+from metroliza.shared.path_checks import path_exists
 
 
 DEFAULT_INDUSTRIAL_SOURCE_CONFIG_PATH = Path.home() / ".metroliza" / "industrial_sources.yaml"
@@ -42,7 +43,7 @@ def load_source_profiles_from_config(
 ) -> list[IndustrialSourceProfile]:
     """Isolate unsafe aliases. A file with no usable entries remains a hard error."""
     path = Path(config_path).expanduser()
-    if not path.exists():
+    if not path_exists(path):
         return []
     approvals: set[str] = set()
     payload = _read_config_payload(path, approvals)
@@ -104,7 +105,7 @@ def upsert_source_profile_in_config(
     path = Path(config_path).expanduser()
     payload: dict[str, Any]
     approvals: set[str] = set()
-    if path.exists():
+    if path_exists(path):
         payload = dict(_read_config_payload(path, approvals))
         databases = OrderedDict(_databases_mapping(payload, path))
     else:

@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import shlex
 
+from metroliza.shared.path_checks import path_exists
+
 
 DEFAULT_INDUSTRIAL_CREDENTIAL_PATH = Path.home() / ".metroliza" / "industrial_credentials.env"
 _ENV_PREFIX = "METROLIZA_INDUSTRIAL"
@@ -99,13 +101,13 @@ def forget_industrial_credentials(
     values = _read_env_file(path)
     values.pop(username_key, None)
     values.pop(password_key, None)
-    if path.exists():
+    if path_exists(path):
         _write_env_file(path, values)
     return path
 
 
 def _read_env_file(path: Path) -> dict[str, str]:
-    if not path.exists():
+    if not path_exists(path):
         return {}
     values: dict[str, str] = {}
     try:

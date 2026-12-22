@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from metroliza.reports.db import execute_with_retry
+from metroliza.shared.path_checks import path_is_file
 
 
 def _resolve_cmm_report_parser(fixture: Path, database: Path):
@@ -33,7 +34,7 @@ def _resolve_cmm_report_parser(fixture: Path, database: Path):
 def run_pdf_parser_smoke(fixture_path: str | Path, expected_text: str) -> None:
     """Resolve, parse, and persist a fixture containing a canonical measurement."""
     fixture = Path(fixture_path).resolve()
-    if not fixture.is_file():
+    if not path_is_file(fixture):
         raise FileNotFoundError(f"PDF parser smoke fixture not found: {fixture}")
 
     expected_token = expected_text.strip()

@@ -10,6 +10,8 @@ from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QLabel, QMessageBox, QPushButton, QHBoxLayout, QVBoxLayout, QWidget
 
+from metroliza.shared.path_checks import path_is_dir, path_is_file
+
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +22,7 @@ def existing_result_files(paths):
     """Accept only explicitly produced local workbook/dashboard files."""
     return tuple(dict.fromkeys(
         Path(path) for path in paths if path and Path(path).suffix.lower() in {".xlsx", ".html", ".htm"}
-        and Path(path).is_file()
+        and path_is_file(path)
     ))
 
 
@@ -34,7 +36,7 @@ def export_result_files(result):
 
 def _result_file_is_current(parent, path, validate=None):
     """Warn and return False unless the file still exists and passes its replacement check."""
-    if not path.is_file():
+    if not path_is_file(path):
         QMessageBox.warning(parent, "Output unavailable", f"{path}\nThis file was moved or deleted. Locate it or run again.")
         return False
     if validate is not None and not validate(path):
@@ -79,7 +81,7 @@ def copy_result_paths(parent, paths, _checked=False, *, validate=None):
 def open_local_link(parent, path):
     """Open a local link target: folders as folders, files with the click-time checks."""
     path = Path(path)
-    if path.is_dir():
+    if path_is_dir(path):
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve()))):
             QMessageBox.warning(parent, "Unable to open folder", f"Could not open {path}.")
         return

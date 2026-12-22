@@ -92,6 +92,7 @@ from metroliza.tabular.reload_scope import (
     compatible_columns, compatible_filters, reconcile_reload_grouping, same_tabular_source,
 )
 from metroliza.analytics.row_table import RowTable
+from metroliza.shared.path_checks import path_exists, path_is_file
 from metroliza.tabular.contracts import _GroupingSnapshotOwner, _ValidatedGroupingSnapshot
 from metroliza.tabular.tabular_analytics_service import (
     TABULAR_DEFAULT_GROUP,
@@ -1840,7 +1841,7 @@ class IndustrialAnalyticsDialog(QDialog):
         try:
             family = []
             for path in (Path(store.path), Path(f"{store.path}-wal")):
-                stat = path.stat() if path.exists() else None
+                stat = path.stat() if path_exists(path) else None
                 family.append((stat.st_ino, stat.st_size, stat.st_mtime_ns) if stat else None)
         except OSError:
             return None
@@ -2008,7 +2009,7 @@ class IndustrialAnalyticsDialog(QDialog):
                 "Select only CSV (.csv) or Excel (.xlsx, .xls) files.",
             )
             return
-        if any(not Path(filename).is_file() for filename in selected_files):
+        if any(not path_is_file(filename) for filename in selected_files):
             QMessageBox.warning(self, self.windowTitle(), "One or more selected files are unavailable. Choose the files again.")
             return
         self._auto_group_selected_files = self._confirm_auto_group_selected_files(selected_files)

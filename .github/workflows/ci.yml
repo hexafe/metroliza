@@ -85,7 +85,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
           cache: 'pip'
           cache-dependency-path: requirements-dev.txt
 
@@ -115,7 +115,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
@@ -192,7 +192,7 @@ jobs:
       - name: Setup classifier Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
       - name: Classify complete event diff
         id: classify
         run: python scripts/ci_change_classifier.py
@@ -211,10 +211,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Python 3.11.9 (pinned Tcl/Tk runtime)
+      - name: Setup Python 3.14.11 (pinned Tcl/Tk runtime)
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11.9'
+          python-version: '3.14.11'
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
@@ -422,7 +422,7 @@ jobs:
       - name: Setup build and acceptance host Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
 
       - name: Bind RC qualification to the immutable version tag
         run: python scripts/sync_release_metadata.py --check --candidate
@@ -696,7 +696,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
 
       - name: Download the uploaded user ZIP
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -756,7 +756,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
 
       - name: Build actual Windows onedir and minimal incident launcher
         shell: pwsh
@@ -825,7 +825,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
 
       - name: Install declared test requirements
         run: python -m pip install --no-cache-dir -r requirements-dev.txt
@@ -1016,7 +1016,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
           cache: 'pip'
           cache-dependency-path: |
             requirements.txt
@@ -1189,7 +1189,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
           cache: 'pip'
           cache-dependency-path: |
             requirements.txt
@@ -1383,7 +1383,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
           cache: 'pip'
           cache-dependency-path: |
             requirements.txt
@@ -1659,7 +1659,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
           cache: 'pip'
           cache-dependency-path: |
             requirements-build.txt
@@ -1760,7 +1760,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
           cache: 'pip'
           cache-dependency-path: requirements-dev.txt
 
@@ -1870,7 +1870,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
           cache: 'pip'
           cache-dependency-path: |
             requirements-build.txt
@@ -1974,7 +1974,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11.9'
+          python-version: '3.14.11'
           cache: 'pip'
           cache-dependency-path: |
             requirements.txt
@@ -2126,7 +2126,7 @@ jobs:
           PYTHONPATH: src;.
           QT_QPA_PLATFORM: windows
           METROLIZA_EXPECT_QT_PLATFORM: windows
-          METROLIZA_EXPECT_PRIVACY_PYTHON: 3.11.9
+          METROLIZA_EXPECT_PRIVACY_PYTHON: 3.14.11
         run: >-
           python -m pytest -vv -s --tb=short --show-capture=no
           tests/test_realtime_monitoring_dialog.py
@@ -2253,7 +2253,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
           cache: 'pip'
           cache-dependency-path: |
             requirements-build.txt
@@ -2333,7 +2333,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
           cache: 'pip'
           cache-dependency-path: |
             requirements-build.txt
@@ -2449,7 +2449,7 @@ jobs:
       - name: Setup native Windows Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.14.11'
           architecture: x64
 
       - name: Verify source and prepare pinned build dependencies

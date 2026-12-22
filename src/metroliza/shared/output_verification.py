@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from uuid import UUID
 
+from metroliza.shared.path_checks import path_is_file
 from metroliza.shared.safe_bugreport_context import OutputVerificationKind
 
 
@@ -15,7 +16,7 @@ class OutputVerificationError(RuntimeError):
 def _is_nonempty_file(output_file: str | Path) -> bool:
     path = Path(output_file)
     try:
-        return path.is_file() and path.stat().st_size > 0
+        return path_is_file(path) and path.stat().st_size > 0
     except OSError:
         return False
 
