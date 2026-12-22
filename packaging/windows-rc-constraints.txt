@@ -35,8 +35,8 @@ mysql-connector-python==26.10.0
 numpy==2.4.6
 oauthlib==4.0.1
 omegaconf==2.4.0
-onnxruntime==1.30.0
-opencv-python==4.14.0.94
+onnxruntime==1.32.0
+opencv-python==5.1.0.95
 openpyxl==3.1.5
 opentelemetry-api==1.45.2
 oznak==0.2.0rc2
@@ -62,7 +62,7 @@ pyqt6-sip==13.13.0
 python-dateutil==3.0.0
 python-dotenv==1.2.4
 pyyaml==6.0.3
-rapidocr==3.8.1
+rapidocr==3.10.1
 requests==2.34.2
 requests-oauthlib==2.0.0
 rich==15.0.0
