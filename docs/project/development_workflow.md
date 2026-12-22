@@ -37,15 +37,18 @@ for merged topic branches. GitHub's automatic deletion on merge is disabled.
 
 ### Branch retirement checklist
 
-Follow the [cleanup gate](../release_checks/branching_strategy.md#cleanup-gate) for the full procedure.
+GitHub deletes the source branch of a merged PR automatically. Check for a named live consumer before
+the merge. The steps below apply to every other deletion. Follow the
+[cleanup gate](../release_checks/branching_strategy.md#cleanup-gate) for the full procedure.
 
-1. At merge closeout, mark the source branch `DELETE_CANDIDATE` unless a named live consumer still
-   needs that exact ref. Record any such consumer and its retirement trigger.
+1. Mark the branch `DELETE_CANDIDATE` unless a named live consumer still needs that exact ref.
+   Record any such consumer and its retirement trigger.
 2. Before deletion, re-read the exact ref/full SHA, PR state and complete remote inventory. Check
    live consumers and record any required owner attestations. Verify that the retained destination
    contains accepted work and that no unreviewed unique work remains. Recover the exact source
    commit/tree from the recorded durable recovery ref or approved recovery object in a clean
-   disposable repository. This applies to every deletion, including merged and squash-merged branches.
+   disposable repository. This applies to every deletion that GitHub did not perform automatically
+   after a merge.
 3. Record the Product Owner approval and finite manifest in [#960](https://github.com/hexafe/metroliza/issues/960).
    Include the exact ref/full expected SHA, recovery proof, consumer evidence, rollback owner and
    guarded command. A change to the candidate or recovery ref requires fresh evidence and approval.
@@ -259,7 +262,7 @@ only when history/evidence requires it.
 - [ ] Temporary files/flags/dead plans are removed or explicitly tracked.
 - [ ] Follow-up work has separate Issues rather than hidden TODOs.
 - [ ] The primary Issue is closed by the merge or closed with a final evidence comment.
-- [ ] The merged source branch is marked `DELETE_CANDIDATE`, or a named live dependency and retirement trigger are recorded.
+- [ ] GitHub deleted the merged source branch, or a named live dependency and retirement trigger are recorded.
 
 ## 4. Priority model
 

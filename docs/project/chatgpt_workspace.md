@@ -75,7 +75,7 @@ exact-head review, resolved threads and all applicable actual CI/SQLite/native/W
 gates. CRITICAL/milestone integration needs applicable cross-provider evidence or a candidate user
 exception. Only authorized external orchestration merges, never the author. Release, tag/deploy,
 real data and destructive operations retain separate authority. Remote branches are WIP, not
-archives: mark merged sources DELETE_CANDIDATE; before any deletion prove the complete live-consumer
+archives: GitHub deletes merged sources automatically; before any other deletion prove the complete live-consumer
 list and clean-repository fetch of exact commit/tree from retained recovery ref, then use a PO
 approved finite exact-ref/full-SHA manifest with expected-old-value guards. Never fabricate tests,
 manual evidence, model identity, usage, merge or actions. Write durable decisions/follow-ups to

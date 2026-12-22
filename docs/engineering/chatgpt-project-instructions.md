@@ -47,8 +47,8 @@ i odbiór użytkownika to osobne stany. Merge tylko przez uprawnioną zewnętrzn
 tag/deploy i operacje na danych mają osobny autorytet.
 
 Branche zdalne są tymczasowym WIP. Nie twórz brancha dla agenta, review, testu ani checkpointu.
-Po merge oznacz source jako `DELETE_CANDIDATE`, chyba że nazwany żywy konsument wymaga tej referencji.
-Każde usunięcie, także po merge/squash, wymaga pełnej kontroli konsumentów z
+Po merge GitHub sam usuwa source branch, a `refs/pull/<numer>/head` zostaje jako recovery ref. Przed merge
+sprawdź, czy nazwany żywy konsument nie wymaga tej referencji. Każde inne usunięcie wymaga pełnej kontroli konsumentów z
 [bramki cleanup](../release_checks/branching_strategy.md#cleanup-gate), fetch exact commit/tree
 z zachowanego recovery ref w czystym repo oraz zatwierdzonego przez PO skończonego manifestu
 exact-ref/full-SHA i expected-old-value lease. Bez udawanych testów, merge, recovery i telemetryki.
