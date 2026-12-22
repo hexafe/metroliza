@@ -354,6 +354,10 @@ and offline dashboards for that kind with fallback available. Keep layout and pu
    Run `python scripts/security_audit.py --ci --sibling-root artifacts/security_siblings`
    with the pinned checkouts in CI. An offline run with `--skip-pip-audit` leaves advisory
    coverage open. Without the sibling root it also omits sibling verification and scans.
+   A known advisory with no fixed release can be accepted only by an entry in
+   `config/security/dependency_advisory_exceptions.json`. The entry names one package version
+   and one advisory, and has an owner, a rationale and an expiry date. The audit fails again
+   when the entry expires, a fixed release appears or the package version changes.
 2. Run the [packaging checks](../tests/test_packaging_spec_hiddenimports.py) and
    [Nuitka and PyInstaller contracts](../tests/test_packaged_pdf_parser_validation.py).
    Run the locked `native-artifacts` wheel job with the compiled histogram required.
