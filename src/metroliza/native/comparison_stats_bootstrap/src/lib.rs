@@ -327,7 +327,7 @@ fn bootstrap_percentile_ci(
     }
 
     let groups: Vec<&[f64]> = groups.iter().map(Vec::as_slice).collect();
-    let rng_factory = py.import_bound("numpy.random")?.getattr("default_rng")?;
+    let rng_factory = py.import("numpy.random")?.getattr("default_rng")?;
     bootstrap::percentile_interval(
         &rng_factory,
         effect_kernel,
@@ -381,7 +381,7 @@ fn bootstrap_percentile_ci_batch(
         return Ok(vec![None; pairs.len()]);
     }
 
-    let rng_factory = py.import_bound("numpy.random")?.getattr("default_rng")?;
+    let rng_factory = py.import("numpy.random")?.getattr("default_rng")?;
     let mut out = Vec::with_capacity(pairs.len());
     for (offset, &(left, right)) in pairs.iter().enumerate() {
         // An unrelated group can be empty after removing missing measurements.
@@ -442,7 +442,7 @@ fn pairwise_stats(
     correction_method: &str,
     non_parametric: bool,
     equal_var: bool,
-) -> PyResult<Vec<PyObject>> {
+) -> PyResult<Vec<Py<PyAny>>> {
     let groups: Vec<Vec<f64>> = groups
         .into_iter()
         .map(|group| {
@@ -477,9 +477,9 @@ fn pairwise_stats(
     }
 
     let adjusted = adjust_pvalues(&raw_p_values, correction_method)?;
-    let mut out: Vec<PyObject> = Vec::with_capacity(rows.len());
+    let mut out: Vec<Py<PyAny>> = Vec::with_capacity(rows.len());
     for (idx, row) in rows.iter().enumerate() {
-        let dict = PyDict::new_bound(py);
+        let dict = PyDict::new(py);
         dict.set_item("group_a", row.0)?;
         dict.set_item("group_b", row.1)?;
         dict.set_item("test_used", row.2)?;

@@ -1433,7 +1433,7 @@ fn estimate_ad_pvalue_monte_carlo(
         .ok_or_else(|| PyValueError::new_err("Invalid distribution parameters"))?;
 
     let resolved_seed = seed.unwrap_or_else(rand::random::<u64>);
-    let result = py.allow_threads(|| {
+    let result = py.detach(|| {
         run_ad_monte_carlo(
             &runtime_dist,
             sample_size,

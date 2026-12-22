@@ -13,7 +13,7 @@ fn coerce_sequence_to_float64<'py>(
             .as_slice()
             .map(|slice| slice.to_vec())
             .unwrap_or_else(|_| array.as_array().iter().copied().collect::<Vec<f64>>());
-        return Ok(out.into_pyarray_bound(py));
+        return Ok(out.into_pyarray(py));
     }
 
     // Python iterates the input and calls `float(value)` once per element;
@@ -22,9 +22,9 @@ fn coerce_sequence_to_float64<'py>(
     // `bytes`, `str` and arbitrary objects, goes through `float()` itself, so
     // `TypeError`/`ValueError` become NaN and every other error propagates.
     let mut out = Vec::new();
-    let float_type = py.get_type_bound::<PyFloat>();
+    let float_type = py.get_type::<PyFloat>();
 
-    for item in values.iter()? {
+    for item in values.try_iter()? {
         let item = item?;
         let value = if item.is_exact_instance_of::<PyFloat>() {
             item.extract::<f64>()?
@@ -43,7 +43,7 @@ fn coerce_sequence_to_float64<'py>(
         out.push(value);
     }
 
-    Ok(out.into_pyarray_bound(py))
+    Ok(out.into_pyarray(py))
 }
 
 #[pymodule]

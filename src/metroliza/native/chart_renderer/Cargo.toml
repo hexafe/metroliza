@@ -9,4 +9,4 @@ name = "_metroliza_chart_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.21", features = ["extension-module"] }
+pyo3 = { version = "0.30", features = ["extension-module"] }

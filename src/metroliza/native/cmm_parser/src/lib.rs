@@ -3,6 +3,7 @@ use pyo3::types::PyAny;
 use pyo3::types::PyList;
 use pyo3::types::PyModule;
 use pyo3::types::PyTuple;
+use pyo3::IntoPyObjectExt;
 use rusqlite::params;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::Connection;
@@ -575,23 +576,23 @@ fn parse_raw_lines_to_blocks_native(raw_lines: &[String]) -> Vec<Block> {
     pdf_blocks_text
 }
 
-fn blocks_to_pyobject(py: Python<'_>, blocks: &[Block]) -> PyResult<PyObject> {
-    let py_blocks = PyList::empty_bound(py);
+fn blocks_to_pyobject(py: Python<'_>, blocks: &[Block]) -> PyResult<Py<PyAny>> {
+    let py_blocks = PyList::empty(py);
     for block in blocks {
-        let py_header = PyList::empty_bound(py);
+        let py_header = PyList::empty(py);
         for entry in &block.header_comment {
             match entry {
                 HeaderEntry::Text(value) => {
-                    let nested = PyList::new_bound(py, [value.as_str()]);
+                    let nested = PyList::new(py, [value.as_str()])?;
                     py_header.append(nested)?;
                 }
                 HeaderEntry::NoHeader => py_header.append("NO HEADER")?,
             }
         }
 
-        let py_dims = PyList::empty_bound(py);
+        let py_dims = PyList::empty(py);
         for measurement_line in &block.dimensions {
-            let py_line = PyList::empty_bound(py);
+            let py_line = PyList::empty(py);
             for field in measurement_line {
                 match field {
                     Field::Text(value) => py_line.append(value.as_str())?,
@@ -603,12 +604,12 @@ fn blocks_to_pyobject(py: Python<'_>, blocks: &[Block]) -> PyResult<PyObject> {
             py_dims.append(py_line)?;
         }
 
-        let py_block = PyList::empty_bound(py);
+        let py_block = PyList::empty(py);
         py_block.append(py_header)?;
         py_block.append(py_dims)?;
         py_blocks.append(py_block)?;
     }
-    Ok(py_blocks.into_py(py))
+    Ok(py_blocks.into_any().unbind())
 }
 
 fn header_to_string(entries: &[HeaderEntry]) -> String {
@@ -670,41 +671,41 @@ fn flatten_blocks_to_rows(
     rows
 }
 
-fn sql_value_to_py(py: Python<'_>, value: &SqlValue) -> PyObject {
+fn sql_value_to_py<'py>(py: Python<'py>, value: &SqlValue) -> PyResult<Bound<'py, PyAny>> {
     match value {
-        SqlValue::Integer(v) => v.into_py(py),
-        SqlValue::Real(v) => v.into_py(py),
-        SqlValue::Text(v) => v.into_py(py),
-        SqlValue::Null => "".into_py(py),
-        SqlValue::Blob(v) => String::from_utf8_lossy(v).to_string().into_py(py),
+        SqlValue::Integer(v) => v.into_bound_py_any(py),
+        SqlValue::Real(v) => v.into_bound_py_any(py),
+        SqlValue::Text(v) => v.into_bound_py_any(py),
+        SqlValue::Null => "".into_bound_py_any(py),
+        SqlValue::Blob(v) => String::from_utf8_lossy(v).into_bound_py_any(py),
     }
 }
 
-fn flat_rows_to_pyobject(py: Python<'_>, rows: &[FlatMeasurementRow]) -> PyResult<PyObject> {
-    let py_rows = PyList::empty_bound(py);
+fn flat_rows_to_pyobject(py: Python<'_>, rows: &[FlatMeasurementRow]) -> PyResult<Py<PyAny>> {
+    let py_rows = PyList::empty(py);
     for row in rows {
-        let tuple = PyTuple::new_bound(
+        let tuple = PyTuple::new(
             py,
             [
-                row.ax.as_str().into_py(py),
-                sql_value_to_py(py, &row.nom),
-                sql_value_to_py(py, &row.tol_plus),
-                sql_value_to_py(py, &row.tol_minus),
-                sql_value_to_py(py, &row.bonus),
-                sql_value_to_py(py, &row.meas),
-                sql_value_to_py(py, &row.dev),
-                sql_value_to_py(py, &row.outtol),
-                row.header.as_str().into_py(py),
-                row.reference.as_str().into_py(py),
-                row.fileloc.as_str().into_py(py),
-                row.filename.as_str().into_py(py),
-                row.date.as_str().into_py(py),
-                row.sample_number.as_str().into_py(py),
+                row.ax.as_str().into_bound_py_any(py)?,
+                sql_value_to_py(py, &row.nom)?,
+                sql_value_to_py(py, &row.tol_plus)?,
+                sql_value_to_py(py, &row.tol_minus)?,
+                sql_value_to_py(py, &row.bonus)?,
+                sql_value_to_py(py, &row.meas)?,
+                sql_value_to_py(py, &row.dev)?,
+                sql_value_to_py(py, &row.outtol)?,
+                row.header.as_str().into_bound_py_any(py)?,
+                row.reference.as_str().into_bound_py_any(py)?,
+                row.fileloc.as_str().into_bound_py_any(py)?,
+                row.filename.as_str().into_bound_py_any(py)?,
+                row.date.as_str().into_bound_py_any(py)?,
+                row.sample_number.as_str().into_bound_py_any(py)?,
             ],
-        );
+        )?;
         py_rows.append(tuple)?;
     }
-    Ok(py_rows.into_py(py))
+    Ok(py_rows.into_any().unbind())
 }
 
 fn py_scalar_to_sql_value(value: &Bound<'_, PyAny>) -> PyResult<SqlValue> {
@@ -721,10 +722,10 @@ fn py_scalar_to_sql_value(value: &Bound<'_, PyAny>) -> PyResult<SqlValue> {
 }
 
 fn py_rows_to_flat_rows(rows: &Bound<'_, PyAny>) -> PyResult<Vec<FlatMeasurementRow>> {
-    let py_rows = rows.downcast::<PyList>()?;
+    let py_rows = rows.cast::<PyList>()?;
     let mut normalized: Vec<FlatMeasurementRow> = Vec::with_capacity(py_rows.len());
     for item in py_rows.iter() {
-        let tuple = item.downcast::<PyTuple>()?;
+        let tuple = item.cast::<PyTuple>()?;
         if tuple.len() != 14 {
             return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
                 "measurement row must have 14 columns",
@@ -751,16 +752,16 @@ fn py_rows_to_flat_rows(rows: &Bound<'_, PyAny>) -> PyResult<Vec<FlatMeasurement
 }
 
 #[pyfunction]
-fn parse_blocks(py: Python<'_>, raw_lines: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+fn parse_blocks(py: Python<'_>, raw_lines: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     // Delegate malformed inputs before parsing so Python owns the exception and reason.
-    let reference = || -> PyResult<PyObject> {
+    let reference = || -> PyResult<Py<PyAny>> {
         Ok(py
-            .import_bound("metroliza.cmm.block_parser")?
+            .import("metroliza.cmm.block_parser")?
             .getattr("parse_raw_lines_to_blocks")?
             .call1((raw_lines,))?
             .unbind())
     };
-    let Ok(lines) = raw_lines.downcast::<PyList>() else {
+    let Ok(lines) = raw_lines.cast::<PyList>() else {
         return reference();
     };
     let mut rust_lines = Vec::with_capacity(lines.len());
@@ -784,23 +785,23 @@ fn normalize_measurement_rows(
     filename: String,
     date: String,
     sample_number: String,
-) -> PyResult<PyObject> {
-    let lines = blocks.downcast::<PyList>()?;
+) -> PyResult<Py<PyAny>> {
+    let lines = blocks.cast::<PyList>()?;
     let mut rust_blocks: Vec<Block> = Vec::with_capacity(lines.len());
     for block_any in lines.iter() {
-        let block = block_any.downcast::<PyList>()?;
+        let block = block_any.cast::<PyList>()?;
         let header_py = block.get_item(0)?;
         let dims_py = block.get_item(1)?;
 
         let mut header_comment: Vec<HeaderEntry> = Vec::new();
-        for header_entry in header_py.downcast::<PyList>()?.iter() {
+        for header_entry in header_py.cast::<PyList>()?.iter() {
             if let Ok(value) = header_entry.extract::<String>() {
                 if value == "NO HEADER" {
                     header_comment.push(HeaderEntry::NoHeader);
                 } else {
                     header_comment.push(HeaderEntry::Text(value));
                 }
-            } else if let Ok(nested) = header_entry.downcast::<PyList>() {
+            } else if let Ok(nested) = header_entry.cast::<PyList>() {
                 for token in nested.iter() {
                     if let Ok(text) = token.extract::<String>() {
                         header_comment.push(HeaderEntry::Text(text));
@@ -810,8 +811,8 @@ fn normalize_measurement_rows(
         }
 
         let mut dimensions: Vec<Vec<Field>> = Vec::new();
-        for row_any in dims_py.downcast::<PyList>()?.iter() {
-            let row = row_any.downcast::<PyList>()?;
+        for row_any in dims_py.cast::<PyList>()?.iter() {
+            let row = row_any.cast::<PyList>()?;
             let mut fields: Vec<Field> = Vec::new();
             for token in row.iter() {
                 if let Ok(text) = token.extract::<String>() {

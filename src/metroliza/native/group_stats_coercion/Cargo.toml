@@ -9,5 +9,5 @@ name = "_metroliza_group_stats_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.21", features = ["extension-module"] }
-numpy = "0.21"
+pyo3 = { version = "0.30", features = ["extension-module"] }
+numpy = "0.30"
