@@ -1,22 +1,16 @@
-RELEASE_VERSION = "0.8.0-dev.13"
+RELEASE_VERSION = "0.8.0-dev.14"
 # Deprecated import compatibility only; actual build time is provenance.built_at_utc.
 VERSION_DATE = ""
 VERSION_LABEL = RELEASE_VERSION
 CURRENT_RELEASE_HIGHLIGHT = (
-    "Run Reports analysis from the command line or a watched folder, reopen complete workspaces and compare results with approved baselines."
+    "Update the built-in Python to 3.14 and fix known security issues in several libraries."
 )
 PUBLIC_VERSION_LABEL = VERSION_LABEL
 
 # One template for the in-app release notes and the current changelog entry.
 CURRENT_RELEASE_SECTIONS = {
-    "New features": (
-        "- Run Reports analysis from the command line or a watched folder, reopen complete workspaces with their run history, "
-        "compare results with approved baselines and share verifiable evidence bundles"
-    ),
-    "Behavior changes": (
-        "- Group Analysis shows pooled statistics, capability details and each warning on its own row; "
-        "effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds, while the first pair and the overall interval stay the same"
-    ),
+    "New features": "- Update the built-in Python to 3.14 and fix known security issues in several libraries",
+    "Behavior changes": "- Keep analysis history, workspaces and recipes saved by earlier versions valid after the Python update",
     "Migrations": (
         "The changelog lists no migration steps for this version.\n"
         "No migration is required for Group Comparison or BOM Manager. Both remain available. "
@@ -24,7 +18,10 @@ CURRENT_RELEASE_SECTIONS = {
         "Final decisions will be announced in the release notes. Use Group Analysis in Reports for new comparisons. "
         "Keep your BOM database. You can export JSON with metroliza.app.legacy_bom_export."
     ),
-    "Known limitations": "The online manuals need access to GitHub.",
+    "Known limitations": (
+        "The online manuals need access to GitHub.\n"
+        "On Windows drives that use ReFS, saved history and recipes from earlier versions can look outdated and need a new check."
+    ),
     "Manual gates": (
         "Release qualification checks startup and core workflows on a clean Windows machine using the exact package."
     ),
@@ -44,6 +41,7 @@ def render_current_notes():
 release_notes = render_current_notes() + """
     <br><b>Earlier development highlights:</b><br>
     <br><b>Features:</b><br>
+    - Run Reports analysis from the command line or a watched folder, reopen complete workspaces with their run history, compare results with approved baselines and share verifiable evidence bundles<br>
     - Continue by keyboard from the visible status when an offline Reports chart fails<br>
     - Reconnect moved files when reopening a Reports workspace<br>
     - Check report sources and inspect saved projects from the command line<br>
@@ -65,6 +63,7 @@ release_notes = render_current_notes() + """
     - Industrial Data shows source setup, access checks, cache readiness and the next available action<br>
     - Help opens manuals pinned to this build, including the shared keyboard reference<br>
     <br><b>Behavior changes:</b><br>
+    - Group Analysis shows pooled statistics, capability details and each warning on its own row; effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds, while the first pair and the overall interval stay the same<br>
     - Preserve distribution ranking when using native batch fitting<br>
     - Filter dialogs show hidden selection counts; groups have explicit column and member controls<br>
     - Keep compatible CSV recipe settings when refreshing the input<br>
