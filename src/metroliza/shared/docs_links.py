@@ -15,7 +15,7 @@ RELEASE_DOCS_REF_ENV = "METROLIZA_RELEASE_DOCS_REF"
 # double-clicked EXE opens instructions that match its functionality. A branch
 # such as ``master`` moves and can lack manuals; scripts/check_release_docs_ref.py
 # rejects such refs and checks that this commit holds every linked manual.
-DEFAULT_RELEASE_DOCS_REF = "f7100ad1859f200253d03ead250e10afa44573c6"
+DEFAULT_RELEASE_DOCS_REF = "3f64e9a51d0acfb03ebb01f931a8f4ca9de683e4"
 
 _FULL_COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
 
