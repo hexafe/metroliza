@@ -286,17 +286,7 @@ behavior.
 
 | Issue | Ordered quality outcome |
 |---:|---|
-| [#974](https://github.com/hexafe/metroliza/issues/974) | Complete-surface bug-sweep program and final acceptance |
-| [#976](https://github.com/hexafe/metroliza/issues/976) | Build, CI, dependencies, packaging, and Windows audit |
-| [#983](https://github.com/hexafe/metroliza/issues/983) | Security, confidentiality, configuration, diagnostics, and licensing audit |
-| [#979](https://github.com/hexafe/metroliza/issues/979) | SQLite, cache, migration, persistence, and atomicity audit |
-| [#980](https://github.com/hexafe/metroliza/issues/980) | Filtering, grouping, analytics, statistics, and Python/native parity audit |
-| [#978](https://github.com/hexafe/metroliza/issues/978) | Import, parsing, OCR, archive, and validation audit |
-| [#981](https://github.com/hexafe/metroliza/issues/981) | Reports, Excel, Google, dashboards, and atomic publication audit |
-| [#977](https://github.com/hexafe/metroliza/issues/977) | Startup, PyQt lifecycle, threading, cancellation, and state audit |
-| [#982](https://github.com/hexafe/metroliza/issues/982) | Tabular, industrial, realtime, and long-running workflow audit |
-| [#984](https://github.com/hexafe/metroliza/issues/984) | Compatibility, import, dead-path, and packaged-discovery audit |
-| [#985](https://github.com/hexafe/metroliza/issues/985) | Test-gap challenge and final residual-risk closeout |
+| [#974](https://github.com/hexafe/metroliza/issues/974) | Complete-surface bug sweep: all audit areas and final acceptance. #976–#985 are closed as not planned without a completed audit and keep the detailed scopes. |
 
 **Closed issue records for this phase**
 
