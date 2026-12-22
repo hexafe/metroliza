@@ -12,6 +12,8 @@ import types
 
 import pytest
 
+from tests.restricted_process_tmp import tmp_path as tmp_path
+
 ROOT = Path(__file__).resolve().parents[1]
 HOOK_ROOT = ROOT / "packaging/hooks/windows"
 HOOK = HOOK_ROOT / "rthooks/metroliza_rth_setuptools.py"

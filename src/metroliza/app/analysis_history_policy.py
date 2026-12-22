@@ -7,6 +7,7 @@ import stat
 import tempfile
 
 from metroliza.shared.local_app_paths import local_metroliza_directory
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 
 
 _POLICY_FILENAME = "analysis-history-policy.json"
@@ -56,7 +57,7 @@ def set_history_recording_enabled(enabled: bool) -> None:
     if type(enabled) is not bool:
         raise TypeError("Analysis history policy requires a boolean choice.")
     root = local_metroliza_directory()
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    root.mkdir(parents=True, exist_ok=True, mode=INHERITING_PRIVATE_MODE)
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(dir=root, delete=False) as stream:

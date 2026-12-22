@@ -12,6 +12,7 @@ import time
 
 from metroliza.shared.atomic_file import rename_noreplace
 from metroliza.shared.exclusive_file_lock import is_reparse_or_link
+from metroliza.shared.file_identity import creation_or_change_ns, volume_and_file
 
 PRESET = "cmm-descriptive-v1"
 _MAX_JSON = 2 * 1024**2
@@ -139,7 +140,7 @@ def observed_file(path):
 
 
 def _stamp(info):
-    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+    return [*volume_and_file(info), info.st_size, info.st_mtime_ns, creation_or_change_ns(info)]
 
 
 def recover_publication_link(target):

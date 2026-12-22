@@ -13,6 +13,7 @@ from metroliza.exporting.contracts import ExportOptions, validate_export_options
 from metroliza.exporting.export_preset_utils import get_export_preset_ids
 from metroliza.shared.local_app_paths import local_metroliza_directory
 from metroliza.shared.path_checks import path_is_file
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 
 
 _PROFILE_GROUP_PREFIX = "export_options_v"
@@ -293,7 +294,7 @@ class ExportOptionProfiles:
         raw = json.dumps(asdict(profile), ensure_ascii=False)
         if len(raw.encode("utf-8")) > _MAX_PROFILE_BYTES:
             raise ValueError("The export profile exceeds the 16 KiB limit.")
-        self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        self.path.parent.mkdir(parents=True, mode=INHERITING_PRIVATE_MODE, exist_ok=True)
         settings = self._settings()
         if settings.status() != QSettings.Status.NoError:
             raise OSError("Could not read the existing export profiles.")

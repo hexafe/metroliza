@@ -16,6 +16,7 @@ from metroliza.reports.import_persist_profile import (
     observe_persist_checkpoint,
     persist_sqlite_options,
 )
+from metroliza.shared.file_identity import volume_and_file
 from metroliza.shared.path_checks import path_exists, path_is_file
 from metroliza.shared.sqlite_paths import sqlite_sidecar_path_problem
 
@@ -258,7 +259,7 @@ class SQLiteFileBinding:
 
 def file_stat_stamp(path):
     stat_result = Path(path).stat()
-    return [stat_result.st_dev, stat_result.st_ino, stat_result.st_size, stat_result.st_mtime_ns]
+    return [*volume_and_file(stat_result), stat_result.st_size, stat_result.st_mtime_ns]
 
 
 def capture_sqlite_source_stamp(source):

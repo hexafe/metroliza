@@ -28,6 +28,7 @@ from metroliza.shared.safe_bugreport_context import parse_v2_report
 from metroliza.shared.exclusive_file_lock import exclusive_file_lock
 from metroliza.shared.exclusive_file_lock import is_reparse_or_link as _is_reparse_or_link
 from metroliza.shared.path_checks import path_exists, path_is_dir
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 
 MAX_REPORTS = 20
 MAX_MARKERS = 32
@@ -288,7 +289,7 @@ def _ensure_private_root(path: Path) -> bool:
         for part in path.parts[1:]:
             current /= part
             if not path_exists(current):
-                current.mkdir(mode=0o700, exist_ok=True)
+                current.mkdir(mode=INHERITING_PRIVATE_MODE, exist_ok=True)
         if not _existing_ancestors_safe(path):
             return False
         metadata = path.lstat()

@@ -17,6 +17,7 @@ import pytest
 from metroliza.shared import diagnostic_runtime_audit as audit
 from scripts import qualify_windows_diagnostics as qualification
 from scripts.windows_owned_process_probe import OwnedProcessProbe, RuntimeEvidence, verified_runtime_order
+from tests.restricted_process_tmp import tmp_path as tmp_path
 
 ROOT = Path(__file__).resolve().parents[1]
 

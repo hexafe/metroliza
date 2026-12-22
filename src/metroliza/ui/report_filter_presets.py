@@ -12,6 +12,7 @@ from metroliza.reports.report_query_service import build_measurement_filter_quer
 from metroliza.reports.report_typed_filter import REPORT_TYPED_FILTER_FIELDS
 from metroliza.shared.filter_state import decode_filter_state
 from metroliza.shared.local_app_paths import local_metroliza_directory
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 from metroliza.shared.typed_filter import FilterValidationError, dump_typed_filter, load_typed_filter, parse_typed_filter
 
 
@@ -233,7 +234,7 @@ class ReportFilterPresets:
         values = asdict(state)
         _decode_filter(values)
         raw = self._encode({"name": name, "filter": values})
-        self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        self.path.parent.mkdir(parents=True, mode=INHERITING_PRIVATE_MODE, exist_ok=True)
         settings = self._settings()
         settings.setValue(self._key(name), raw)
         settings.sync()
@@ -261,7 +262,7 @@ class ReportFilterPresets:
         return raw
 
     def _write_typed(self, key, record, expected_record):
-        self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        self.path.parent.mkdir(parents=True, mode=INHERITING_PRIVATE_MODE, exist_ok=True)
         lock = QLockFile(f"{self.path}.typed-write.lock")
         if not lock.tryLock(0):
             raise OSError("Another window is saving a typed report filter. Try again.")

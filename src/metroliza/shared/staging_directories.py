@@ -13,7 +13,8 @@ import os
 from pathlib import Path
 import tempfile
 
-# For folders that may live in a shared location. On Windows, 0o777 means "inherit".
+# For private folders that must stay usable. On Windows, 0o777 means "inherit". A folder
+# made with 0o700 by an administrator would stay closed to the same user's normal session.
 INHERITING_PRIVATE_MODE = 0o777 if os.name == "nt" else 0o700
 
 

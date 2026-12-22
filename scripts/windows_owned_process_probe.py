@@ -11,6 +11,7 @@ import stat
 import uuid
 
 from metroliza.shared import diagnostic_runtime_audit as audit
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 
 MAX_MEMBERS = 16
 PHASES = frozenset({"suspended", "window_wait", "window_close", "drain", "startup", "running"})
@@ -42,7 +43,7 @@ class RuntimeEvidence:
         environment.update({audit.GATE: "1", audit.ROOT: str(self.root), audit.NONCE: self.nonce})
 
     def _create_root(self):
-        self.root.mkdir(mode=0o700)
+        self.root.mkdir(mode=INHERITING_PRIVATE_MODE)
         try:
             self.root_identity = self._identity()
         except BaseException as primary:

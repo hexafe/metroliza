@@ -25,6 +25,7 @@ from metroliza.shared.diagnostic_incident import (
 )
 from metroliza.shared.diagnostic_ring import LOSS_ACCOUNTING_BYTES, RingLoss, RingSnapshot
 from scripts import qualify_windows_diagnostics as qualification
+from tests.restricted_process_tmp import tmp_path as tmp_path
 
 TEST_NATIVE_ANCHOR = r"\Device\HarddiskVolume7\fixed\application.exe"
 

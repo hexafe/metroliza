@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from metroliza.exporting.export_preset_utils import legacy_surface_name
 from metroliza.exporting.output_publication import publish_output
+from metroliza.shared.file_identity import volume_and_file
 from metroliza.shared.filter_state import FilterState
 from metroliza.shared.path_checks import path_is_dir
 
@@ -76,7 +77,7 @@ class WorkspaceLocation:
                 return False
             if not self.portable and not require_content:
                 info = candidate.stat()
-                if info.st_ino and (self.device, self.inode) == (info.st_dev, info.st_ino):
+                if info.st_ino and (self.device, self.inode) == volume_and_file(info):
                     return True
             _, digests = _fingerprint(candidate, self.directory, portable=self.portable)
             return self.digest in digests
@@ -232,7 +233,7 @@ class _InputRevision:
                 raise _UnstableInput() from exc
         else:
             entries = _file_entries(path, info)
-        return cls(path, directory, (info.st_dev, info.st_ino), tuple(entries), builtin_only)
+        return cls(path, directory, volume_and_file(info), tuple(entries), builtin_only)
 
     def require_current(self, path):
         try:

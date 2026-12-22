@@ -45,6 +45,7 @@ from metroliza.shared.diagnostic_startup_probe import PHASES, PROBE_DIRECTORY
 from metroliza.shared.diagnostic_ring import DEFAULT_MAX_EVENTS, RingLoss
 from metroliza.shared.diagnostic_store import IncidentStore, StoreStatus
 from metroliza.shared.diagnostic_wire import decode_event
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE, staging_directory
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = REPO_ROOT / "tests" / "fixtures" / "pdf" / "cmm_smoke_fixture.pdf"
@@ -5729,8 +5730,8 @@ def run_identity_control(
 
 def _run_in_private_directory(action: Callable[[Path], _T]) -> _T:
     try:
-        temporary = tempfile.TemporaryDirectory(
-            prefix="Metroliza kwalifikacja żółć "
+        temporary = staging_directory(
+            tempfile.gettempdir(), prefix="Metroliza kwalifikacja żółć "
         )
     except Exception:
         raise QualificationFailure(
@@ -5805,7 +5806,7 @@ def _prepare_qualification_paths(
             qualification_reason="unexpected",
         )
     try:
-        output_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
+        output_dir.mkdir(mode=INHERITING_PRIVATE_MODE, parents=True, exist_ok=False)
         output_metadata = output_dir.lstat()
     except FileExistsError:
         raise QualificationFailure(
@@ -5926,7 +5927,7 @@ def _failure_output_identity(
     if result.failure_id == "output_failed" or not output.is_absolute():
         return None
     try:
-        output.mkdir(mode=0o700, parents=True, exist_ok=False)
+        output.mkdir(mode=INHERITING_PRIVATE_MODE, parents=True, exist_ok=False)
         metadata = output.lstat()
     except OSError:
         return None

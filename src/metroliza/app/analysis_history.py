@@ -35,6 +35,7 @@ from metroliza.app.version import RELEASE_VERSION
 from metroliza.exporting.output_publication import publish_output
 from metroliza.shared.local_app_paths import local_metroliza_directory
 from metroliza.shared.path_checks import iter_tree, path_is_dir, path_is_file
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 
 
 _MAX_RECEIPT_BYTES = 2_000_000
@@ -243,7 +244,7 @@ def _receipt_identity(info, content):
 
 def _save_analysis(target, entry):
     root = target.parent
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    root.mkdir(parents=True, exist_ok=True, mode=INHERITING_PRIVATE_MODE)
     content = json.dumps(entry, ensure_ascii=False, allow_nan=False).encode("utf-8")
     if len(content) > _MAX_RECEIPT_BYTES:
         raise ValueError("The result has too many entries to record in analysis history.")

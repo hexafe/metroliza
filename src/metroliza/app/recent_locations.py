@@ -5,6 +5,7 @@ from __future__ import annotations
 import ntpath
 import os
 from pathlib import Path
+import posixpath
 
 
 class RecentLocations:
@@ -30,7 +31,7 @@ class RecentLocations:
         if not isinstance(values, list):
             return []
         result, seen = [], set()
-        path_module = ntpath if self.windows else os.path
+        path_module = ntpath if self.windows else posixpath
         for value in values:
             if not isinstance(value, str) or "\x00" in value or not path_module.isabs(value):
                 continue

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from metroliza.app.diagnostic_supervisor import launch_supervised
+from tests.restricted_process_tmp import tmp_path as tmp_path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHILD = ROOT / "tests" / "fixtures" / "diagnostic_child.py"

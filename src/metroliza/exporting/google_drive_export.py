@@ -39,6 +39,7 @@ from typing import Any
 from metroliza.shared.log_context import build_google_conversion_log_extra, get_operation_logger
 from metroliza.shared.path_checks import path_exists, path_is_file
 from metroliza.shared.runtime_backend_policy import is_frozen_runtime
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 
 GOOGLE_DRIVE_UPLOAD_URL = (
     "https://www.googleapis.com/upload/drive/v3/files"
@@ -171,7 +172,7 @@ class TokenStore:
     def save(self, token_payload: dict[str, Any]) -> None:
         _reject_token_symlink(self.path)
         parent = self.path.parent
-        parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        parent.mkdir(parents=True, exist_ok=True, mode=INHERITING_PRIVATE_MODE)
         _harden_private_directory(parent)
         payload = _persistable_token_payload(token_payload)
         temporary_path = parent / f".{self.path.name}.{os.getpid()}.{time.time_ns()}.tmp"
