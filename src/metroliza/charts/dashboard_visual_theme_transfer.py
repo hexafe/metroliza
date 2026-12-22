@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import tempfile
 from typing import Any
 
 from metroliza.charts.dashboard_visual_options import (
@@ -14,6 +13,7 @@ from metroliza.charts.dashboard_visual_options import (
     normalize_dashboard_visual_settings,
 )
 from metroliza.shared.path_checks import path_is_file
+from metroliza.shared.staging_directories import staging_directory
 from metroliza.shared.sqlite_snapshot import SQLiteSnapshotPublicationError, atomic_publish_no_replace
 
 _FORMAT = "metroliza-dashboard-visual-theme"
@@ -205,7 +205,7 @@ def write_dashboard_visual_theme(path: str | Path, settings: Mapping[str, Any]) 
     raw = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False).encode("utf-8") + b"\n"
     if len(raw) > _MAX_THEME_BYTES:
         raise ValueError("The dashboard visual theme exceeds the 16 KiB limit.")
-    with tempfile.TemporaryDirectory(prefix=".metroliza-theme-", dir=path.parent) as staging:
+    with staging_directory(path.parent, prefix=".metroliza-theme-") as staging:
         temporary = Path(staging) / "theme.json"
         temporary.write_bytes(raw)
         try:

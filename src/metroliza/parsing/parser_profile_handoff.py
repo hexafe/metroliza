@@ -9,7 +9,6 @@ from os import fstat, path as os_path, stat_result
 from pathlib import Path
 import re
 import stat
-from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 
@@ -35,7 +34,8 @@ from metroliza.parsing.llm_plugin_factory import (
     build_llm_microtask_prompts,
 )
 from metroliza.parsing.parser_plugin_contracts import ProbeContext, infer_source_format
-from metroliza.shared.path_checks import path_exists, path_is_dir, path_is_file
+from metroliza.shared.path_checks import iter_tree, path_exists, path_is_dir, path_is_file
+from metroliza.shared.staging_directories import staging_directory
 
 
 @dataclass(frozen=True)
@@ -353,8 +353,8 @@ def _workspace_prompt_files(workspace: Path) -> tuple[str, ...]:
     return tuple(
         sorted(
             path.relative_to(workspace).as_posix()
-            for path in prompts_dir.rglob("*.md")
-            if path_is_file(path)
+            for path in iter_tree(prompts_dir)
+            if path.match("*.md") and path_is_file(path)
         )
     )
 
@@ -764,7 +764,7 @@ def write_profile_generation_receipt(
         "profile_sha256": sha256(content).hexdigest(),
     }
     output = artifacts / f"profile_generation-{uuid4().hex}.json"
-    with TemporaryDirectory(prefix=".profile-receipt-", dir=artifacts) as temporary:
+    with staging_directory(artifacts, prefix=".profile-receipt-") as temporary:
         staged = Path(temporary) / "receipt.json"
         staged.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         staged.replace(output)

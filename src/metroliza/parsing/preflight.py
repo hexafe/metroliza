@@ -32,7 +32,8 @@ from metroliza.reports.db import SQLiteFileBinding, sqlite_readonly_connection_s
 from metroliza.reports.report_metadata_review import ReportMetadataOverride
 from metroliza.reports.report_metadata_profiles import DEFAULT_CMM_PDF_HEADER_BOX_PROFILE
 from metroliza.shared.parse_contracts import ParseRequest, validate_parse_request
-from metroliza.shared.path_checks import path_exists, path_is_dir, path_is_file
+from metroliza.shared.path_checks import iter_tree, path_exists, path_is_dir, path_is_file
+from metroliza.shared.staging_directories import staging_directory
 
 
 _REPORT_EXTENSIONS_BY_SOURCE_FORMAT = {
@@ -284,7 +285,7 @@ def safe_unpack_report_archive(
             raise UnsafeReportArchiveError("Archive destination must be an empty directory.")
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    staging_owner = TemporaryDirectory(prefix=f".{target.name}.extract-", dir=target.parent)
+    staging_owner = staging_directory(target.parent, prefix=f".{target.name}.extract-")
     staging = Path(staging_owner.name)
     try:
         try:
@@ -1048,7 +1049,7 @@ def _report_source_paths(
     if path_is_file(scan_root):
         return (scan_root,)
     if on_walk_error is None:
-        return scan_root.rglob("*")
+        return iter_tree(scan_root)
     return (
         Path(folder) / name
         for folder, _directories, names in os.walk(scan_root, onerror=on_walk_error)

@@ -598,17 +598,13 @@ def test_incomplete_discovery_preserves_history_and_never_infers_missing(tmp_pat
     plan = ImportPlan.all_ready(_request(source, database), review)
     worker = ParseReportsThread(plan)
     if cancel_during_discovery:
-        original = Path.rglob
-
-        def partial_paths(path, pattern):
-            if path != source:
-                yield from original(path, pattern)
-                return
+        def partial_paths(path):
+            assert path == source
             yield reports[0]
             worker.stop_parsing()
             yield reports[1]
 
-        monkeypatch.setattr(Path, "rglob", partial_paths)
+        monkeypatch.setattr("metroliza.parsing.parse_reports_thread.iter_tree", partial_paths)
     else:
         worker.stop_parsing()
     worker.run()

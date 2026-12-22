@@ -80,7 +80,7 @@ from metroliza.parsing.report_batch import (
     _release_report_inspections,
     parse_new_reports,
 )
-from metroliza.shared.path_checks import path_is_file
+from metroliza.shared.path_checks import iter_tree, path_is_file
 
 
 get_parser = report_parser_factory.get_parser
@@ -885,7 +885,7 @@ class ParseReportsThread(MonotonicProgressEmitterMixin, QThread):
                 )
             )
             self._emit_stage_progress('discover_reports', 0.0)
-            candidates = (report_root,) if path_is_file(report_root) else report_root.rglob("*")
+            candidates = (report_root,) if path_is_file(report_root) else iter_tree(report_root)
             for path in candidates:
                 if self.parsing_canceled:
                     break

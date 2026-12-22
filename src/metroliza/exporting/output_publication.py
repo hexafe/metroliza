@@ -7,10 +7,10 @@ import errno
 import os
 from pathlib import Path
 import shutil
-import tempfile
 import time
 
 from metroliza.shared.atomic_file import rename_noreplace as _rename_noreplace
+from metroliza.shared.staging_directories import staging_directory
 
 _WINDOWS = os.name == "nt"
 
@@ -210,7 +210,7 @@ def write_dashboard_safely(writer, *, consents=(), should_cancel=lambda: False, 
 def _dashboard_scratch_directory(target, diagnostic_stage):
     from metroliza.shared.diagnostic_events import ExportFailureStage, observe_export_stage
 
-    scratch = tempfile.TemporaryDirectory(prefix=".metroliza-export-", dir=target.parent)
+    scratch = staging_directory(target.parent, prefix=".metroliza-export-")
     try:
         yield scratch.name
     except BaseException as exc:

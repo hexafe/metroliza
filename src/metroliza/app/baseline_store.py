@@ -34,6 +34,7 @@ from metroliza.analytics.baseline_manifest import (
 from metroliza.shared.exclusive_file_lock import FileLockTimeout, exclusive_file_lock
 from metroliza.shared.local_app_paths import local_metroliza_directory
 from metroliza.shared.path_checks import path_is_dir
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 
 _NAME = re.compile(r"([0-9a-f]{32})-v([1-9][0-9]{0,8})\.json")
 _BASELINE_ID = re.compile(r"[0-9a-f]{32}")
@@ -143,7 +144,7 @@ def _process_lock(root: Path) -> Iterator[None]:
     """Serialise writers in different Metroliza processes that share one baseline folder."""
     with ExitStack() as stack:
         try:
-            root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            root.mkdir(parents=True, exist_ok=True, mode=INHERITING_PRIVATE_MODE)
             stack.enter_context(
                 exclusive_file_lock(root / _LOCK_NAME, timeout_seconds=_LOCK_TIMEOUT_SECONDS)
             )
@@ -163,7 +164,7 @@ def _process_lock(root: Path) -> Iterator[None]:
 def _write_atomic(root: Path, target: Path, content: bytes) -> None:
     temporary = None
     try:
-        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        root.mkdir(parents=True, exist_ok=True, mode=INHERITING_PRIVATE_MODE)
         with tempfile.NamedTemporaryFile(dir=root, prefix=".baseline-", suffix=".tmp", delete=False) as stream:
             temporary = Path(stream.name)
             stream.write(content)

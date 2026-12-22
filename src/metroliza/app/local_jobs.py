@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import sys
-import tempfile
 import time
 from uuid import uuid4
 
@@ -17,6 +16,7 @@ from metroliza.app.local_job_files import (
 from metroliza.app.version import RELEASE_VERSION
 from metroliza.shared.batch_outcomes import BatchItemStatus, BatchStatus, classify_batch
 from metroliza.shared.exclusive_file_lock import FileLockTimeout, exclusive_file_lock
+from metroliza.shared.staging_directories import staging_directory
 
 _LIMIT = 256
 _DONE = {"generated", "skipped"}
@@ -50,7 +50,7 @@ def _initial_state(job):
 def _initialize(job):
     """Publish both files together. Repair only unmistakable, unused legacy state."""
     if not os.path.lexists(job.private):
-        with tempfile.TemporaryDirectory(dir=job.output, prefix=".job-init-") as directory:
+        with staging_directory(job.output, prefix=".job-init-") as directory:
             root = Path(directory)
             write_job_file(root / "queue.json", job_bytes(_initial_state(job)), checkpoint=True)
             write_job_file(root / "control.json", job_bytes({"mode": "enabled"}), checkpoint=True)

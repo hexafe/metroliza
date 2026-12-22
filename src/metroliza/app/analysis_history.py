@@ -34,7 +34,7 @@ from metroliza.app.run_manifest import artifact_manifest
 from metroliza.app.version import RELEASE_VERSION
 from metroliza.exporting.output_publication import publish_output
 from metroliza.shared.local_app_paths import local_metroliza_directory
-from metroliza.shared.path_checks import path_is_dir, path_is_file
+from metroliza.shared.path_checks import iter_tree, path_is_dir, path_is_file
 
 
 _MAX_RECEIPT_BYTES = 2_000_000
@@ -89,7 +89,7 @@ def _asset_files(directory, outputs):
     if not any(path.parent == directory.parent and path.suffix.lower() in {".htm", ".html"}
                for path in outputs):
         raise ValueError("Dashboard resources must be next to the dashboard.")
-    for path in sorted(directory.rglob("*")):
+    for path in sorted(iter_tree(directory)):
         if path.is_symlink():
             raise ValueError("A dashboard resource points outside the result. Run the analysis again.")
         is_plotly_notice = (

@@ -92,7 +92,7 @@ def test_windows_pyinstaller_build_validates_ocr_packaging_inputs():
 
     assert "@('-3.14', '-m', 'venv', $venvDir)" in script_text
     assert "@('-3', '-m', 'venv', $venvDir)" not in script_text
-    assert "sys.version_info[:2] == (3, 11)" in script_text
+    assert "sys.version_info[:2] == (3, 14)" in script_text
     assert "Assert-BuildPythonVersion" in script_text
     assert "[ValidateSet('onefile', 'onedir', 'both')]" in script_text
     assert "[string]$Mode = 'both'" in script_text

@@ -7,10 +7,10 @@ import errno
 import os
 from pathlib import Path
 import stat
-import tempfile
 
 from metroliza.shared.atomic_file import rename_noreplace
 from metroliza.shared.path_checks import path_is_file
+from metroliza.shared.staging_directories import make_staging_directory
 from metroliza.shared.sqlite_paths import SQLiteSnapshotNameError, sqlite_sidecar_path_problem
 
 _SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
@@ -202,12 +202,8 @@ def publish_database_snapshot(
     destination_path.parent.mkdir(parents=True, exist_ok=True)
     _reject_existing_sidecars(destination_path)
 
-    staging_directory = Path(
-        tempfile.mkdtemp(
-            prefix=".metroliza-cache-",
-            suffix=".saving",
-            dir=destination_path.parent,
-        )
+    staging_directory = make_staging_directory(
+        destination_path.parent, prefix=".metroliza-cache-", suffix=".saving"
     )
     staging_path = staging_directory / "snapshot.sqlite"
     try:

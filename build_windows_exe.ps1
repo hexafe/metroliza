@@ -75,7 +75,7 @@ function New-BuildVenv {
 function Assert-BuildPythonVersion {
     Invoke-Checked -Executable $venvPython -Arguments @(
         '-c',
-        'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 11) else 1)'
+        'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 14) else 1)'
     )
 }
 
