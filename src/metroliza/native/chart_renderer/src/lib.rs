@@ -7,7 +7,7 @@ fn call_python_renderer(
     function_name: &str,
     payload: &Bound<'_, PyAny>,
 ) -> PyResult<Py<PyAny>> {
-    let module = PyModule::import_bound(
+    let module = PyModule::import(
         py,
         "metroliza.charts.native_chart_compositor",
     )
@@ -22,7 +22,7 @@ fn call_python_renderer(
         ))
     })?;
     let result = function.call1((payload,))?;
-    Ok(result.into_py(py))
+    Ok(result.unbind())
 }
 
 #[pyfunction]

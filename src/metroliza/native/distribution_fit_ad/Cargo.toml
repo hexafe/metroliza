@@ -9,8 +9,8 @@ name = "_metroliza_distribution_fit_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.21", features = ["extension-module"] }
-numpy = "0.21"
+pyo3 = { version = "0.30", features = ["extension-module"] }
+numpy = "0.30"
 rand = "0.8"
 rand_distr = "0.4"
 statrs = "0.16"

@@ -16,7 +16,7 @@ fn resampled_rows(
 ) -> PyResult<()> {
     let width = group.len();
     let chunk_size = (CHUNK_INDICES / width).max(1);
-    let group = PyArray1::from_slice_bound(rng.py(), group);
+    let group = PyArray1::from_slice(rng.py(), group);
     for start in (0..iterations).step_by(chunk_size) {
         let count = chunk_size.min(iterations - start);
         let indices = rng.call_method1("integers", (0, width, (count, width)))?;
@@ -102,7 +102,7 @@ fn omnibus_estimates(
     }
     if let Some(means) = single_replicate_means {
         // With one replicate NumPy sums the group means along a contiguous axis.
-        let means = PyArray1::from_vec_bound(rng.py(), means);
+        let means = PyArray1::from_vec(rng.py(), means);
         moments[0].grand_mean = means.call_method0("sum")?.extract()?;
     }
     for moment in &mut moments {
@@ -127,7 +127,7 @@ fn omnibus_estimates(
         })?;
     }
     if let Some(terms) = single_replicate_between {
-        let terms = PyArray1::from_vec_bound(rng.py(), terms);
+        let terms = PyArray1::from_vec(rng.py(), terms);
         moments[0].between = terms.call_method0("sum")?.extract()?;
     }
 
@@ -162,7 +162,7 @@ fn cliff_estimates(
     let chunk_size = (CHUNK_INDICES / width).max(1);
     let mut bounds = vec![left.len() as i64; width];
     bounds[left.len()..].fill(right.len() as i64);
-    let bounds = PyArray1::from_vec_bound(rng.py(), bounds);
+    let bounds = PyArray1::from_vec(rng.py(), bounds);
     let mut left_sample = vec![0.0; left.len()];
     let mut right_sample = vec![0.0; right.len()];
     let mut estimates = Vec::with_capacity(iterations);
