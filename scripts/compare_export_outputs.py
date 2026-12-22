@@ -297,8 +297,16 @@ def _import_row_values(row, timestamp_columns):
         if type(value) is not str or not pattern.fullmatch(value):
             raise ValueError(f"invalid import runtime timestamp at {name}: unexpected UTC text format")
         # Regex enforces each writer's exact format; datetime rejects impossible dates/times.
-        datetime.fromisoformat(value.removesuffix("Z"))
+        _require_calendar_time(value.removesuffix("Z"))
     return tuple(value for index, value in enumerate(row) if index not in timestamp_columns)
+
+
+def _require_calendar_time(value):
+    # Since Python 3.14, fromisoformat() reads 24:00 as midnight of the next day.
+    # The writers never produce it.
+    if value[11:13] == "24":
+        raise ValueError("invalid runtime timestamp: hour must be in 0..23")
+    datetime.fromisoformat(value)
 
 
 def _industrial_schema_scope(connection, schema):
@@ -323,7 +331,7 @@ def _industrial_row_values(row, timestamp_columns):
         value = row[index]
         if type(value) is not str or not IMPORT_SQLITE_UTC_TIMESTAMP.fullmatch(value):
             raise ValueError(f"invalid industrial runtime timestamp at {name}: unexpected UTC text format")
-        datetime.fromisoformat(value)
+        _require_calendar_time(value)
     return tuple(value for index, value in enumerate(row) if index not in timestamp_columns)
 
 

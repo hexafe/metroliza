@@ -34,6 +34,8 @@ from metroliza.app.run_manifest import artifact_manifest
 from metroliza.app.version import RELEASE_VERSION
 from metroliza.exporting.output_publication import publish_output
 from metroliza.shared.local_app_paths import local_metroliza_directory
+from metroliza.shared.path_checks import iter_tree, path_is_dir, path_is_file
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 
 
 _MAX_RECEIPT_BYTES = 2_000_000
@@ -88,13 +90,13 @@ def _asset_files(directory, outputs):
     if not any(path.parent == directory.parent and path.suffix.lower() in {".htm", ".html"}
                for path in outputs):
         raise ValueError("Dashboard resources must be next to the dashboard.")
-    for path in sorted(directory.rglob("*")):
+    for path in sorted(iter_tree(directory)):
         if path.is_symlink():
             raise ValueError("A dashboard resource points outside the result. Run the analysis again.")
         is_plotly_notice = (
-            path.name == PLOTLY_NOTICE and path.with_name(PLOTLY_SCRIPT).is_file()
+            path.name == PLOTLY_NOTICE and path_is_file(path.with_name(PLOTLY_SCRIPT))
         )
-        if path.is_file() and (path.suffix.lower() in DASHBOARD_ASSETS or is_plotly_notice):
+        if path_is_file(path) and (path.suffix.lower() in DASHBOARD_ASSETS or is_plotly_notice):
             yield path.relative_to(directory.parent).as_posix(), str(path), _file_stamp(path)
 
 
@@ -102,9 +104,9 @@ def _output_entries(paths):
     values = tuple(dict.fromkeys(Path(path).absolute() for path in paths if path))
     if any(path.is_symlink() for path in values):
         raise ValueError("The result contains a shortcut instead of a published file.")
-    files = [path for path in values if path.is_file() and path.suffix.lower() in OUTPUT_SUFFIXES]
+    files = [path for path in values if path_is_file(path) and path.suffix.lower() in OUTPUT_SUFFIXES]
     entries = [(path.name, str(path), _file_stamp(path)) for path in files]
-    for directory in (path for path in values if path.is_dir()):
+    for directory in (path for path in values if path_is_dir(path)):
         entries.extend(_asset_files(directory, files))
     return files, entries
 
@@ -113,7 +115,7 @@ def _recorded_digests(entries):
     hashes = {}
     for name, raw_path, stamp in entries:
         path = Path(raw_path)
-        if path.is_symlink() or not path.is_file() or _file_stamp(path) != stamp:
+        if path.is_symlink() or not path_is_file(path) or _file_stamp(path) != stamp:
             raise ValueError("An output changed before recording the analysis. Run the analysis again.")
         with path.open("rb") as stream:
             hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -242,7 +244,7 @@ def _receipt_identity(info, content):
 
 def _save_analysis(target, entry):
     root = target.parent
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    root.mkdir(parents=True, exist_ok=True, mode=INHERITING_PRIVATE_MODE)
     content = json.dumps(entry, ensure_ascii=False, allow_nan=False).encode("utf-8")
     if len(content) > _MAX_RECEIPT_BYTES:
         raise ValueError("The result has too many entries to record in analysis history.")
@@ -402,7 +404,7 @@ def analysis_is_stale(receipt, *, cancelled=lambda: False):
         return None if current is None else current != receipt["report_folder_revision"]
     if receipt.get("kind") == "recipe" and source:
         try:
-            if Path(source).is_dir():
+            if path_is_dir(source):
                 return None  # Older folder receipts contain only the parent directory stat.
         except (OSError, TypeError, ValueError):
             return None
@@ -420,7 +422,7 @@ def analysis_is_stale(receipt, *, cancelled=lambda: False):
 def result_still_matches(receipt, path):
     path = Path(path)
     try:
-        if path.is_symlink() or not path.is_file():
+        if path.is_symlink() or not path_is_file(path):
             return False
         stamp = _file_stamp(path)
         return any(raw_path == str(path) and expected == stamp for _, raw_path, expected in receipt["entries"])

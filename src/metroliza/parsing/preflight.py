@@ -32,6 +32,8 @@ from metroliza.reports.db import SQLiteFileBinding, sqlite_readonly_connection_s
 from metroliza.reports.report_metadata_review import ReportMetadataOverride
 from metroliza.reports.report_metadata_profiles import DEFAULT_CMM_PDF_HEADER_BOX_PROFILE
 from metroliza.shared.parse_contracts import ParseRequest, validate_parse_request
+from metroliza.shared.path_checks import iter_tree, path_exists, path_is_dir, path_is_file
+from metroliza.shared.staging_directories import staging_directory
 
 
 _REPORT_EXTENSIONS_BY_SOURCE_FORMAT = {
@@ -277,13 +279,13 @@ def safe_unpack_report_archive(
 
     source = Path(archive_path)
     target = Path(destination)
-    target_preexisted = target.exists()
+    target_preexisted = path_exists(target)
     if target_preexisted:
-        if target.is_symlink() or not target.is_dir() or any(target.iterdir()):
+        if target.is_symlink() or not path_is_dir(target) or any(target.iterdir()):
             raise UnsafeReportArchiveError("Archive destination must be an empty directory.")
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    staging_owner = TemporaryDirectory(prefix=f".{target.name}.extract-", dir=target.parent)
+    staging_owner = staging_directory(target.parent, prefix=f".{target.name}.extract-")
     staging = Path(staging_owner.name)
     try:
         try:
@@ -298,7 +300,7 @@ def safe_unpack_report_archive(
         except (OSError, RuntimeError, tarfile.TarError, zipfile.BadZipFile) as exc:
             raise shutil.ReadError("Archive could not be read safely.") from exc
 
-        if target.exists():
+        if path_exists(target):
             try:
                 target.rmdir()
             except OSError as exc:
@@ -308,7 +310,7 @@ def safe_unpack_report_archive(
         try:
             staging.replace(target)
         except OSError:
-            if target_preexisted and not target.exists():
+            if target_preexisted and not path_exists(target):
                 target.mkdir(parents=True, exist_ok=True)
             raise
     finally:
@@ -901,7 +903,7 @@ def load_existing_report_fingerprints(
     """Read existing source digests without creating or migrating a database."""
 
     path = Path(database_path)
-    if not path.is_file():
+    if not path_is_file(path):
         return frozenset()
 
     try:
@@ -1044,10 +1046,10 @@ def _report_source_paths(
     *,
     on_walk_error: Callable[[OSError], None] | None = None,
 ) -> Iterable[Path]:
-    if scan_root.is_file():
+    if path_is_file(scan_root):
         return (scan_root,)
     if on_walk_error is None:
-        return scan_root.rglob("*")
+        return iter_tree(scan_root)
     return (
         Path(folder) / name
         for folder, _directories, names in os.walk(scan_root, onerror=on_walk_error)
@@ -1139,7 +1141,7 @@ class ParsePreflightService:
         temporary_directory: TemporaryDirectory[str] | None = None
         try:
             scan_root = source
-            if source.is_file() and is_supported_report_archive(source):
+            if path_is_file(source) and is_supported_report_archive(source):
                 temporary_directory = TemporaryDirectory()
                 scan_root = Path(temporary_directory.name)
                 try:
@@ -1271,7 +1273,7 @@ class ParsePreflightService:
         *,
         registry_snapshot: report_parser_factory.RegistrySnapshot | None = None,
     ) -> tuple[list[tuple[Path, str]], list[ParseFilePreflight]]:
-        if not scan_root.exists():
+        if not path_exists(scan_root):
             return [], [_unreadable_entry(scan_root.name or str(scan_root), scan_root, "Source does not exist")]
 
         supported_extensions = supported_report_file_extensions(registry_snapshot=registry_snapshot)
@@ -1290,7 +1292,7 @@ class ParsePreflightService:
         try:
             for path in candidates:
                 if (
-                    (not builtin_only and not path.is_file())
+                    (not builtin_only and not path_is_file(path))
                     or path.suffix.lower() not in supported_extensions
                 ):
                     continue

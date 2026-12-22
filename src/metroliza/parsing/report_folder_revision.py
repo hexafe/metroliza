@@ -8,6 +8,7 @@ import stat
 from time import monotonic
 
 from metroliza.parsing.preflight import supported_report_file_extensions
+from metroliza.shared.file_identity import creation_or_change_ns, volume_and_file
 
 
 _MAX_ENTRIES = 20_000
@@ -55,7 +56,7 @@ def revision_from_preflight(files, outputs=()):
 
 
 def _identity(info):
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return (*volume_and_file(info), info.st_size, info.st_mtime_ns, creation_or_change_ns(info))
 
 
 def _fingerprint(path, byte_budget, interrupted):

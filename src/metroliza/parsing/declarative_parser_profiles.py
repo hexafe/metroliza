@@ -45,6 +45,7 @@ from metroliza.parsing.parser_plugin_validation import (
     ValidationReport,
     validate_plugin_contract,
 )
+from metroliza.shared.path_checks import path_exists, path_is_dir, path_is_file
 
 
 PROFILE_SCHEMA_VERSION = 1
@@ -1172,7 +1173,7 @@ def _replace_profile_generation(
     *,
     current_backup_dir: Path | None,
 ) -> None:
-    target_existed = target_dir.exists()
+    target_existed = path_exists(target_dir)
     try:
         if target_existed:
             if current_backup_dir is None:
@@ -1181,11 +1182,11 @@ def _replace_profile_generation(
             target_dir.replace(current_backup_dir)
         incoming_dir.replace(target_dir)
     except BaseException:
-        if current_backup_dir is not None and current_backup_dir.exists():
-            if target_dir.exists() and not incoming_dir.exists():
+        if current_backup_dir is not None and path_exists(current_backup_dir):
+            if path_exists(target_dir) and not path_exists(incoming_dir):
                 target_dir.replace(incoming_dir)
             current_backup_dir.replace(target_dir)
-        elif not target_existed and target_dir.exists() and not incoming_dir.exists():
+        elif not target_existed and path_exists(target_dir) and not path_exists(incoming_dir):
             target_dir.replace(incoming_dir)
         raise
 
@@ -1204,11 +1205,11 @@ def install_profile(
     if expected_results_ref is None:
         raise ValueError("profile install requires an expected-results CSV")
     expected_results_path = Path(expected_results_ref)
-    if not expected_results_path.is_file():
+    if not path_is_file(expected_results_path):
         raise ValueError(f"expected-results CSV not found: {expected_results_path}")
     if not normalized_sample_paths:
         raise ValueError("profile install requires at least one sample report")
-    missing_samples = [str(path) for path in normalized_sample_paths if not path.is_file()]
+    missing_samples = [str(path) for path in normalized_sample_paths if not path_is_file(path)]
     if missing_samples:
         raise ValueError(f"profile install sample reports not found: {', '.join(missing_samples)}")
 
@@ -1224,7 +1225,7 @@ def install_profile(
     target_dir = approved_profiles_dir(home=home) / plugin_id
     target_profile = target_dir / PROFILE_FILE_NAME
     target_approval = target_dir / APPROVAL_FILE_NAME
-    backup_dir = _new_profile_backup_dir(plugin_id, home=home) if target_dir.exists() else None
+    backup_dir = _new_profile_backup_dir(plugin_id, home=home) if path_exists(target_dir) else None
 
     approval_payload = _approval_payload(
         profile_path=source_profile_path,
@@ -1240,7 +1241,7 @@ def install_profile(
 
     with parser_profile_store_lock(home=home):
         ensure_profile_store_dirs(home=home)
-        backup_dir = _new_profile_backup_dir(plugin_id, home=home) if target_dir.exists() else None
+        backup_dir = _new_profile_backup_dir(plugin_id, home=home) if path_exists(target_dir) else None
         staging_dir = _staged_profile_dir(plugin_id, home=home)
         try:
             _write_staged_profile_generation(
@@ -1254,7 +1255,7 @@ def install_profile(
                 current_backup_dir=backup_dir,
             )
         finally:
-            if staging_dir.exists():
+            if path_exists(staging_dir):
                 shutil.rmtree(staging_dir)
     invalidate_parser_plugin_runtime()
     return ProfileInstallResult(plugin_id, target_dir, target_profile, target_approval, backup_dir, profile_hash)
@@ -1263,7 +1264,7 @@ def install_profile(
 def _approval_matches(
     profile_path: Path, approval_path: Path, *, content: bytes | None = None,
 ) -> tuple[bool, str]:
-    if not approval_path.exists():
+    if not path_exists(approval_path):
         return False, "approval sidecar missing"
     try:
         payload = json.loads(approval_path.read_text(encoding="utf-8"))
@@ -1293,19 +1294,19 @@ def _approval_matches(
 
 def _approved_profile_paths_unlocked(*, home: Path | None = None) -> tuple[Path, ...]:
     root = approved_profiles_dir(home=home)
-    if not root.exists():
+    if not path_exists(root):
         return ()
     paths: list[Path] = []
     for item in sorted(root.iterdir()):
-        if item.is_dir() and (item / PROFILE_FILE_NAME).is_file():
+        if path_is_dir(item) and path_is_file(item / PROFILE_FILE_NAME):
             paths.append(item / PROFILE_FILE_NAME)
-        elif item.is_file() and item.suffix in {".yaml", ".yml"}:
+        elif path_is_file(item) and item.suffix in {".yaml", ".yml"}:
             paths.append(item)
     return tuple(paths)
 
 
 def approved_profile_paths(*, home: Path | None = None) -> tuple[Path, ...]:
-    if not profile_store_root(home=home).exists():
+    if not path_exists(profile_store_root(home=home)):
         return ()
     with parser_profile_store_lock(home=home):
         return _approved_profile_paths_unlocked(home=home)
@@ -1324,7 +1325,7 @@ def _list_profiles_unlocked(*, home: Path | None = None) -> tuple[InstalledProfi
                 InstalledProfile(
                     plugin_id=profile_path.parent.name,
                     profile_path=profile_path,
-                    approval_path=approval_path if approval_path.exists() else None,
+                    approval_path=approval_path if path_exists(approval_path) else None,
                     enabled=False,
                     approved=False,
                     detail=str(exc),
@@ -1336,17 +1337,17 @@ def _list_profiles_unlocked(*, home: Path | None = None) -> tuple[InstalledProfi
             InstalledProfile(
                 plugin_id=plugin_id,
                 profile_path=profile_path,
-                approval_path=approval_path if approval_path.exists() else None,
+                approval_path=approval_path if path_exists(approval_path) else None,
                 enabled=approved and plugin_id not in disabled_ids,
                 approved=approved,
                 detail=detail,
             )
         )
     disabled_root = disabled_profiles_dir(home=home)
-    if disabled_root.exists():
+    if path_exists(disabled_root):
         for item in sorted(disabled_root.iterdir()):
-            profile_path = item / PROFILE_FILE_NAME if item.is_dir() else item
-            if not profile_path.is_file() or profile_path.suffix not in {".yaml", ".yml"}:
+            profile_path = item / PROFILE_FILE_NAME if path_is_dir(item) else item
+            if not path_is_file(profile_path) or profile_path.suffix not in {".yaml", ".yml"}:
                 continue
             approval_path = profile_path.parent / APPROVAL_FILE_NAME
             try:
@@ -1358,7 +1359,7 @@ def _list_profiles_unlocked(*, home: Path | None = None) -> tuple[InstalledProfi
                 InstalledProfile(
                     plugin_id=plugin_id,
                     profile_path=profile_path,
-                    approval_path=approval_path if approval_path.exists() else None,
+                    approval_path=approval_path if path_exists(approval_path) else None,
                     enabled=False,
                     approved=approved,
                     detail="disabled" if approved else f"disabled: {detail}",
@@ -1368,7 +1369,7 @@ def _list_profiles_unlocked(*, home: Path | None = None) -> tuple[InstalledProfi
 
 
 def list_profiles(*, home: Path | None = None) -> tuple[InstalledProfile, ...]:
-    if not profile_store_root(home=home).exists():
+    if not path_exists(profile_store_root(home=home)):
         return ()
     with parser_profile_store_lock(home=home):
         return _list_profiles_unlocked(home=home)
@@ -1380,9 +1381,9 @@ def disable_profile(plugin_id: str, *, home: Path | None = None) -> Path:
         ensure_profile_store_dirs(home=home)
         source_dir = approved_profiles_dir(home=home) / plugin_id
         target_dir = disabled_profiles_dir(home=home) / plugin_id
-        if not source_dir.exists():
+        if not path_exists(source_dir):
             raise FileNotFoundError(f"approved profile not found: {plugin_id}")
-        if target_dir.exists():
+        if path_exists(target_dir):
             shutil.rmtree(target_dir)
         source_dir.replace(target_dir)
     invalidate_parser_plugin_runtime()
@@ -1395,9 +1396,9 @@ def enable_profile(plugin_id: str, *, home: Path | None = None) -> Path:
         ensure_profile_store_dirs(home=home)
         source_dir = disabled_profiles_dir(home=home) / plugin_id
         target_dir = approved_profiles_dir(home=home) / plugin_id
-        if not source_dir.exists():
+        if not path_exists(source_dir):
             raise FileNotFoundError(f"disabled profile not found: {plugin_id}")
-        if target_dir.exists():
+        if path_exists(target_dir):
             raise FileExistsError(f"approved profile already exists: {plugin_id}")
         source_dir.replace(target_dir)
     invalidate_parser_plugin_runtime()
@@ -1474,7 +1475,7 @@ def approved_profile_backups(plugin_id: str, *, home: Path | None = None) -> tup
 def _matching_profile_backups(plugin_id, *, home, include_removed=False):
     result = []
     for path in sorted(profile_backups_dir(home=home).glob(f"{plugin_id}-*"), reverse=True):
-        if path.is_symlink() or not path.is_dir() or "-rollback-current-" in path.name:
+        if path.is_symlink() or not path_is_dir(path) or "-rollback-current-" in path.name:
             continue
         if not include_removed and "-removed-" in path.name:
             continue
@@ -1521,7 +1522,7 @@ def rollback_profile(plugin_id: str, *, backup_name: str | None = None, home: Pa
         target_dir = approved_profiles_dir(home=home) / plugin_id
         current_backup_dir = (
             _new_profile_backup_dir(plugin_id, home=home, label="rollback-current")
-            if target_dir.exists()
+            if path_exists(target_dir)
             else None
         )
         _replace_profile_generation(
@@ -1575,7 +1576,7 @@ def load_approved_profile_parsers(
     *,
     home: Path | None = None,
 ) -> tuple[tuple[str, type], tuple[str, ...]]:
-    if not profile_store_root(home=home).exists():
+    if not path_exists(profile_store_root(home=home)):
         return (), ()
     with parser_profile_store_lock(home=home):
         return _load_approved_profile_parsers_unlocked(home=home)
@@ -1594,7 +1595,7 @@ def _profile_store_signature_unlocked(
             payload = load_profile_payload(profile_path)
             plugin_id = profile_plugin_id(payload) or profile_path.parent.name
             profile_hash = sha256_file(profile_path)
-            approval_hash = sha256_file(approval_path) if approval_path.exists() else "missing"
+            approval_hash = sha256_file(approval_path) if path_exists(approval_path) else "missing"
         except OSError as exc:
             signature.append((profile_path.parent.name, "unreadable", str(exc)))
             continue
@@ -1608,7 +1609,7 @@ def _profile_store_signature_unlocked(
 def profile_store_signature(*, home: Path | None = None) -> tuple[tuple[str, str, str], ...]:
     """Return checksum metadata for one complete approved profile generation."""
 
-    if not profile_store_root(home=home).exists():
+    if not path_exists(profile_store_root(home=home)):
         return ()
     with parser_profile_store_lock(home=home):
         return _profile_store_signature_unlocked(home=home)

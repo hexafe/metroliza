@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$PythonVersion = '3.11',
+    [string]$PythonVersion = '3.14',
     [string]$VenvDir = '.venv',
     [switch]$Clean,
     [switch]$WithDev,
@@ -166,7 +166,7 @@ function New-ProjectVenv {
 
     $python = Get-Command python -ErrorAction SilentlyContinue
     if (-not $python) {
-        throw 'Python was not found on PATH. Install Python 3.11+ or the Python launcher for Windows, then rerun this script.'
+        throw 'Python was not found on PATH. Install Python 3.14 or the Python launcher for Windows, then rerun this script.'
     }
 
     Invoke-Checked -Executable 'python' -Arguments @('-m', 'venv', $venvPath)

@@ -39,6 +39,7 @@ from metroliza.reports.report_schema import (
     ensure_report_schema,
     upsert_report_parse_state,
 )
+from metroliza.shared.path_checks import path_is_file
 
 
 SEMANTIC_DUPLICATE_WARNING_CODE = "semantic_duplicate_identity_hash_detected"
@@ -183,7 +184,7 @@ class ReportEnrichmentApproval:
     def validate_entry(self, database: str, connection=None) -> None:
         """Reject before opening a missing destination or taking caller ownership."""
         self.validate_connection(connection)
-        if connection is None and not Path(database).is_file():
+        if connection is None and not path_is_file(database):
             raise ValueError("Guarded enrichment requires an existing destination")
         self.verify_live()
 
@@ -520,7 +521,7 @@ class ReportRepository:
             if is_unopened_import_database_absent(self.connection):
                 return False
             return is_report_schema_ready_cached(self.connection)
-        if Path(self.database).is_file():
+        if path_is_file(self.database):
             try:
                 with sqlite_readonly_connection_scope(self.database) as connection:
                     return is_report_schema_ready(connection)
@@ -545,7 +546,7 @@ class ReportRepository:
         discovered_at: str | None = None,
     ) -> _SourceFileObservation:
         path = Path(source_path).resolve()
-        stat_result = path.stat() if path.is_file() else None
+        stat_result = path.stat() if path_is_file(path) else None
         modified_at = (
             datetime.fromtimestamp(stat_result.st_mtime, timezone.utc)
             .replace(microsecond=0)
@@ -659,7 +660,7 @@ class ReportRepository:
         path = Path(source_path).resolve()
         digest = sha256 or (
             compute_sha256(path)
-            if path.is_file()
+            if path_is_file(path)
             else hashlib.sha256(str(path).encode("utf-8")).hexdigest()
         )
         observation = self._source_file_observation(
@@ -2209,7 +2210,7 @@ def source_path_exists(path: str | Path) -> bool:
     """Return True when a source path exists and is a regular file."""
 
     try:
-        return Path(path).is_file()
+        return path_is_file(path)
     except (OSError, ValueError):
         return False
 

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from metroliza.reports.report_repository import compute_sha256
+from metroliza.shared.path_checks import path_is_file
 
 
 def _mapping_value(mapping, *keys):
@@ -58,7 +59,7 @@ def build_parser_fingerprint(report_parser):
         file_name = _get_attr(report_parser, "file_name", "pdf_file_name")
         source_path = Path(str(file_path)) / str(file_name) if file_path and file_name else None
 
-    if source_path is not None and Path(source_path).is_file():
+    if source_path is not None and path_is_file(source_path):
         return f"sha256:{compute_sha256(source_path)}"
 
     return "unresolved"

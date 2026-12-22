@@ -22,20 +22,20 @@ The current RC source roles and qualification state are recorded in
 
 ## Setup
 
-Create the development environment with CPython 3.11, the line tracked in
+Create the development environment with CPython 3.14, the line tracked in
 [`.python-version`](.python-version).
 
 ```bash
-python3.11 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
 ```
 
-On Windows PowerShell, create the environment with `py -3.11 -m venv .venv` and
+On Windows PowerShell, create the environment with `py -3.14 -m venv .venv` and
 activate it with `.\.venv\Scripts\Activate.ps1` before running the two pip commands.
 The [Windows runtime setup](README.md#windows-runtime-setup-and-ocr-diagnostics)
-also defaults to Python 3.11 for a new environment.
+also defaults to Python 3.14 for a new environment.
 
 Dependency files are split by purpose:
 
@@ -55,19 +55,19 @@ describes the wheel build and runtime fallback checks.
 
 ### Pinned Linux reference environment
 
-The [reference lock](requirements-linux-py311.lock) resolves the runtime, development,
-and build requirements for CPython 3.11.16 on Linux x86-64 with glibc 2.34 or newer.
+The [reference lock](requirements-linux-py314.lock) resolves the runtime, development,
+and build requirements for CPython 3.14.11 on Linux x86-64 with glibc 2.34 or newer.
 It pins resolved Python package versions and the existing Git commits, including
 Google Sheets sign-in via the build requirements. Optional OCR, anomaly detection,
 and Windows acceptance dependencies use their own manifests.
 
 To reproduce the reference dependency versions, create a fresh virtual environment
-with CPython 3.11.16 and use uv 0.12.5:
+with CPython 3.14.11 and use uv 0.12.5:
 
 ```bash
-python3.11 -m venv .venv
+python3.14 -m venv .venv
 uv --no-config pip sync --strict --python .venv/bin/python \
-  --default-index https://pypi.org/simple requirements-linux-py311.lock
+  --default-index https://pypi.org/simple requirements-linux-py314.lock
 uv --no-config pip check --python .venv/bin/python
 .venv/bin/python metroliza.py
 .venv/bin/python -m pytest -q
@@ -78,13 +78,13 @@ versions and Git commits. Platform wheels and isolated build dependencies follow
 the package metadata and can vary by platform.
 
 When a direct runtime, development or build pin is added, removed or changed,
-regenerate the reference lock with uv 0.12.5 and a CPython 3.11.16 interpreter:
+regenerate the reference lock with uv 0.12.5 and a CPython 3.14.11 interpreter:
 
 ```bash
 uv --no-config pip compile requirements-dev.txt requirements-build.txt \
-  --python .venv/bin/python --python-version 3.11.16 --no-python-downloads \
+  --python .venv/bin/python --python-version 3.14.11 --no-python-downloads \
   --python-platform x86_64-manylinux_2_34 --default-index https://pypi.org/simple \
-  --no-header --output-file requirements-linux-py311.lock
+  --no-header --output-file requirements-linux-py314.lock
 ```
 
 Repeat the sync, dependency check, startup and affected tests in a fresh environment.

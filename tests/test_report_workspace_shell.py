@@ -19,6 +19,7 @@ from PyQt6.QtGui import QAction, QKeySequence, QPalette, QShortcut
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton, QVBoxLayout
 
+from metroliza.shared.file_identity import volume_and_file
 from metroliza.ui.main_window import MainWindow
 from metroliza.ui.shortcuts import plain_text
 from metroliza.ui.ui_preferences import UiPreferences
@@ -2066,9 +2067,9 @@ def test_workspace_menu_relinks_foreign_absolute_database_in_a_copied_folder(win
 
     # A native path with the recorded identity still needs its contents checked.
     monkeypatch.setattr(window._workspace_files(), "_changed_input_choice", lambda _issue: "locate")
-    different_stat = different.stat()
+    different_device, different_inode = volume_and_file(different.stat())
     wire["state"]["database"] = {
-        **saved_database, "path": str(different), "device": different_stat.st_dev, "inode": different_stat.st_ino,
+        **saved_database, "path": str(different), "device": different_device, "inode": different_inode,
     }
     copied_document.write_text(json.dumps(wire), encoding="utf-8")
     open_with("")

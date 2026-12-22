@@ -214,14 +214,14 @@ def test_cleanup_error_preserves_failure_before_publication(source, monkeypatch,
 
 def test_inaccessible_source_reports_the_source_problem(source, monkeypatch, capsys):
     output = source.with_name("unpublished.json")
-    is_file = Path.is_file
+    is_file = legacy_bom_export.path_is_file
 
     def inaccessible(path):
         if path == source:
             raise PermissionError(str(path))
         return is_file(path)
 
-    monkeypatch.setattr(Path, "is_file", inaccessible)
+    monkeypatch.setattr(legacy_bom_export, "path_is_file", inaccessible)
 
     assert legacy_bom_export.main([str(source), str(output)]) == 2
 
@@ -298,7 +298,7 @@ def test_source_changed_to_symlink_loop_has_safe_diagnostic(source, monkeypatch,
     except (NotImplementedError, OSError):
         pytest.skip("Symbolic link creation is unavailable")
     output = source.with_name("unpublished.json")
-    is_file = Path.is_file
+    is_file = legacy_bom_export.path_is_file
 
     def change_source_after_probe(path):
         result = is_file(path)
@@ -308,7 +308,7 @@ def test_source_changed_to_symlink_loop_has_safe_diagnostic(source, monkeypatch,
             selected.symlink_to(selected.name)
         return result
 
-    monkeypatch.setattr(Path, "is_file", change_source_after_probe)
+    monkeypatch.setattr(legacy_bom_export, "path_is_file", change_source_after_probe)
 
     assert legacy_bom_export.main([str(selected), str(output)]) == 2
 

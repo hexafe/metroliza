@@ -17,6 +17,7 @@ import pytest
 from metroliza.shared import diagnostic_runtime_audit as audit
 from scripts import qualify_windows_diagnostics as qualification
 from scripts.windows_owned_process_probe import OwnedProcessProbe, RuntimeEvidence, verified_runtime_order
+from tests.restricted_process_tmp import tmp_path as tmp_path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -636,14 +637,18 @@ def test_runtime_cleanup_uses_full_metadata_when_directory_cache_has_no_link_cou
                 ))
             yield iter(cached)
 
-    monkeypatch.setattr(os, "scandir", windows_directory_cache)
-    if hardlink:
-        before = protected.read_bytes()
-        with pytest.raises(qualification.QualificationFailure):
+    before = protected.read_bytes() if hardlink else None
+    # Restore scandir before the temporary folder is removed.
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", windows_directory_cache)
+        if hardlink:
+            with pytest.raises(qualification.QualificationFailure):
+                evidence._remove_journal()
+        else:
             evidence._remove_journal()
+    if hardlink:
         assert protected.read_bytes() == before and evidence.root.is_dir()
     else:
-        evidence._remove_journal()
         assert not evidence.root.exists()
 
 

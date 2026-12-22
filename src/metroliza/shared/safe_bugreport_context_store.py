@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from metroliza.shared import diagnostic_store
+from metroliza.shared.path_checks import path_exists
 from metroliza.shared.safe_bugreport_context import (
     MAX_CONTEXT_BYTES, SafeBugReportContextSnapshot, context_payload,
     parse_context_payload, reject_duplicate_keys,
@@ -17,7 +18,7 @@ CONTEXT_FILE_NAME = "context.json"
 
 def load_context_locked(root: Path) -> SafeBugReportContextSnapshot:
     path = root / CONTEXT_FILE_NAME
-    if not path.exists():
+    if not path_exists(path):
         return SafeBugReportContextSnapshot(snapshot_state="missing")
     data = diagnostic_store._safe_file_bytes(path, MAX_CONTEXT_BYTES)
     payload = json.loads(data.decode("ascii"), object_pairs_hook=reject_duplicate_keys)
@@ -38,7 +39,7 @@ def save_context_locked(root: Path, snapshot: SafeBugReportContextSnapshot) -> b
         if len(data) > MAX_CONTEXT_BYTES:
             return False
         path = root / CONTEXT_FILE_NAME
-        if path.exists():
+        if path_exists(path):
             diagnostic_store._safe_file_bytes(path, MAX_CONTEXT_BYTES)
         stage = diagnostic_store._write_stage(root, data)
         os.replace(stage, path)

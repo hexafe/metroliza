@@ -10,6 +10,7 @@ from metroliza.app.bundle_resources import (
     OUTPUT_SUFFIXES, PLOTLY_NOTICE, PLOTLY_SCRIPT, check_for_credentials, inspect_file,
     validate_member_names,
 )
+from metroliza.shared.path_checks import path_is_file
 
 
 INDEX = "metroliza-results.json"
@@ -37,7 +38,7 @@ class BundleFile:
     def check(self):
         from metroliza.reports.db import file_stat_stamp
 
-        if (self.path.is_symlink() or not self.path.is_file()
+        if (self.path.is_symlink() or not path_is_file(self.path)
                 or tuple(file_stat_stamp(self.path)) != self.stamp):
             raise ValueError(_CHANGED)
 
@@ -114,7 +115,7 @@ def _check_source(receipt, file):
         return
     stamp = receipt.get("source_stamp")
     same_input = stamp and stamp[0] and tuple(stamp[0][:2]) == file.stamp[:2]
-    if same_input or (Path(source).is_file() and file.path.samefile(source)):
+    if same_input or (path_is_file(source) and file.path.samefile(source)):
         raise ValueError("A source measurement file cannot be shared as an output or sanitized extract.")
 
 
@@ -172,7 +173,7 @@ def _selected_extract(receipt, path):
     from metroliza.reports.db import file_stat_stamp
 
     path = Path(path).absolute()
-    if path.suffix.lower() != ".csv" or not path.is_file() or path.is_symlink():
+    if path.suffix.lower() != ".csv" or not path_is_file(path) or path.is_symlink():
         raise ValueError("Choose a separate, sanitized UTF-8 CSV file.")
     stamp = tuple(file_stat_stamp(path))
     file = BundleFile(EXTRACT, path, stamp, "")

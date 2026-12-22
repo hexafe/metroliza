@@ -2,14 +2,14 @@
 from __future__ import annotations
 
 import ctypes
-from importlib.metadata import version
 import json
 import os
 from pathlib import Path
+import platform
 import runpy
 import sys
 
-counts = {"cmd_ver": 0, "platform_ver": 0, "setuptools_windows_support": 0, "other": 0}
+counts = {"cmd_ver": 0, "platform_ver": 0, "other": 0}
 
 
 def observe(event, arguments):
@@ -35,8 +35,6 @@ def observe(event, arguments):
         pair = (frame.f_globals.get("__name__"), frame.f_code.co_name)
         if pair == ("platform", "_syscmd_ver"):
             counts["platform_ver"] += 1
-        if pair == ("setuptools.windows_support", "windows_only"):
-            counts["setuptools_windows_support"] += 1
         frame = frame.f_back
 
 
@@ -47,10 +45,11 @@ def main():
         "corrected": root / "packaging/hooks/windows/rthooks/metroliza_rth_setuptools.py",
     }
     hook = hooks[os.environ["METROLIZA_TEST_SETUPTOOLS_HOOK"]]
-    result = {"status": "failed", "audit": counts, "shim": False,
-              "setuptools_65_5": version("setuptools") == "65.5.0"}
+    result = {"status": "failed", "audit": counts, "shim": False}
     sys.addaudithook(observe)
     try:
+        # Without WMI, Python 3.12+ falls back to the shell query that this control counts.
+        platform._wmi = None
         runpy.run_path(str(hook))
         import _distutils_hack
 

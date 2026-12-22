@@ -9,6 +9,8 @@ import re
 import tempfile
 from typing import TYPE_CHECKING
 
+from metroliza.shared.path_checks import path_is_file
+
 if TYPE_CHECKING:
     from metroliza.reports.report_grouping_rules import ReportGroupingSource
 
@@ -169,7 +171,7 @@ def read_preset_source(profile, database, filter_query, columns):
                 return ExportPresetPreview(grouping=preview_column_grouping(columns, source, sort_columns=sort))
             raise ValueError("Select a Reports database first.")
         # A chart-only profile can be configured before choosing an input.
-        if database and Path(database).is_file():
+        if database and path_is_file(database):
             with sqlite_readonly_connection_scope(str(database), timeout_s=0.10) as connection:
                 require_export_columns(connection, filter_query, sort)
     except (OSError, sqlite3.Error, ValueError) as exc:

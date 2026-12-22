@@ -14,6 +14,8 @@ import tempfile
 from typing import IO, Never
 
 from metroliza.reports.db import sqlite_readonly_connection_scope
+from metroliza.shared.path_checks import path_is_file
+from metroliza.shared.staging_directories import staging_directory
 from metroliza.shared.sqlite_snapshot import (
     SQLiteSnapshotPublicationError,
     atomic_publish_no_replace,
@@ -81,7 +83,7 @@ def _export(source: Path, output: Path) -> None:
         raise FileExistsError
     try:
         source = source.absolute()
-        if not source.is_file():
+        if not path_is_file(source):
             raise LegacyBomExportError("Choose an existing legacy BOM database file.")
         source = source.resolve(strict=True)
     except (OSError, RuntimeError) as exc:
@@ -89,7 +91,7 @@ def _export(source: Path, output: Path) -> None:
             "Could not access the database. Check the source path and permissions."
         ) from exc
 
-    scratch = tempfile.TemporaryDirectory(prefix=".metroliza-bom-", dir=output.parent)
+    scratch = staging_directory(output.parent, prefix=".metroliza-bom-")
     try:
         # Keep the stage on the destination filesystem, with private file permissions.
         with tempfile.NamedTemporaryFile(

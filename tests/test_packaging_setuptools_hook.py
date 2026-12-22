@@ -12,6 +12,8 @@ import types
 
 import pytest
 
+from tests.restricted_process_tmp import tmp_path as tmp_path
+
 ROOT = Path(__file__).resolve().parents[1]
 HOOK_ROOT = ROOT / "packaging/hooks/windows"
 HOOK = HOOK_ROOT / "rthooks/metroliza_rth_setuptools.py"
@@ -158,8 +160,8 @@ def test_native_hook_version_shell_counterfactual(tmp_path, monkeypatch, mode):
     finally:
         qualification._close_owned_processes(owned, terminate=not complete)
     count = 1 if mode == "original" else 0
-    assert receipt == {"status": "passed", "shim": True, "setuptools_65_5": True, "audit": {
-        "cmd_ver": count, "platform_ver": count, "setuptools_windows_support": count, "other": 0,
+    assert receipt == {"status": "passed", "shim": True, "audit": {
+        "cmd_ver": count, "platform_ver": count, "other": 0,
     }}
     expected_roles = ["package_application"] + (["system_cmd", "system_conhost"] if mode == "original" else [])
     assert assigned == len(expected_roles)

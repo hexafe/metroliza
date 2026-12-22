@@ -67,7 +67,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "f604f045076d129a3248f6164497c1e1312834a023f046788e902a283ea65533",
+      "fingerprint": "12ef2f37fa49961c984a58665fe08204ae2b34135f6cdd8060ff27d8f09c4594",
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_data_thread.py",
       "owner": "Security review",
@@ -76,7 +76,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "c0d08d9fcb9fb3418e9f9577249f85431d8feadfd51b9a82bf9f830635e83690",
+      "fingerprint": "904e75cc70256ddb734e368c97198e32598fcd2041de13393eb6ab3f5025d069",
       "test_id": "B608",
       "path": "src/metroliza/exporting/export_data_thread.py",
       "owner": "Security review",
@@ -166,7 +166,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "1abc449ffa04bd0b41a12d7878f89c979ca29bf6eaf8e7ebe19c7abdd84e945a",
+      "fingerprint": "c495c350cb67d3799a0081916a54cc81d21a0b46a3da5834380ad6d4e57802d6",
       "test_id": "B608",
       "path": "src/metroliza/industrial/anomaly/model_registry.py",
       "owner": "Security review",
@@ -697,7 +697,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "fd825e89b4bce2aa8bd5e1b6c5df3275666a432e27cfd2b846155c4bdbeace69",
+      "fingerprint": "290a63f5047c5990635498237a9f34e824ddf55b266fd4fb2d57a50ab398e69c",
       "test_id": "B608",
       "path": "src/metroliza/reports/db.py",
       "owner": "Security review",
@@ -1003,7 +1003,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "1c52c0b3c492233d9fce7af7072f692bccbd50a6bffe13c3fd39f7f59404f853",
+      "fingerprint": "5389ff4f377624128ed9775d605407e47e56cb78e0c5dc3f77d88cf6b23a30be",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1012,7 +1012,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "cf559a49b8abbed1cc9b61d34106b678c149ed5fe86a57b63da9a4d7ce969712",
+      "fingerprint": "81ac7c27509bcbb2df21e3665b652ca6e6d56787217977b854916a79a5b1f2e9",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1021,7 +1021,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "c9406815f374dc263ff0a64a26b07ddfa2c972c9033627788399eb1dc2855e05",
+      "fingerprint": "de9fa297ee7607cab90550747050b8622545345974e5a56400082285af6e5f85",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1030,7 +1030,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "3c9a3044e567f496d043e78bc93bb1c51e4e9ac7470c5b770a9e8d04f1c0b5c4",
+      "fingerprint": "514ec077fe4f8693f958d9ed5a02c2347adba622a896d18506b1083c820379de",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1039,7 +1039,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "ade480c9bfaaceca1122a8eae4dbe6c13db0ae9110227ffacae4bc9a191ca505",
+      "fingerprint": "88ba30068b37da99f0faadfe5f65c042d81dfa122cea1264e856107fc6c5951e",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1048,7 +1048,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "cbefd0721b3c48db91729a4a905f4580f6c34961d61afe2968d35b5a95110c3f",
+      "fingerprint": "2f0ddb0b84c99034ae2f67c9c5ac8eee64cefab08ee420c336a4088bc90e21fb",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1057,7 +1057,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "b77c0b08c83adf1651e949408656abdeaa27cfe4f76dc86d98d6b562017b409f",
+      "fingerprint": "7d2aadb2850eed7da7450cb54bab8d0a969ec5ee6d0f892ee85a0d39bea60de4",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1066,7 +1066,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "a2dab6ff8c4745163be9aaeeb95ce78cf2fac38cf4de31022e6f1f778460b912",
+      "fingerprint": "a70d7f074fa95eceaaba0a0f53421ae8c33a80dacdf962921897e4ed768ca9b4",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1075,7 +1075,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "ea57888288871234c41376d26e45ed2e5205c172828db6c45448c7588d80382f",
+      "fingerprint": "5c2aebbfd9c89f73fd05476806ca799e0ec3c85d2b55efee33e3c51131e035ed",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1084,7 +1084,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "7a1d7cfa8fae5f32aa5dfbe0832e68969564de72c90bfe5b651fdd621e412837",
+      "fingerprint": "7a55624dee35093b9969341836da5b28789d669c1b10cbe6196d1a4fdab0a754",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1093,7 +1093,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "b97db0e848163a06b7456265770fbbaa18565ea8c250201f4c4a0c9a2a5d9947",
+      "fingerprint": "7f6d96ec10e07d022471ce032aa6ebb4b62f3643bfddc5e4f0d3351a349e15e8",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1102,7 +1102,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "7b6a77f99bb1c94a26786cb48a737d9711982dc34725ea1b7909816ff80340e4",
+      "fingerprint": "444b7b21540d2f88a5f8fd1d2c49f81970bcb0f2bb6a8deb45169ecdfd1ef992",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1111,7 +1111,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "896e76ed035411860cea789e0ebd764edf2c8ac01488527a72534cd2a2172810",
+      "fingerprint": "c064ce65f52b8bffda0fe2f8e81e0635ce77ca3c65958fc31a3185c110066f82",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1120,7 +1120,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "42334bbf304351d29f1438050e6c7c6ef3153de4b029eb30926b46d147b02a6f",
+      "fingerprint": "d372e1aeadb2ceb6980fa0a1228ef9b91a1b461813dfa2806373ea7564ea96b1",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1129,7 +1129,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "1acb090b67cc461036921aa0fc282b721af09d5e2f5a1ac0bf27cc96d33028bd",
+      "fingerprint": "f99d2db3d0765d30029dd19039aa540a7099747862e5cb9ec68fbdbd1e6ece6d",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1138,7 +1138,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "a85d4c7192b9da50a7ba9949c08fcca9b89146dbabc3f9e97a328356f8b78c40",
+      "fingerprint": "cda92db982f48ff3ab918e8c7d680a8bb5ffa5863c11528429b91f9ca4a41c5f",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1147,7 +1147,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "9c3b85ea6e353a77752f285ef111f9fa6238e122d510915281db2216d39e4485",
+      "fingerprint": "339282eed3bccf23c21efe5aafb4ed4a19f66525ea24d37e7901e786b792ec08",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1156,7 +1156,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "68142a04663f2a1b363c92e40bf91545ba644a82b26ef6b70400ee117312336b",
+      "fingerprint": "565acfc836fe297693883de9d16bf95d7c17057af8572cc3edf0178a5dc89cde",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1165,7 +1165,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "bb5ec98822c8a92dd1f912cb7076ba6ae2f10d6ea3742c5825d06cbf925b35da",
+      "fingerprint": "bcff3fea9062ba36d2a58a13e6aa7687a13e70a987dc137b7903b24e3d36fe5d",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1174,7 +1174,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "d15b83f49ad8d05e5a5d1e880456e4faaa1f32202a03efb654283121e724b5d8",
+      "fingerprint": "cdd704a8ac5239b6d0da88762d4efb71cb065e29d47f0ba3b578f8555c9e8bfb",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1183,7 +1183,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "17aaf200d6a0f6fa7dcbf25d8ef015dd5e0c865b3e9a3d4826e27c75ce77afc6",
+      "fingerprint": "251df75f311cf368f62ad855628b90d65ba3fb7df40dc1fd7ca649b0bae5a5cf",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1192,7 +1192,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "b3c2e2477eb9fa74766e4502525e244cd0046e6cbfc9ca6e7d57d269882ef9bf",
+      "fingerprint": "b16bf225326183c8ff744b99ca47ac7c9b6ae77704639d7d9ac3486bd17dfac3",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1201,7 +1201,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "b7fed1e8683e51440f9aaa8b1d325df277af685ed9b54b2c02fc786b47d2c4f4",
+      "fingerprint": "7191db3089c8f362933deeb93f5953ab10352dc7f35dd3ad8250c8217d37e29f",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1210,7 +1210,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "65ef02b1f013ac87c1f8fc47424d526215d315d12585d2bba9b07fed5a4383e1",
+      "fingerprint": "e4ca429fb5bf6d654576c5ab78e85f3c8d8abf072eab86d5103f6279368e22e3",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1219,7 +1219,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "12012179381d3e189baf74472771a93ea04b6ba714d7a139c45d7f6f11381e19",
+      "fingerprint": "3695576aebea93076ff06cd3eaad73fb10bd5366d88176599baebd95d8229949",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1228,7 +1228,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "1b7fc6d6e450d2914bfe6b208c683694d30fb3df4b69c8d15b27ff5f9af1007c",
+      "fingerprint": "101817b664c5a82506458b060b4d9ec9d4b5c7f685584a39a49aee205a7041b1",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1237,7 +1237,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "0d946f6a558847e5b89142785f481992f46751fa39d1be1d597be2c0f1ffd928",
+      "fingerprint": "e8bf26d89ebdd375541a6be735ad24a7b742da4e9f2589a3d7d3fd9b283a7cf6",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1246,7 +1246,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "44861ace818560781cd28d6afcd22e03a9f40b098e4d1ac858db183978f9429c",
+      "fingerprint": "b91adc58a8be5b73d04e4ea80e2334df86d1915953b6c616feac91aeaa8a6af6",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1255,7 +1255,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "8c516c29ed96c9451bb70bff0eabdf52775a692457b418b5e34670c810fbb8ab",
+      "fingerprint": "860ef2cc0f3017e5709f2ea0d5af969d0158859eaccd96e9c37f234588b68775",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1426,7 +1426,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "ad6cc3843e51e90927f2c52df6f57f8d386674650d4257e9664f28389dc3967c",
+      "fingerprint": "7b369237f5651341c49d39f13f6eab83ea8112795ef165d8c95434727bd8bd8d",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1435,7 +1435,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "546541d58882468472138d587933be518f9c26df44da91534eb75202e23d9360",
+      "fingerprint": "a74e6e39f88fcba9c2569aeaf806ef70a1958e78634424e11aab70ceabd2dfa2",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1444,7 +1444,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "30b5beb5a4134607b0d9faba4e03506a122616eca3012475294072f1df89a3c1",
+      "fingerprint": "b8ea40c6c4bc3171aa84129880e3a09efaf203f09b82f1ee28c4bdfddfed58d8",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",
@@ -1453,7 +1453,7 @@
     },
     {
       "repository": "metroliza",
-      "fingerprint": "e99c9319d279eb8f7107a6ac2465c7d5049b0908f20358e220c75b2bc2b9dc09",
+      "fingerprint": "de478919bbc8a07dc0a31d771b54106e76ea353e6ceb473a33ee2e4d98576a8e",
       "test_id": "B608",
       "path": "src/metroliza/tabular/tabular_analytics_service.py",
       "owner": "Security review",

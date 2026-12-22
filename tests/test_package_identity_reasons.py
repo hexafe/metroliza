@@ -123,7 +123,7 @@ def test_missing_component_names_the_file(root, component):
 def test_missing_parent_directory_of_a_component_is_component_missing(root):
     shutil.rmtree(root / "_internal")
     identity = inspect_package(root)
-    assert (identity.reason, identity.component) == ("component_missing", "_internal/python311.dll")
+    assert (identity.reason, identity.component) == ("component_missing", "_internal/python314.dll")
 
 
 @pytest.mark.parametrize("component", COMPONENTS)
@@ -203,14 +203,14 @@ def test_unreadable_component_is_reported_as_such(root, monkeypatch):
     real_open = os.open
 
     def deny(path, *args, **kwargs):
-        if os.fspath(path).endswith("python311.dll"):
+        if os.fspath(path).endswith("python314.dll"):
             raise PermissionError(13, "denied")
         return real_open(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "open", deny)
     identity = inspect_package(root)
     assert (identity.valid, identity.reason, identity.component) == (
-        False, "component_unreadable", "_internal/python311.dll")
+        False, "component_unreadable", "_internal/python314.dll")
 
 
 def test_component_changing_while_it_is_hashed_is_component_unreadable(root, monkeypatch):
@@ -277,8 +277,8 @@ NOTICES = [
     ("component_missing", "metroliza_ocr_worker.exe",
      "brakuje pliku metroliza_ocr_worker.exe (mógł go usunąć program antywirusowy albo "
      "kopiowanie zostało przerwane)"),
-    ("component_modified", "_internal/python311.dll",
-     "plik python311.dll jest zmieniony lub uszkodzony"),
+    ("component_modified", "_internal/python314.dll",
+     "plik python314.dll jest zmieniony lub uszkodzony"),
     ("component_unsafe", "_internal/base_library.zip",
      "plik base_library.zip jest dowiązaniem symbolicznym lub twardym albo leży w folderze "
      "będącym dowiązaniem"),
@@ -311,7 +311,7 @@ def test_notice_never_echoes_a_name_outside_the_fixed_list(component):
 def test_identity_code_is_path_free_and_allowlisted():
     code = package.identity_code
     assert code(package.PackageIdentity(False, "component_modified", component=COMPONENTS[2])) == (
-        "component_modified:python311.dll")
+        "component_modified:python314.dll")
     assert code(package.PackageIdentity(False, "manifest_missing", component=MANIFEST_NAME)) == (
         "manifest_missing:supervision_manifest.json")
     assert code(package.PackageIdentity(False, "weird reason with C:\\path", component="C:\\x")) == (
@@ -354,7 +354,7 @@ def _damage(root, kind):
 
 @pytest.mark.parametrize("kind,expected", [
     ("component_missing", "brakuje pliku metroliza_ocr_worker.exe"),
-    ("component_modified", "plik python311.dll jest zmieniony lub uszkodzony"),
+    ("component_modified", "plik python314.dll jest zmieniony lub uszkodzony"),
     ("manifest_missing", "brakuje opisu pakietu (supervision_manifest.json)"),
     ("manifest_invalid", "opis pakietu (supervision_manifest.json) jest uszkodzony"),
     ("provenance_mismatch", "pliki pochodzą z różnych wersji Metroliza"),
@@ -386,7 +386,7 @@ def test_supervisor_exits_75_without_a_notice_when_native_repair_is_available(
     assert launcher.main() == 1
     plain = list(persisted)
     initial = capsys.readouterr()
-    assert "plik python311.dll jest zmieniony lub uszkodzony" in initial.err
+    assert "plik python314.dll jest zmieniony lub uszkodzony" in initial.err
     assert initial.err.rstrip().endswith(ACTION) and initial.out == ""
     persisted.clear()
     monkeypatch.setenv("METROLIZA_RUNTIME_REPAIR_AVAILABLE", "1")
@@ -473,7 +473,7 @@ def test_ocr_worker_launch_accepts_only_a_verified_package(ocr, root):
 
 @pytest.mark.parametrize("kind,code", [
     ("component_missing", "ocr_package_identity_failed:component_missing:metroliza_ocr_worker.exe"),
-    ("component_modified", "ocr_package_identity_failed:component_modified:python311.dll"),
+    ("component_modified", "ocr_package_identity_failed:component_modified:python314.dll"),
     ("manifest_missing", "ocr_package_identity_failed:manifest_missing:supervision_manifest.json"),
     ("provenance_mismatch",
      "ocr_package_identity_failed:provenance_mismatch:build_provenance.json"),
@@ -561,7 +561,7 @@ def test_portable_envelope_names_the_damaged_file(portable, root, monkeypatch):
         stream.write(b"\x00")
     code, boxes = _portable_main(portable, root, monkeypatch)
     assert code == 1 and len(boxes) == 1
-    assert "plik python311.dll jest zmieniony lub uszkodzony" in boxes[0][1]
+    assert "plik python314.dll jest zmieniony lub uszkodzony" in boxes[0][1]
     assert boxes[0][1].endswith(ACTION)
 
 

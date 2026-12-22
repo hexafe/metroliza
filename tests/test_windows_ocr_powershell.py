@@ -374,7 +374,7 @@ def test_native_required_setup_propagation(powershell, fixture_repo, mode, flags
 @pytest.mark.parametrize(
     "setup_args,has_launcher,executable,arguments",
     [
-        ((), True, "py", ["-3.11", "-m", "venv"]),
+        ((), True, "py", ["-3.14", "-m", "venv"]),
         (("-PythonVersion", "3.12"), True, "py", ["-3.12", "-m", "venv"]),
         ((), False, "python", ["-m", "venv"]),
     ],

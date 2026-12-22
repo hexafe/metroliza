@@ -9,7 +9,6 @@ from os import fstat, path as os_path, stat_result
 from pathlib import Path
 import re
 import stat
-from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 
@@ -35,6 +34,8 @@ from metroliza.parsing.llm_plugin_factory import (
     build_llm_microtask_prompts,
 )
 from metroliza.parsing.parser_plugin_contracts import ProbeContext, infer_source_format
+from metroliza.shared.path_checks import iter_tree, path_exists, path_is_dir, path_is_file
+from metroliza.shared.staging_directories import staging_directory
 
 
 @dataclass(frozen=True)
@@ -130,7 +131,7 @@ def create_profile_handoff_workspace(
     expected_results_path = root / "expected_results.csv"
     handoff_path = root / "llm_handoff.md"
 
-    if not profile_path.exists():
+    if not path_exists(profile_path):
         profile_path.write_text(
             render_profile_template(
                 plugin_id=safe_id,
@@ -139,7 +140,7 @@ def create_profile_handoff_workspace(
             ),
             encoding="utf-8",
         )
-    if not expected_results_path.exists():
+    if not path_exists(expected_results_path):
         expected_results_path.write_text(
             _PROFILE_EXPECTED_RESULTS_COLUMNS + "\n",
             encoding="utf-8",
@@ -347,13 +348,13 @@ def _manifest_path_list(manifest: dict[str, Any], key: str) -> tuple[str, ...] |
 
 def _workspace_prompt_files(workspace: Path) -> tuple[str, ...]:
     prompts_dir = workspace / "prompts"
-    if not prompts_dir.is_dir():
+    if not path_is_dir(prompts_dir):
         return ()
     return tuple(
         sorted(
             path.relative_to(workspace).as_posix()
-            for path in prompts_dir.rglob("*.md")
-            if path.is_file()
+            for path in iter_tree(prompts_dir)
+            if path.match("*.md") and path_is_file(path)
         )
     )
 
@@ -400,11 +401,11 @@ def validate_handoff_workspace(root: str | Path) -> HandoffIntegrityReport:
     workspace = Path(root)
     manifest_path = workspace / "handoff_manifest.json"
     checks: list[HandoffIntegrityCheck] = [
-        _check("workspace_exists", workspace.is_dir(), str(workspace)),
-        _check("manifest_exists", manifest_path.is_file(), str(manifest_path)),
+        _check("workspace_exists", path_is_dir(workspace), str(workspace)),
+        _check("manifest_exists", path_is_file(manifest_path), str(manifest_path)),
     ]
     manifest: dict[str, Any] = {}
-    if manifest_path.is_file():
+    if path_is_file(manifest_path):
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             checks.append(_check("manifest_json_readable", True))
@@ -456,9 +457,9 @@ def validate_handoff_workspace(root: str | Path) -> HandoffIntegrityReport:
     elif package_type == "python_plugin":
         required_files.extend(["expected_results_template.csv", "README.md"])
 
-    missing_files = sorted({path for path in required_files if path and not (workspace / path).is_file()})
+    missing_files = sorted({path for path in required_files if path and not path_is_file(workspace / path)})
     checks.append(_check("manifest_referenced_files_exist", not missing_files, ", ".join(missing_files)))
-    checks.append(_check("samples_directory_exists", (workspace / "samples").is_dir(), "samples/ is required"))
+    checks.append(_check("samples_directory_exists", path_is_dir(workspace / "samples"), "samples/ is required"))
 
     installation_path = str(manifest.get("installation_path") or "")
     if package_type == "declarative_profile":
@@ -510,7 +511,7 @@ def validate_handoff_workspace(root: str | Path) -> HandoffIntegrityReport:
     )
 
     snippets_path = workspace / "reference" / "contract_snippets.md"
-    snippets = snippets_path.read_text(encoding="utf-8") if snippets_path.is_file() else ""
+    snippets = snippets_path.read_text(encoding="utf-8") if path_is_file(snippets_path) else ""
     checks.append(_check("snippets_include_parse_result_v2", "ParseResultV2" in snippets))
     checks.append(_check("snippets_include_sqlite_boundary", "Do not write SQLite" in snippets))
 
@@ -575,7 +576,7 @@ def write_profile_diagnose_artifact(workspace: HandoffWorkspace) -> Path:
     if not samples:
         raise ValueError("diagnose requires at least one sample in expected_results.csv")
     sample = samples[0]
-    if not sample.is_file():
+    if not path_is_file(sample):
         raise FileNotFoundError(f"sample report not found: {sample}")
     payload = load_profile_payload(workspace.profile_path)
     source_format = infer_source_format(sample)
@@ -763,7 +764,7 @@ def write_profile_generation_receipt(
         "profile_sha256": sha256(content).hexdigest(),
     }
     output = artifacts / f"profile_generation-{uuid4().hex}.json"
-    with TemporaryDirectory(prefix=".profile-receipt-", dir=artifacts) as temporary:
+    with staging_directory(artifacts, prefix=".profile-receipt-") as temporary:
         staged = Path(temporary) / "receipt.json"
         staged.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         staged.replace(output)

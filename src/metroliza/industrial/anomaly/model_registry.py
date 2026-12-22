@@ -15,6 +15,7 @@ from metroliza.industrial.industrial_data_schema import ensure_industrial_data_s
 from metroliza.industrial.realtime.sample_repository import from_json, to_json, utc_timestamp
 from metroliza.industrial.realtime.timestamps import canonical_utc_timestamp
 from metroliza.reports.db import run_transaction_with_retry
+from metroliza.shared.path_checks import path_is_file
 
 
 MODEL_ARTIFACT_STATUSES = ("active", "archived", "failed")
@@ -451,7 +452,7 @@ class ModelArtifactRegistry:
                 "Model artifact path must remain inside the configured artifact root"
             ) from exc
         _validated_extension(path.suffix)
-        if require_file and not path.is_file():
+        if require_file and not path_is_file(path):
             raise FileNotFoundError(f"Model artifact file does not exist: {path}")
         return path
 

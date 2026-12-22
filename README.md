@@ -19,7 +19,7 @@ evidence is preserved through immutable recovery refs; promotion to `main` is se
 ## Quickstart
 
 ```bash
-python3.11 -m venv .venv  # Windows: py -3.11 -m venv .venv
+python3.14 -m venv .venv  # Windows: py -3.14 -m venv .venv
 source .venv/bin/activate  # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements-dev.txt
@@ -66,7 +66,7 @@ Dependency files:
 ## Windows Runtime Setup And OCR Diagnostics
 
 On Windows, header OCR needs Python packages plus native DLL prerequisites. The
-expected baseline is Windows x64, CPython 3.11 x64, Microsoft Visual C++
+expected baseline is Windows x64, CPython 3.14 x64, Microsoft Visual C++
 Redistributable 2015-2022 x64, and the packages/model files listed above.
 
 To create or refresh a local Windows runtime venv from the repo root:
@@ -75,8 +75,8 @@ To create or refresh a local Windows runtime venv from the repo root:
 .\setup_windows_runtime.ps1 -Clean -InstallVcRedist
 ```
 
-For a new venv, the script selects CPython 3.11 when the Windows `py` launcher
-is available. Without the launcher, make sure `python --version` reports 3.11
+For a new venv, the script selects CPython 3.14 when the Windows `py` launcher
+is available. Without the launcher, make sure `python --version` reports 3.14
 before running the command. When reusing an existing venv, check its interpreter
 or use `-Clean` to recreate it. The script installs `requirements.txt` and `requirements-ocr.txt`,
 checks for the VC++ Redistributable, validates the PyQt/Qt DLL runtime, runs

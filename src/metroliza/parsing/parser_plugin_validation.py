@@ -20,6 +20,7 @@ from metroliza.parsing.parser_plugin_contracts import (
     ProbeResult,
     infer_source_format,
 )
+from metroliza.shared.path_checks import path_exists
 
 
 @dataclass(frozen=True)
@@ -118,7 +119,7 @@ def _slugify_for_check(value) -> str:
 def _load_expected_results_rows(expected_results_ref: str | Path) -> tuple[list[dict[str, str]], tuple[ValidationCheck, ...]]:
     checks: list[ValidationCheck] = []
     expected_path = Path(expected_results_ref)
-    if not expected_path.exists():
+    if not path_exists(expected_path):
         checks.append(_check("expected_results_file_present", False, f"file not found: {expected_path}"))
         return [], tuple(checks)
 

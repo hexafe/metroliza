@@ -67,6 +67,7 @@ from metroliza.reports.db import (
     sqlite_readonly_connection_scope,
 )
 from metroliza.shared.custom_logger import CustomLogger
+from metroliza.shared.path_checks import path_is_file
 from metroliza.shared.safe_bugreport import BugReportAction, recorder as _bugreport_recorder
 from metroliza.ui import detached_threads
 from metroliza.ui.curation_presentation import bind_button
@@ -466,7 +467,7 @@ class _SourceOptionsLoadThread(QThread):
 
     def run(self) -> None:
         try:
-            if not Path(self.db_file).is_file():
+            if not path_is_file(self.db_file):
                 metric_options, reference_options = [], []
             else:
                 with _readonly_source_options_connection(self.db_file) as connection:
@@ -1213,7 +1214,7 @@ class CharacteristicMappingDialog(QDialog):
             ensure_characteristic_alias_schema is _DEFAULT_ALIAS_SCHEMA
             and fetch_all_characteristic_aliases is _DEFAULT_ALIAS_FETCH
         )
-        if not self.db_file or (native_read and not Path(self.db_file).is_file()):
+        if not self.db_file or (native_read and not path_is_file(self.db_file)):
             self._clear_alias_rows()
             return
 
@@ -1562,7 +1563,7 @@ class CharacteristicMappingDialog(QDialog):
         guard = getattr(self, 'report_database_is_current', None)
         if guard is None:
             return True
-        if not Path(self.db_file).is_file():
+        if not path_is_file(self.db_file):
             QMessageBox.warning(
                 self,
                 'Database required',

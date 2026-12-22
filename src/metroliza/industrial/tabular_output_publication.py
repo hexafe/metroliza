@@ -11,7 +11,6 @@ from pathlib import Path
 import re
 import shutil
 import stat
-from tempfile import TemporaryDirectory, mkdtemp
 from unicodedata import normalize
 
 from metroliza.charts.plotly_runtime_assets import PLOTLY_NOTICE_FILENAME
@@ -23,6 +22,8 @@ from metroliza.exporting.output_publication import (
     publish_output,
 )
 from metroliza.industrial.industrial_cache_target import _is_symlink_or_reparse
+from metroliza.shared.path_checks import path_exists, path_is_file
+from metroliza.shared.staging_directories import make_staging_directory, staging_directory
 
 _ASSET_OWNER_FILE = ".metroliza-tabular-dashboard"
 _LEGACY_DASHBOARD_HEAD_LIMIT = 128 * 1024
@@ -81,7 +82,7 @@ class TabularOutputFiles:
         for path in self.paths:
             if not os.path.lexists(path):
                 continue
-            if path.is_symlink() or not path.is_file():
+            if path.is_symlink() or not path_is_file(path):
                 return None
             consents.append(OutputConsent.for_path(path))
         return tuple(consents)
@@ -137,12 +138,12 @@ def _render_and_publish(render, publication, outputs, should_cancel):
     with ExitStack() as stack:
         for path in outputs.paths:
             path.parent.mkdir(parents=True, exist_ok=True)
-        html_stage = Path(stack.enter_context(TemporaryDirectory(prefix=".mza-", dir=outputs.dashboard.parent)))
+        html_stage = Path(stack.enter_context(staging_directory(outputs.dashboard.parent, prefix=".mza-")))
         staged_workbook = None
         if outputs.workbook is not None:
             workbook_stage = html_stage
             if outputs.workbook.parent != outputs.dashboard.parent:
-                workbook_stage = Path(stack.enter_context(TemporaryDirectory(prefix=".mza-", dir=outputs.workbook.parent)))
+                workbook_stage = Path(stack.enter_context(staging_directory(outputs.workbook.parent, prefix=".mza-")))
             staged_workbook = workbook_stage / "workbook.xlsx"
         result = render(
             output_dashboard_file=str(html_stage / "dashboard.html"),
@@ -204,7 +205,7 @@ def _check_cancelled(should_cancel):
 
 
 def _backup_workbook(target):
-    backup = Path(mkdtemp(prefix=".metroliza-previous-", dir=target.parent)) / "workbook.xlsx"
+    backup = make_staging_directory(target.parent, prefix=".metroliza-previous-") / "workbook.xlsx"
     try:
         try:
             os.link(target, backup)
@@ -307,7 +308,7 @@ def _approved_legacy_assets(outputs, consents):
         directory = base.with_name(name)
         approval = OutputConsent.for_path(directory)
         if (approval.path != directory or not _same_plain_directory(approval)
-                or (directory / _ASSET_OWNER_FILE).exists()):
+                or path_exists(directory / _ASSET_OWNER_FILE)):
             return None
         return approval
     except (OSError, ValueError):
@@ -347,7 +348,7 @@ def _retire_legacy_assets(approved, sources):
 
 
 def _verified_legacy_asset(asset, bundled):
-    if _is_symlink_or_reparse(asset.lstat()) or not asset.is_file():
+    if _is_symlink_or_reparse(asset.lstat()) or not path_is_file(asset):
         return None
     identity = OutputConsent.for_path(asset)
     if identity.path != asset or identity.identity[2] != bundled.stat().st_size:

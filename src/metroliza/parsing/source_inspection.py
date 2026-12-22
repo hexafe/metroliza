@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Lock
 
 from metroliza.parsing.pdf_backend import require_pdf_backend
+from metroliza.shared.path_checks import path_is_file
 
 
 SOURCE_HASH_CHUNK_BYTES = 1024 * 1024
@@ -143,7 +144,7 @@ class SourceInspectionContext:
         path = Path(source_path)
         try:
             stat_result = path.stat()
-            is_file = path.is_file()
+            is_file = path_is_file(path)
         except OSError:
             stat_result = None
             is_file = False

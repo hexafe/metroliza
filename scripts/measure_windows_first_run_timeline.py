@@ -63,7 +63,7 @@ LAUNCH_TIMEOUT_S = 240.0
 SPLASH_CLASS = "MetrolizaLauncherSplash"
 PROGRESS_CLASS = "MetrolizaLauncherProgress"
 APP_PROCESS_NAMES = {"metroliza.exe", "metroliza_application.exe"}
-CORRUPT_TARGET = "_internal/python311.dll"
+CORRUPT_TARGET = "_internal/python314.dll"
 
 
 # ---------------------------------------------------------------- Win32 window sampling

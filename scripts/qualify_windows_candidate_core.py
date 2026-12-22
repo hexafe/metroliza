@@ -24,6 +24,7 @@ import sys
 import time
 from pathlib import Path
 
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 from scripts.verify_windows_candidate_closeout import ALL_FACETS as CLOSEOUT_CHECKS
 from scripts.windows_candidate_exit_evidence import (
     absent_fatal_observation, bound_fatal_frames, exit_class, retain_fatal_observation,
@@ -728,9 +729,9 @@ def _stage_uiux_fixtures(checkout: Path, staged: Path) -> None:
     try:
         verifier.load_inputs(source)
         destination = staged / "uiux"
-        destination.mkdir(mode=0o700)
+        destination.mkdir(mode=INHERITING_PRIVATE_MODE)
         for leaf in ("reports", "tabular"):
-            (destination / leaf).mkdir(mode=0o700)
+            (destination / leaf).mkdir(mode=INHERITING_PRIVATE_MODE)
         for name, expected in verifier.FIXTURES.items():
             original, copied = source / name, destination / name
             with original.open("rb") as reader, copied.open("xb") as writer:
@@ -1281,7 +1282,7 @@ def _remove_partial_output(output: Path) -> None:
 def _retain_failed_diagnostic(output: Path, payload: dict) -> None:
     _remove_partial_output(output)
     try:
-        output.mkdir(mode=0o700)
+        output.mkdir(mode=INHERITING_PRIVATE_MODE)
         _write_failed_diagnostic(output, payload)
     except (OSError, CandidateFailure):
         if output.exists():
@@ -1697,7 +1698,7 @@ def qualify(args) -> dict:
         raise CandidateFailure("dirty_package_provenance")
     notices = diag._validate_notices(artifact / "metroliza.exe")
     before = diag._tree_digest(diag._package_inventory(artifact))
-    output.mkdir(mode=0o700, parents=False, exist_ok=False)
+    output.mkdir(mode=INHERITING_PRIVATE_MODE, parents=False, exist_ok=False)
     deadline = time.monotonic() + MAX_SECONDS
 
     # Keep our closed failure identifier across the dependency's wrapper, which

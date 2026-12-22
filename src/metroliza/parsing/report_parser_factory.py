@@ -40,6 +40,7 @@ from metroliza.parsing.parser_plugin_contracts import (
     infer_source_format,
 )
 from metroliza.parsing.source_inspection import SourceInspectionContext
+from metroliza.shared.path_checks import path_exists, path_is_dir, path_is_file
 
 
 ParserType = Type[BaseReportParserPlugin]
@@ -847,20 +848,20 @@ def seed_probe_cache_entries(
 
 def _iter_external_plugin_candidate_files(path_entry: str) -> list[Path]:
     path = Path(path_entry)
-    if not path.exists():
+    if not path_exists(path):
         return []
-    if path.is_file():
+    if path_is_file(path):
         if path.suffix == ".py":
             return [path]
         return []
 
-    if not path.is_dir():
+    if not path_is_dir(path):
         return []
 
     return sorted(
         file
         for file in path.iterdir()
-        if file.is_file() and file.suffix == ".py" and not file.name.startswith("_")
+        if path_is_file(file) and file.suffix == ".py" and not file.name.startswith("_")
     )
 
 

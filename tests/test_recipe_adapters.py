@@ -101,6 +101,34 @@ def test_type_drift_and_stale_manual_row_membership_are_rejected(tmp_path):
         resolve(plan)
 
 
+def test_manual_grouping_accepts_windows_file_numbers_saved_by_python_3_11(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    from metroliza.recipes import tabular_adapter
+    from metroliza.shared import file_identity
+    from metroliza.tabular import tabular_analytics_service
+
+    path = tmp_path / "table.csv"
+    source(path)
+    info = path.stat()
+
+    def on_windows(volume, file):
+        class Info:
+            st_size, st_mtime_ns, st_mode = info.st_size, info.st_mtime_ns, info.st_mode
+            st_dev, st_ino, st_birthtime_ns, st_ctime_ns = volume, file, 7, 7
+        return Info()
+
+    monkeypatch.setattr(file_identity, "_WINDOWS", True)
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: Path(os.path.abspath(self)))
+    current = [on_windows(0x9ABC_DEF0, 5)]
+    monkeypatch.setattr(Path, "stat", lambda self, **_options: current[0])
+    saved = tabular_adapter._source_signature(path)
+    current[0] = on_windows(0x1234_5678_9ABC_DEF0, (7 << 64) + 5)
+    tabular_adapter._validate_manual_grouping_sources((path,), saved)
+    volume, file, created, size, modified = tabular_analytics_service._tabular_source_revision(path)
+    assert [str(path), size, modified, volume, file, created] == saved
+
+
 def test_manual_grouping_rejects_same_size_same_mtime_replacement_after_load(tmp_path):
     import os
     from metroliza.recipes.runner import RecipeRunner, RunState
@@ -218,7 +246,6 @@ def test_multifile_recipe_roundtrips_every_source_through_native_runner(tmp_path
 @pytest.mark.parametrize("old_dashboard", [None, b"previous complete dashboard"])
 def test_workbook_publish_failure_preserves_prior_output_bytes(tmp_path, monkeypatch, old_dashboard):
     from pathlib import Path
-
     from metroliza.exporting.output_publication import publish_output
     from metroliza.industrial import tabular_output_publication
     from metroliza.recipes import tabular_adapter
@@ -258,7 +285,6 @@ def test_workbook_publish_failure_preserves_prior_output_bytes(tmp_path, monkeyp
 @pytest.mark.parametrize("late_collision", [False, True])
 def test_recipe_rolls_back_workbook_when_dashboard_cannot_commit(tmp_path, monkeypatch, late_collision):
     from pathlib import Path
-
     from metroliza.industrial import tabular_output_publication as publication
     from metroliza.recipes.runner import RecipeRunner, RunState
 
@@ -313,7 +339,6 @@ def test_missing_staged_workbook_reports_partial_only_without_prior_counterpart(
     tmp_path, monkeypatch, previous_workbook,
 ):
     from pathlib import Path
-
     from metroliza.recipes import tabular_adapter
     from metroliza.recipes.runner import RecipeRunner, RunState
 

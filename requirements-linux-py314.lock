@@ -298,14 +298,12 @@ typer==0.29.3
 typing-extensions==4.16.0
     # via
     #   anyio
-    #   cyclonedx-python-lib
     #   fastapi
     #   mypy
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
     #   sqlalchemy
-    #   starlette
     #   typing-inspection
 typing-inspection==0.4.5
     # via

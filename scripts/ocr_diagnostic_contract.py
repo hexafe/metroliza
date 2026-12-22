@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import importlib.util
+import errno
 import json
 import os
 from pathlib import Path
@@ -616,6 +617,14 @@ def worker_main() -> None:
         protocol.write(json.dumps(result, allow_nan=False))
 
 
+def _resolve_without_loop(value: str) -> Path:
+    path = Path(value).expanduser().resolve()
+    if path.is_symlink():
+        # Since Python 3.13, resolve() returns a symlink loop unchanged.
+        raise OSError(errno.ELOOP, os.strerror(errno.ELOOP))
+    return path
+
+
 def prepare_input_paths(
     pdf: str | Path | None, database: str | Path | None
 ) -> tuple[dict[str, Path | None], dict[str, dict]]:
@@ -626,7 +635,7 @@ def prepare_input_paths(
         paths[check_id] = None
         if value is not None:
             try:
-                paths[check_id] = Path(value).expanduser().resolve()
+                paths[check_id] = _resolve_without_loop(value)
             except (OSError, RuntimeError, ValueError):
                 reason = "input_unreadable" if check_id == "pdf" else "database_unreadable"
                 failures[check_id] = row(check_id, "fail", reason)
@@ -652,7 +661,7 @@ def publish(value: dict, output: str | None, compact: bool, inputs: list[Path]) 
     try:
         text = json.dumps(value, indent=None if compact else 2, allow_nan=False) + "\n"
         if output:
-            target = Path(output).expanduser().resolve()
+            target = _resolve_without_loop(output)
             reject_output_alias(target, inputs)
             with tempfile.NamedTemporaryFile(
                 mode="w",

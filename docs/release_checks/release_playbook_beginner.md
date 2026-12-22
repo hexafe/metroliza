@@ -37,7 +37,7 @@ Example target release: `v0.8.0`, prepared as `0.8.0-dev.N` and `0.8.0-rc.N` und
      gate: name owners, freeze scope, classify every open defect, and record the branch, exact
      commit, build identity, and artifact IDs in a dated evidence file.
    - Run the exact-build
-     [clean Python 3.11 local gate](./release_candidate_checklist.md#2-clean-python-311-local-gate)
+     [clean Python 3.14 local gate](./release_candidate_checklist.md#2-clean-python-314-local-gate)
      and
      [automatic GitHub CI gate](./release_candidate_checklist.md#3-automatic-github-ci-gate)
      before distributing the candidate broadly.

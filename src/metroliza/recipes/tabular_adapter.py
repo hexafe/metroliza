@@ -26,6 +26,7 @@ from metroliza.recipes.ports import PreflightResult, ResultCode, StepResult, Ste
 from metroliza.recipes.storage import StoredRecipe
 from metroliza.reports.db import sqlite_readonly_connection_scope
 from metroliza.shared.dashboard_interactivity import DashboardInteractivityOptions
+from metroliza.shared.file_identity import creation_or_change_ns, volume_and_file
 from metroliza.tabular.column_types import normalize_column_types
 from metroliza.tabular.contracts import GroupingAssignment
 from metroliza.tabular.tabular_analytics_service import (
@@ -91,7 +92,7 @@ def _decode(value):
 def _source_signature(path):
     resolved = Path(path).resolve()
     info = resolved.stat()
-    return [str(resolved), info.st_size, info.st_mtime_ns, info.st_dev, info.st_ino, info.st_ctime_ns]
+    return [str(resolved), info.st_size, info.st_mtime_ns, *volume_and_file(info), creation_or_change_ns(info)]
 
 
 def _source_signatures(paths):

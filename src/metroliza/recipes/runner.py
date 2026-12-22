@@ -14,6 +14,8 @@ from .ports import PreparationPhase, PreflightResult, ReportsPorts, ResultCode, 
 from .run_state import RunEvent, RunRecord, RunState, StepRecord
 from .validation import validate_binding
 
+from metroliza.shared.path_checks import path_exists
+
 
 class RecipeRunner:
     _owner_lock = threading.Lock()
@@ -213,7 +215,7 @@ class RecipeRunner:
         # Existing input DB is read explicitly by a plan with no prepare/import.
         database = self.plan.database_file
         return self.plan.creates_database and database is not None and any(
-            p.exists() or p.is_symlink() for p in
+            path_exists(p) or p.is_symlink() for p in
             (database, Path(str(database) + "-wal"), Path(str(database) + "-shm")))
 
     def _preflight_and_execute(self) -> RunRecord:

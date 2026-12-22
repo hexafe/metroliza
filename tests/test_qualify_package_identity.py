@@ -99,7 +99,7 @@ def _sample_results():
                    "component": {"reparse_point": False, "kind": "file", "nlink": 1}}),
         discriminator.ScenarioResult(
             2, "modified_component", "Modified", identity={
-                "valid": False, "reason": "component_modified", "component": "_internal/python311.dll",
+                "valid": False, "reason": "component_modified", "component": "_internal/python314.dll",
                 "git_sha": "a" * 40},
             facts={"root": {"reparse_point": True, "reparse_tag_name": "cloud",
                             "kind": "directory", "nlink": 1},
@@ -127,7 +127,7 @@ def test_table_lists_every_scenario_with_fixed_cells():
     by_key = {line.split()[1]: line for line in lines[2:]}
     assert "yes" in by_key["baseline"] and "verified" in by_key["baseline"]
     assert "NO" in by_key["modified_component"]
-    assert "_internal/python311.dll" in by_key["modified_component"]
+    assert "_internal/python314.dll" in by_key["modified_component"]
     assert "reparse:cloud" in by_key["modified_component"] and "nlink=2" in by_key["modified_component"]
     assert "err:FileNotFoundError" in by_key["missing_component"]
     assert by_key["supervised_smoke"].rstrip().endswith("0")
@@ -199,11 +199,11 @@ def test_modified_missing_and_manifest_scenarios_damage_exactly_one_thing(onedir
     context = _context(onedir, tmp_path)
     results = {item.key: item for item in discriminator.run_scenarios(
         context, selected={"modified_component", "missing_component", "missing_manifest"})}
-    assert results["modified_component"].extras["component_name"] == "_internal/python311.dll"
+    assert results["modified_component"].extras["component_name"] == "_internal/python314.dll"
     assert results["missing_component"].facts["component"]["error"] == "FileNotFoundError"
     assert results["missing_manifest"].facts["component"]["error"] == "FileNotFoundError"
     assert results["modified_component"].facts["component"]["size"] == len(
-        (onedir / "_internal/python311.dll").read_bytes()) + 1
+        (onedir / "_internal/python314.dll").read_bytes()) + 1
 
 
 def test_smoke_runs_once_from_a_full_copy_and_records_the_exit_code(onedir, tmp_path):

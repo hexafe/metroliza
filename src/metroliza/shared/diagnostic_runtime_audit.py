@@ -14,6 +14,8 @@ import stat
 import sys
 import time
 
+from metroliza.shared.path_checks import path_exists
+
 GATE = "METROLIZA_WINDOWS_RUNTIME_AUDIT"
 ROOT = "METROLIZA_WINDOWS_RUNTIME_AUDIT_ROOT"
 NONCE = "METROLIZA_WINDOWS_RUNTIME_AUDIT_NONCE"
@@ -261,7 +263,7 @@ def _make_observer(root, nonce, expected_cmd, expected_worker, expected_compute)
                 raise ValueError("runtime_audit_invalid")
             count += 1
             kind, caller = _observed_call(event, arguments, frame, expected_cmd, expected_worker, expected_compute)
-            phase = "after_ready" if (root / "ready").exists() else "startup"
+            phase = "after_ready" if path_exists(root / "ready") else "startup"
             _write(
                 root,
                 f"event-{count:02}.json",

@@ -17,6 +17,7 @@ from metroliza.recipes.run_state import RunState
 from metroliza.recipes.ports import PreparationPhase, ResultCode
 from metroliza.recipes.validation import DATE_KEYS, RecipeDateError, normalize_recipe_dates
 from metroliza.reports.report_metadata_review import REVIEW_FIELDS, FIELD_LABELS
+from metroliza.shared.path_checks import path_is_file
 from metroliza.ui.report_planner_metadata import cell_tooltip
 from metroliza.ui.recipe_labels import (
     CHOICE_LABELS, DATE_HINT, PARAMETER_LABELS, STEP_LABELS, RecipeSourceFilesEdit, choice_editor,
@@ -656,5 +657,5 @@ class RecipeRunnerPage(QWidget):
 
     def _open(self):
         plan = self.controller.plan
-        if plan and plan.output_file and plan.output_file.is_file():
+        if plan and plan.output_file and path_is_file(plan.output_file):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(plan.output_file)))

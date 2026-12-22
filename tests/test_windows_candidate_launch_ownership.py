@@ -20,14 +20,15 @@ def _interrupt_after_launch_before_store(code, primary, action) -> None:
     transfer = next(
         instruction.offset
         for index, instruction in enumerate(instructions)
-        if instructions[index - 1].opname == "CALL"
+        if instructions[index - 1].opname in ("CALL", "CALL_KW")
         and instruction.opname == "STORE_FAST"
         and instruction.argval == "process"
     )
 
     def trace(frame, event, _argument):
         if frame.f_code is code:
-            if event == "call":
+            if event in ("call", "line"):
+                # Python 3.14 ignores the request made in the "call" event.
                 frame.f_trace_opcodes = True
             elif event == "opcode" and frame.f_lasti == transfer:
                 raise primary

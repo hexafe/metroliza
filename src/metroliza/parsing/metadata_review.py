@@ -46,6 +46,7 @@ from metroliza.reports.report_metadata_review import (
     ROW_FAILED,
     ROW_UNSUPPORTED,
 )
+from metroliza.shared.path_checks import path_is_file
 
 MODE_FAST = "light"
 MODE_OCR = "complete"
@@ -244,7 +245,7 @@ class MetadataReviewReader:
     @contextmanager
     def _resolved_paths(self, occurrence_ids: list[str]):
         source = Path(self._preflight.source_path)
-        if source.is_file() and is_supported_report_archive(source):
+        if path_is_file(source) and is_supported_report_archive(source):
             # The review scan extracted into a temporary directory that is gone.
             with TemporaryDirectory() as extracted:
                 safe_unpack_report_archive(source, extracted)
@@ -252,7 +253,7 @@ class MetadataReviewReader:
                     occ: Path(extracted).joinpath(*PurePosixPath(occ).parts)
                     for occ in occurrence_ids
                 }
-        elif source.is_file():
+        elif path_is_file(source):
             yield {occ: source for occ in occurrence_ids}
         else:
             yield {occ: source.joinpath(*PurePosixPath(occ).parts) for occ in occurrence_ids}
@@ -309,7 +310,7 @@ def read_metadata_one(
     """Read one reviewed report's metadata (the review pool's workers run this as well)."""
 
     occurrence_id = item.stable_occurrence_id
-    if path is None or not path.is_file() or not item.fingerprint or not item.parser_id:
+    if path is None or not path_is_file(path) or not item.fingerprint or not item.parser_id:
         return MetadataReading(occurrence_id, ROW_CHANGED, mode, note=NOTE_SOURCE_CHANGED)
     try:
         inspection = SourceInspectionContext.from_path(

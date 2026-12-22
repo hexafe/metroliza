@@ -12,6 +12,7 @@ import sys
 from typing import Any, Mapping
 
 from metroliza.app.version import VERSION_LABEL
+from metroliza.shared.path_checks import path_is_file
 
 
 BUILD_PROVENANCE_FILENAME = "build_provenance.json"
@@ -117,7 +118,7 @@ def load_build_provenance(manifest_path: str | Path | None = None) -> BuildProve
         if manifest_path is not None
         else Path(__file__).with_name(BUILD_PROVENANCE_FILENAME)
     )
-    if not path.is_file():
+    if not path_is_file(path):
         return source_build_provenance()
 
     try:

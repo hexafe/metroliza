@@ -7,7 +7,7 @@ into current `develop`; it does not itself grant Ready, merge or release accepta
 
 ## Execution and identity
 
-The Windows Python 3.11 PyInstaller onedir contains `metroliza.exe`, a minimal launcher with its
+The Windows Python 3.14 PyInstaller onedir contains `metroliza.exe`, a minimal launcher with its
 own bundled standard-library runtime, and `metroliza_application.exe`, the real application.
 The launcher's onefile bootloader extracts its own runtime before its Python supervisor starts.
 This extra bootloader process is part of the observed topology and startup cost. Qt, OCR and
@@ -21,7 +21,8 @@ The Windows onedir replaces PyInstaller's eager setuptools runtime hook with the
 distutils-shim policy using bundled distribution metadata. The original 6.22.3 hook imports
 the compiler integrations to obtain a version; setuptools 65.5.0's import queries
 `platform.system()`, whose Python 3.11 Windows implementation invokes a `cmd /c ver`
-probe. The replacement preserves the version-dependent default, environment override and
+probe. Python 3.12 and later ask WMI first and use that probe only as a fallback,
+which the native controls select. The replacement preserves the version-dependent default, environment override and
 optional-failure behavior without that import. The build checks module/metadata identity
 and rejects a missing, duplicate or surviving upstream hook. Native positive and negative
 controls compare the original hook and the replacement; packaged process acceptance stays
@@ -70,7 +71,7 @@ the same fixed observation and `git_sha` as before (the manifest SHA for `compon
 `unknown` for every other reason). The incident schema has no reason field and is not extended.
 
 Callers share one result. The supervisor shows a fixed Polish notice built only from the reason and
-the fixed file name (for example "plik python311.dll jest zmieniony lub uszkodzony"), always ending
+the fixed file name (for example "plik python314.dll jest zmieniony lub uszkodzony"), always ending
 with "Pobierz Metroliza ponownie i uruchom pobrany plik.". The qualification-mode notice
 suppression is unchanged. The OCR worker launch still fails closed with
 `ocr_package_identity_failed`, now suffixed with `:<reason>[:<file>]` built from the same

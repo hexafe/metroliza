@@ -178,7 +178,7 @@ def test_typed_report_snapshot_failure_retains_existing_xlsx(report_database, fi
 
 def test_typed_report_contract_rejects_conflicting_or_unsupported_paths(report_database, filter_state, tmp_path):
     scope = prepare_report_typed_filter(report_database, filter_state)
-    with pytest.raises(ValueError, match="init=False"):
+    with pytest.raises(TypeError, match="init=False"):
         replace(scope, query=QueryScope("SELECT 1"))
     request = _request(report_database, tmp_path / "typed.xlsx", scope)
     for unsupported in (

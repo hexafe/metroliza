@@ -18,7 +18,7 @@ Use the accepted final merged source and a clean checkout. Keep source-only
 engineering results and earlier feature-package receipts with their own source
 identities. They do not qualify a later composition.
 
-Build on approved Windows CPython 3.11 x64 with the existing wrapper:
+Build on approved Windows CPython 3.14 x64 with the existing wrapper:
 
 ```powershell
 .\build_windows_exe.ps1 -Clean -WithNative -Mode onedir

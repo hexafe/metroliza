@@ -25,6 +25,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from copy import deepcopy
 from metroliza.charts.matplotlib_runtime import configure_headless_matplotlib, serialize_matplotlib_render
+from metroliza.shared.path_checks import path_exists
 
 configure_headless_matplotlib()
 
@@ -4154,7 +4155,7 @@ class ExportDataThread(MonotonicProgressEmitterMixin, QThread):
             dashboard_path = dashboard_result.get('html_dashboard_path')
         output_path = Path(str(dashboard_path or self.html_dashboard_file))
         try:
-            if not output_path.exists():
+            if not path_exists(output_path):
                 return f"HTML dashboard file was not created: {output_path}"
             if output_path.stat().st_size <= 0:
                 return f"HTML dashboard file is empty: {output_path}"

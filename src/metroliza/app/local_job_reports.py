@@ -15,6 +15,8 @@ from metroliza.parsing.report_batch import parse_new_reports
 from metroliza.reports.db import sqlite_readonly_connection_scope
 from metroliza.reports.report_repository import ReportImportPolicy
 from metroliza.reports.report_schema import ensure_report_schema, is_report_schema_ready
+from metroliza.shared.path_checks import path_exists
+from metroliza.shared.staging_directories import INHERITING_PRIVATE_MODE
 
 
 def check_job_store(job):
@@ -34,7 +36,7 @@ def check_job_store(job):
 
 
 def committed_report(job, digest):
-    if not job.database.exists():
+    if not path_exists(job.database):
         return None
     with sqlite_readonly_connection_scope(str(job.database)) as connection:
         row = connection.execute(
@@ -89,7 +91,7 @@ def import_job_report(job, path, entry, cancelled):
             raise ValueError("Requires review.")
         if observed_file(path) != (entry["sha256"], entry["stamp"]):
             raise ValueError("Changed source.")
-        if not job.database.exists():
+        if not path_exists(job.database):
             ensure_report_schema(str(job.database))
         return parser.import_prepared_report_if_absent()
 
@@ -135,7 +137,7 @@ def publish_job_report(job, entry, run_id):
         return
     entry["artifact"] = {"name": target.name, "sha256": hashlib.sha256(content).hexdigest()}
     history = job.private / "history"
-    history.mkdir(exist_ok=True, mode=0o700)
+    history.mkdir(exist_ok=True, mode=INHERITING_PRIVATE_MODE)
     receipt = analysis_history.record_analysis({
         "kind": PRESET, "source": str(job.database), "artifacts": [target],
         "settings": {"job_run_id": run_id, "source_sha256": entry["sha256"], "configuration_sha256": job.digest},

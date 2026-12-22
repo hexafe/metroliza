@@ -9,6 +9,7 @@ from PyQt6.QtCore import QObject, QThread, pyqtSignal
 from metroliza.recipes.bindings import paths_alias, resolve_plan, validate_plan_paths
 from metroliza.recipes.builtin_recipes import BUILTIN_RECIPES, builtin_binding
 from metroliza.recipes.contracts import ParameterKey, RecipeError, StepKind
+from metroliza.shared.path_checks import path_is_dir
 from metroliza.ui import detached_threads
 
 
@@ -124,7 +125,7 @@ class RecipeController(QObject):
         if binding is None:
             source = self._source_directory() if self._source_directory is not None else None
             binding = builtin_binding(
-                definition, str(source) if source and Path(source).is_dir() else "",
+                definition, str(source) if source and path_is_dir(source) else "",
                 existing_database=str(getattr(self.runner, "active_database", None) or ""),
             )
         self.draft_edited = False
