@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import ast
 from datetime import date
+import http.client
 import io
 import json
+from pathlib import Path
 import subprocess
 
 import pytest
@@ -359,7 +361,7 @@ def _pillow_exception():
     )
 
 
-def _evaluate(report, *, today=date(2026, 12, 23), published_fixes=lambda entry: []):
+def _evaluate(report, *, today=date(2026, 12, 23), published_fixes=lambda entry, identifiers: []):
     return security_audit.evaluate_pip_audit_report(
         report, [_pillow_exception()], today=today, published_fixes=published_fixes
     )
@@ -426,7 +428,7 @@ def test_expired_exception_fails_even_when_its_advisory_is_gone():
 def test_fix_hidden_by_merged_pip_audit_records_is_found_on_pypi(monkeypatch):
     records = [
         {"id": "PYSEC-1", "aliases": [APPROVED], "fixed_in": []},
-        {"id": "GHSA-1", "aliases": [APPROVED], "fixed_in": ["13.0.1"]},
+        {"id": "GHSA-test", "aliases": ["PYSEC-1"], "fixed_in": ["13.0.1"]},
         {"id": "GHSA-2", "aliases": ["CVE-2026-999999"], "fixed_in": ["99"]},
     ]
     requested = []
@@ -445,12 +447,14 @@ def test_fix_hidden_by_merged_pip_audit_records_is_found_on_pypi(monkeypatch):
 
 
 def test_unreachable_pypi_does_not_accept_the_exception():
-    def offline(entry):
-        raise OSError("offline")
+    for failure in (OSError("offline"), http.client.IncompleteRead(b"")):
 
-    result = _evaluate(_report(_vulnerability(APPROVED)), published_fixes=offline)
-    assert "could not confirm" in result.errors[0]
-    assert result.warnings == []
+        def unavailable(entry, identifiers, failure=failure):
+            raise failure
+
+        result = _evaluate(_report(_vulnerability(APPROVED)), published_fixes=unavailable)
+        assert "could not confirm" in result.errors[0]
+        assert result.warnings == []
 
 
 def _exceptions_json(**changes):
@@ -582,3 +586,31 @@ def _mentions_imagemath(source: str) -> bool:
 )
 def test_imagemath_detector_sees_every_import_form(source):
     assert _mentions_imagemath(source)
+
+
+def test_exact_windows_and_lock_versions_are_looked_up_without_internal_packages():
+    names = {}
+    for path in security_audit.PINNED_CLOSURE_FILES:
+        lines = security_audit.pinned_closure_requirements(security_audit.REPO_ROOT, path)
+        assert lines, path
+        assert all("==" in line for line in lines), path
+        names[path] = {line.split("==")[0].lower() for line in lines}
+    windows = names["packaging/windows-rc-constraints.txt"]
+    assert {"oauthlib", "urllib3", "pillow"} <= windows
+    assert not {"oznak", "hexafe-groupstats", "hexafe-plotstats"} & windows
+
+
+def test_vulnerable_transitive_windows_pin_fails_the_gate(monkeypatch, tmp_path):
+    def run_command(command, cwd):
+        requirements = Path(command[-1]).read_text(encoding="utf-8")
+        vulnerable = "--no-deps" in command and "urllib3==" in requirements
+        found = [_vulnerability("CVE-2026-999999")] if vulnerable else []
+        report = json.dumps(_report(*found, name="urllib3", version="1"))
+        return subprocess.CompletedProcess(command, int(vulnerable), report, "")
+
+    monkeypatch.setattr(security_audit, "run_command", run_command)
+    path = tmp_path / "exceptions.json"
+    path.write_text('{"version": 1, "entries": []}', encoding="utf-8")
+    result = security_audit.run_pip_audit(security_audit.REPO_ROOT, None, exceptions_path=path)
+    assert len(result.errors) == 1
+    assert "urllib3 1: CVE-2026-999999" in result.errors[0]

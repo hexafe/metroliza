@@ -7,6 +7,7 @@ import argparse
 import ast
 from datetime import date
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import tomllib
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
@@ -30,6 +32,12 @@ REQUIREMENT_FILES = (
     "requirements-build.txt",
     "requirements-dev.txt",
     "requirements-windows-candidate-host.txt",
+)
+# Exact versions that ship or run without a resolver, so they are looked up as written.
+PINNED_CLOSURE_FILES = (
+    "packaging/windows-rc-constraints.txt",
+    "requirements-linux-py311.lock",
+    "requirements-anomaly.txt",
 )
 IMPORT_SCAN_DIRS = ("src/metroliza", "modules", "scripts", "tests")
 BANDIT_SCAN_DIRS = ("src/metroliza", "modules", "scripts")
@@ -588,7 +596,7 @@ def load_advisory_exceptions(path: Path) -> tuple[list[AdvisoryException], list[
     return exceptions, errors
 
 
-def fetch_published_fixes(entry: AdvisoryException) -> list[str]:
+def fetch_published_fixes(entry: AdvisoryException, identifiers: set[str]) -> list[str]:
     """Read fixed releases from the raw PyPI records.
 
     pip-audit merges records that share an alias and keeps the fix list of only one of them.
@@ -597,7 +605,7 @@ def fetch_published_fixes(entry: AdvisoryException) -> list[str]:
     with urllib.request.urlopen(url, timeout=30) as response:  # nosec B310 - constant HTTPS host
         records = json.load(response)["vulnerabilities"]
     matching = [
-        record for record in records if entry.advisory in {record["id"], *record["aliases"]}
+        record for record in records if identifiers & {record["id"], *record["aliases"]}
     ]
     if not matching:
         raise ValueError(f"PyPI lists no record for {entry.advisory}")
@@ -609,7 +617,7 @@ def evaluate_pip_audit_report(
     exceptions: Sequence[AdvisoryException],
     *,
     today: date,
-    published_fixes: Callable[[AdvisoryException], list[str]] = fetch_published_fixes,
+    published_fixes: Callable[[AdvisoryException, set[str]], list[str]] = fetch_published_fixes,
 ) -> AuditResult:
     """Accept only a reviewed, unexpired advisory that still has no fixed release."""
     errors = [
@@ -652,8 +660,10 @@ def evaluate_pip_audit_report(
                 errors.append(f"{label} (fixed in: {', '.join(fixes) or 'no release yet'})")
                 continue
             try:
-                fixes = fixes or published_fixes(entry)
-            except (OSError, ValueError, KeyError, TypeError) as exc:
+                fixes = fixes or published_fixes(entry, identifiers)
+            except (
+                OSError, http.client.HTTPException, ValueError, KeyError, TypeError
+            ) as exc:
                 errors.append(f"{label}: could not confirm that no fixed release exists: {exc!r}")
                 continue
             if fixes:
@@ -661,6 +671,22 @@ def evaluate_pip_audit_report(
             else:
                 warnings.append(f"{label} accepted until {entry.expires_on}: {entry.rationale}")
     return AuditResult(errors=errors, warnings=warnings)
+
+
+def pinned_closure_requirements(root: Path, path: str) -> list[str]:
+    lines = (
+        _strip_requirement_comment(line)
+        for line in (root / path).read_text(encoding="utf-8").splitlines()
+    )
+    internal = {normalize_package_name(name) for name in INTERNAL_GIT_PACKAGES}
+    return [
+        line
+        for line in lines
+        if line
+        and not line.startswith(("#", "-"))
+        and not INTERNAL_DEPENDENCY_RE.match(line)
+        and normalize_package_name(REQUIREMENT_NAME_RE.match(line).group("name")) not in internal
+    ]
 
 
 def run_pip_audit(
@@ -671,11 +697,33 @@ def run_pip_audit(
 ) -> AuditResult:
     exceptions, exception_errors = load_advisory_exceptions(exceptions_path)
     public_lines, warnings = build_public_audit_requirements(root, sibling_root)
-    if not public_lines:
-        return AuditResult(errors=["No public requirements were available for pip-audit"], warnings=warnings)
+    result = AuditResult(errors=exception_errors, warnings=warnings)
+    lookups: list[tuple[str, list[str], tuple[str, ...]]] = [("requirements", public_lines, ())]
+    for path in PINNED_CLOSURE_FILES:
+        # The files pin different versions of some packages, so each needs its own lookup.
+        lines = pinned_closure_requirements(root, path)
+        lookups.append((path, lines, ("--no-deps", "--disable-pip")))
+    with ThreadPoolExecutor(max_workers=len(lookups)) as executor:
+        results = executor.map(lambda lookup: _audit_requirements(root, exceptions, *lookup), lookups)
+        for lookup_result in results:
+            result.extend(lookup_result)
+    result.errors = _dedupe_lines(result.errors)
+    result.warnings = _dedupe_lines(result.warnings)
+    return result
+
+
+def _audit_requirements(
+    root: Path,
+    exceptions: Sequence[AdvisoryException],
+    source: str,
+    lines: Sequence[str],
+    options: Sequence[str],
+) -> AuditResult:
+    if not lines:
+        return AuditResult(errors=[f"{source}: no public requirements for pip-audit"], warnings=[])
     with tempfile.TemporaryDirectory(prefix="metroliza-security-audit-") as temp_dir:
         requirements_path = Path(temp_dir) / "public-requirements.txt"
-        requirements_path.write_text("\n".join(public_lines) + "\n", encoding="utf-8")
+        requirements_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         command = [
             sys.executable,
             "-m",
@@ -686,27 +734,24 @@ def run_pip_audit(
             "off",
             "--format",
             "json",
+            *options,
             "-r",
             str(requirements_path),
         ]
         completed = run_command(command, root)
     if completed.stderr.strip():
-        print(completed.stderr)
-    result = AuditResult(errors=exception_errors, warnings=warnings)
+        print(f"{source}: {completed.stderr.strip()}")
     try:
         report = json.loads(completed.stdout)
     except ValueError:
         print(completed.stdout)
-        result.errors.append(
-            f"pip-audit gave no readable report (exit code {completed.returncode})"
-        )
-        return result
-    evaluated = evaluate_pip_audit_report(report, exceptions, today=date.today())
-    result.extend(evaluated)
+        error = f"{source}: pip-audit gave no readable report (exit code {completed.returncode})"
+        return AuditResult(errors=[error], warnings=[])
+    result = evaluate_pip_audit_report(report, exceptions, today=date.today())
     # Exit code 1 is legitimate only when the report itself names a vulnerability.
-    explained = bool(evaluated.errors or evaluated.warnings)
+    explained = bool(result.errors or result.warnings)
     if completed.returncode != 0 and not (completed.returncode == 1 and explained):
-        result.errors.append(f"pip-audit failed with exit code {completed.returncode}")
+        result.errors.append(f"{source}: pip-audit failed with exit code {completed.returncode}")
     return result
 
 
