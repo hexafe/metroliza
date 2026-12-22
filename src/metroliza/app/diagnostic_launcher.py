@@ -280,7 +280,7 @@ class _OperationPublisher:
         self.done.wait(max(0.0, deadline - time.monotonic()))
         if self.final_saved.is_set():
             return StoreStatus.SAVED
-        if self.worker.is_alive():
+        if not self.done.is_set():  # The thread may outlive its last statement briefly.
             return StoreStatus.PUBLISH_INCOMPLETE
         return self.final_status
 

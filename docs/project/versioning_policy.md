@@ -18,7 +18,7 @@ version's release notes.
 
 | Platform or environment | Scope | Qualification |
 |---|---|---|
-| Windows x64 native execution | Initial Windows package target, using a bundled CPython 3.11 x64 runtime | Hosted Windows Server 2025 evidence below. The release checklist still requires clean-machine evidence for the intended user environment or its existing specific waiver. |
+| Windows x64 native execution | Initial Windows package target, using a bundled CPython 3.14 x64 runtime | Hosted Windows Server 2025 evidence below. The release checklist still requires clean-machine evidence for the intended user environment or its existing specific waiver. |
 | Linux x86-64 with glibc 2.34 or newer | Source development and reference testing with the [pinned Linux environment](../../CONTRIBUTING.md#pinned-linux-reference-environment) | Source and native-wheel checks provide engineering evidence. Linux package delivery is outside the initial support matrix. |
 | Windows x86 (32-bit), Windows on Arm (native or x64 emulation), other Linux architectures, macOS and other operating systems | Outside initial package support | No release qualification in this matrix. |
 

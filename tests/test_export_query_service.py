@@ -337,8 +337,11 @@ class TestSnapshotPartitionEquivalence(unittest.TestCase):
             connection.execute('CREATE TEMP TABLE collision (REFERENCE TEXT, REPORT_ID INT, "_rowid_" TEXT)')
             source = service.prepare_snapshot_partition_source(connection, 'collision')
             self.assertEqual(source.rowid_column, 'rowid')
-            connection.execute('ALTER TABLE collision ADD COLUMN rowid TEXT')
-            connection.execute('ALTER TABLE collision ADD COLUMN oid TEXT')
+            # SQLite 3.54 rejects ALTER TABLE ... ADD COLUMN rowid, so create the table again.
+            connection.execute('DROP TABLE collision')
+            connection.execute(
+                'CREATE TEMP TABLE collision (REFERENCE TEXT, REPORT_ID INT, "_rowid_" TEXT, rowid TEXT, oid TEXT)'
+            )
             self.assertIsNone(service.prepare_snapshot_partition_source(connection, 'collision'))
 
     def test_snapshot_source_cannot_bypass_filtered_or_projected_scope(self):

@@ -34,14 +34,14 @@ Follow the [candidate lifecycle](branching_strategy.md#candidate-lifecycle) even
   compatibility, including how to preserve user data.
 - [ ] Dependency pins and sibling checkout SHAs agree across requirements, CI, and hygiene tests.
 
-## 2. Clean Python 3.11 local gate
+## 2. Clean Python 3.14 local gate
 
 Use a fresh environment resolved from `requirements-dev.txt`. Record Python,
 Ruff, Qt, PyMuPDF, cryptography, and pinned sibling-package versions plus
 `python -m pip check` output in the dated evidence file.
 
 ```bash
-python3.11 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt

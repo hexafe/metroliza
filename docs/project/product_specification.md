@@ -810,7 +810,7 @@ Detailed current/target boundaries live in [architecture.md](./architecture.md) 
 
 ### 12.5 Portability and packaging
 
-- CPython 3.11 is the current source/release baseline unless #920 changes it.
+- CPython 3.14 is the current source/release baseline unless #920 changes it.
 - Supported OS/architecture/browser/package matrix is explicit.
 - Official Windows builds include required Qt/OCR/native-optional assets and third-party notices.
 - Clean-machine smoke covers startup and representative workflows.

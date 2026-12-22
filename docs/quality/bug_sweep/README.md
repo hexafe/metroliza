@@ -327,7 +327,7 @@ This inventory describes the baseline configuration, not a completed audit:
   sample files, or packaged artifacts. Tests contain environment-dependent PyQt, native extension,
   Pillow, openpyxl, River, cryptography, external plot-package, and OS-specific permission/symlink
   skips or import-skips. #985 must reconcile what was actually run.
-- **Ruff:** `ruff==0.15.10`, Python 3.11 target, full-repository CI lint, with four recorded E402
+- **Ruff:** `ruff==0.15.10`, Python 3.14 target, full-repository CI lint, with four recorded E402
   per-file exceptions.
 - **mypy:** `mypy==2.2.0`, strict configuration with `follow_imports = "skip"`, but CI checks
   only Google credential hygiene, anomaly contracts, and realtime stream contracts.

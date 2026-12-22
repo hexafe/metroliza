@@ -142,7 +142,7 @@ Post one update per day in release tracker/channel using:
 Recommend **Go** only when:
 
 - Required local, CI, packaging, conversion, product, and security evidence is complete under
-  [checklist sections 2–7](./release_candidate_checklist.md#2-clean-python-311-local-gate).
+  [checklist sections 2–7](./release_candidate_checklist.md#2-clean-python-314-local-gate).
 - No unresolved `must-fix` defects remain.
 - Release owner + QA sign-off are recorded.
 
@@ -156,8 +156,8 @@ the dated evidence file for the exact build. The canonical checklist stays timel
 - [ ] Open-testing summary (tested builds, coverage, high-risk areas).
 - [ ] Final defect ledger with `must-fix`/`defer` labels and rationale, satisfying
   [scope, ownership, and freeze](./release_candidate_checklist.md#1-scope-ownership-and-freeze).
-- [ ] Local Python 3.11 and automatic CI results linked against the
-  [clean local gate](./release_candidate_checklist.md#2-clean-python-311-local-gate) and
+- [ ] Local Python 3.14 and automatic CI results linked against the
+  [clean local gate](./release_candidate_checklist.md#2-clean-python-314-local-gate) and
   [automatic GitHub CI gate](./release_candidate_checklist.md#3-automatic-github-ci-gate).
 - [ ] Packaging and clean-machine results linked against the
   [packaging gate](./release_candidate_checklist.md#4-packaging-and-clean-machine-gate), including

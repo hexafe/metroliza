@@ -101,8 +101,8 @@ def test_plain_records_build_lower_mapping_once_and_custom_keys_keep_callbacks(m
     monkeypatch.setattr(contracts, '_record_value', lookup)
     maps, previous = [], sys.getprofile()
     def count_maps(frame, event, _arg):
-        if (event == 'call' and frame.f_code.co_name == '<dictcomp>'
-                and frame.f_back.f_code is contracts._plain_record_values.__code__):
+        # The mapping is a comprehension, which Python 3.12+ runs inline in this function.
+        if event == 'call' and frame.f_code is contracts._plain_record_values.__code__:
             maps.append(frame.f_code)
     try:
         sys.setprofile(count_maps)

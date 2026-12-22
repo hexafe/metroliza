@@ -7,7 +7,7 @@ into current `develop`; it does not itself grant Ready, merge or release accepta
 
 ## Execution and identity
 
-The Windows Python 3.11 PyInstaller onedir contains `metroliza.exe`, a minimal launcher with its
+The Windows Python 3.14 PyInstaller onedir contains `metroliza.exe`, a minimal launcher with its
 own bundled standard-library runtime, and `metroliza_application.exe`, the real application.
 The launcher's onefile bootloader extracts its own runtime before its Python supervisor starts.
 This extra bootloader process is part of the observed topology and startup cost. Qt, OCR and
