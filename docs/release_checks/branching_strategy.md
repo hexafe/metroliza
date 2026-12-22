@@ -357,24 +357,30 @@ applicable.
 
 ### Delete as part of merge closeout
 
-The merging orchestrator owns the **retirement decision** in the same closeout as the merge.
-Merge authority does not itself authorize destructive ref deletion.
+Since 2026-12-22 the repository setting **Automatically delete head branches** is on. The Product
+Owner approved this standing rule on that date.
 
-Default lifecycle:
+> **Merged PR -> GitHub deletes its source branch immediately.**
 
-> **Merged PR -> mark its source branch DELETE_CANDIDATE immediately -> delete it in the next approved exact-ref cleanup batch.**
+GitHub keeps `refs/pull/<number>/head` at the merged head. That ref is the recovery ref, so this
+deletion needs no manifest, recovery rehearsal or per-branch approval. To restore a branch:
 
-A cleanup batch may contain many branches, so this safety gate must not turn ordinary housekeeping
-into one approval per branch. Before mutation, however, the Product Owner approval must name the
-finite manifest containing each exact branch and expected full SHA.
+```bash
+git fetch origin refs/pull/<number>/head
+git push origin FETCH_HEAD:refs/heads/<branch>
+```
+
+The merging orchestrator checks for a named live dependency **before** the merge. If one exists,
+retarget the consumer first, or restore the branch right after the merge and record the consumer.
+The setting never deletes a branch without a merged PR, and rulesets still protect `main`, `dev`
+and `rc`. Every other deletion follows the [cleanup gate](#cleanup-gate).
 
 Keep the branch only when a **named live dependency** still requires that ref name, such as an open
 PR based on it, an active release/integration stack, or a currently running executor/workflow that
 cannot yet move. The keep decision must name the consumer and the exact retirement trigger.
 
 A historical link, old CI run, benchmark, audit, review, or useful commit is **not** a reason to keep
-the branch. Preserve that evidence through verified retained PR refs/artifacts; every deletion still requires
-the clean-repository recovery-fetch proof below, including merged and squash-merged work.
+the branch. Preserve that evidence through retained PR refs and artifacts.
 
 Closed or superseded unmerged PRs also retire once unique useful work is either integrated elsewhere
 or deliberately preserved in a durable PR/commit/document. Do not merge stale code merely to make
@@ -396,7 +402,9 @@ branch, retire the integration/acceptance refs.
 
 ### Cleanup gate
 
-Before deleting a branch:
+This gate covers every deletion except the automatic one after a merge described above: branches
+without a merged PR, closed or superseded PRs, branches that moved after the merge, and retired
+long-lived refs. Before deleting such a branch:
 
 1. re-read its exact current ref/full SHA, PR state and complete remote inventory;
 2. inspect the full live-consumer list from the
@@ -408,8 +416,8 @@ Before deleting a branch:
    alone are not live consumers. Private GitHub App settings and unknown off-GitHub consumers need
    explicit owner/PO attestation; absence from repository search is not proof of no consumers;
 3. prove accepted work is present in the retained destination and no unreviewed unique work remains,
-   using graph plus direct tree/patch comparisons as applicable. For **every deletion**, including
-   merged, squash-merged, closed and superseded PR branches, prove in a clean disposable repository
+   using graph plus direct tree/patch comparisons as applicable. For **every deletion under
+   this gate**, prove in a clean disposable repository
    that the exact source commit and tree can be fetched from the recorded durable retained recovery
    ref (for example `refs/pull/<number>/head`) or separately approved restore-tested recovery object.
    Record fetched commit/tree and successful fetch result. A SHA, web page, merged badge or squash
