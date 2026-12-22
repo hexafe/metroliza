@@ -1,14 +1,14 @@
 # Changelog (for end users)
 
-## 0.8.0-dev.13 — current version
+## 0.8.0-dev.14 — current version
 
 ### New features
 
-- Run Reports analysis from the command line or a watched folder, reopen complete workspaces with their run history, compare results with approved baselines and share verifiable evidence bundles.
+- Update the built-in Python to 3.14 and fix known security issues in several libraries.
 
 ### Behavior changes
 
-- Group Analysis shows pooled statistics, capability details and each warning on its own row; effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds, while the first pair and the overall interval stay the same.
+- Keep analysis history, workspaces and recipes saved by earlier versions valid after the Python update.
 
 ### Migrations
 
@@ -18,10 +18,16 @@ No migration is required for Group Comparison or BOM Manager. Both remain availa
 ### Known limitations
 
 The online manuals need access to GitHub.
+On Windows drives that use ReFS, saved history and recipes from earlier versions can look outdated and need a new check.
 
 ### Manual gates
 
 Release qualification checks startup and core workflows on a clean Windows machine using the exact package.
+
+## 0.8.0-dev.13 — previous development version
+
+- Run Reports analysis from the command line or a watched folder, reopen complete workspaces with their run history, compare results with approved baselines and share verifiable evidence bundles.
+- Group Analysis shows pooled statistics, capability details and each warning on its own row; effect-size intervals after the first pair and adjusted distribution-test results can differ from earlier builds, while the first pair and the overall interval stay the same.
 
 ## 0.8.0-dev.12 — previous development version
 
