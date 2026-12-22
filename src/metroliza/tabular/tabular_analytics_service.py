@@ -30,6 +30,7 @@ from metroliza.reports.db import (
 )
 from metroliza.shared.excel_sheet_utils import unique_sheet_name
 from metroliza.shared.datetime_parsing import parse_datetime_literal
+from metroliza.shared.file_identity import creation_or_change_ns, volume_and_file
 from metroliza.shared.finite_numeric import (
     finite_numeric_source, parse_numeric_literal,
     sqlite_numeric_filter, sqlite_numeric_membership, sqlite_prefer_integer_source,
@@ -1777,7 +1778,7 @@ def _estimate_csv_data_rows(path: Path) -> int:
 
 def _tabular_source_revision(path: Path) -> tuple[int, int, int, int, int]:
     info = path.stat()
-    return info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size, info.st_mtime_ns
+    return *volume_and_file(info), creation_or_change_ns(info), info.st_size, info.st_mtime_ns
 
 
 def _require_tabular_source_revision(

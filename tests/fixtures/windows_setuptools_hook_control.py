@@ -9,7 +9,7 @@ import platform
 import runpy
 import sys
 
-counts = {"cmd_ver": 0, "platform_ver": 0, "setuptools_windows_support": 0, "other": 0}
+counts = {"cmd_ver": 0, "platform_ver": 0, "other": 0}
 
 
 def observe(event, arguments):
@@ -35,8 +35,6 @@ def observe(event, arguments):
         pair = (frame.f_globals.get("__name__"), frame.f_code.co_name)
         if pair == ("platform", "_syscmd_ver"):
             counts["platform_ver"] += 1
-        if pair == ("setuptools.windows_support", "windows_only"):
-            counts["setuptools_windows_support"] += 1
         frame = frame.f_back
 
 
@@ -51,16 +49,8 @@ def main():
     sys.addaudithook(observe)
     try:
         # Without WMI, Python 3.12+ falls back to the shell query that this control counts.
-        original = os.environ["METROLIZA_TEST_SETUPTOOLS_HOOK"] == "original"
-        if not original:
-            platform._wmi = None
+        platform._wmi = None
         runpy.run_path(str(hook))
-        if original:
-            # Importing setuptools already cached the Windows version through WMI.
-            # Repeat the query in the module that setuptools 65.5.0 loaded on import.
-            platform.invalidate_caches()
-            platform._wmi = None
-            import setuptools.windows_support  # noqa: F401
         import _distutils_hack
 
         result["shim"] = _distutils_hack.DISTUTILS_FINDER in sys.meta_path

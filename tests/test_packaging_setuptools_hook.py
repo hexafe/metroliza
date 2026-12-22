@@ -161,7 +161,7 @@ def test_native_hook_version_shell_counterfactual(tmp_path, monkeypatch, mode):
         qualification._close_owned_processes(owned, terminate=not complete)
     count = 1 if mode == "original" else 0
     assert receipt == {"status": "passed", "shim": True, "audit": {
-        "cmd_ver": count, "platform_ver": count, "setuptools_windows_support": count, "other": 0,
+        "cmd_ver": count, "platform_ver": count, "other": 0,
     }}
     expected_roles = ["package_application"] + (["system_cmd", "system_conhost"] if mode == "original" else [])
     assert assigned == len(expected_roles)

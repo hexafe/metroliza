@@ -37,7 +37,22 @@ def test_failed_recreation_leaves_no_staging_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(staging_directories, "_inherit_parent_access", fail)
     with pytest.raises(PermissionError, match="synthetic"):
         staging_directory(tmp_path, prefix=".b-")
+    with pytest.raises(PermissionError, match="synthetic"):
+        make_staging_directory(tmp_path, prefix=".a-")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_recreation_outlasts_a_short_hold(monkeypatch):
+    attempts = []
+
+    def held_twice(directory):
+        attempts.append(directory)
+        if len(attempts) < 3:
+            raise PermissionError("held")
+
+    monkeypatch.setattr(staging_directories.time, "sleep", lambda _seconds: None)
+    staging_directories._retry_while_held(held_twice, "folder")
+    assert attempts == ["folder"] * 3
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows access lists")
