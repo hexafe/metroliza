@@ -357,7 +357,8 @@ and offline dashboards for that kind with fallback available. Keep layout and pu
    A known advisory with no fixed release can be accepted only by an entry in
    `config/security/dependency_advisory_exceptions.json`. The entry names one package version
    and one advisory, and has an owner, a rationale and an expiry date. The audit fails again
-   when the entry expires, a fixed release appears or the package version changes.
+   when the entry expires, PyPI lists a fixed release or the package version changes. Remove
+   an expired entry even if its advisory no longer applies.
 2. Run the [packaging checks](../tests/test_packaging_spec_hiddenimports.py) and
    [Nuitka and PyInstaller contracts](../tests/test_packaged_pdf_parser_validation.py).
    Run the locked `native-artifacts` wheel job with the compiled histogram required.

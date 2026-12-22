@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from datetime import date
+import io
 import json
 import subprocess
 
@@ -331,12 +332,18 @@ def test_ci_bandit_medium_gate_accepts_only_reviewed_unexpired_fingerprints(tmp_
     assert any("Unbaselined Bandit medium finding" in error for error in rejected.errors)
 
 
-def _pillow_report(*, version="13.0.0", advisory="CVE-2026-137940", fixes=(), name="pillow"):
-    vulnerability = {"id": "GHSA-test", "aliases": [advisory], "fix_versions": list(fixes)}
+def _vulnerability(*identifiers, fixes=()):
+    return {"id": "GHSA-test", "aliases": list(identifiers), "fix_versions": list(fixes)}
+
+
+APPROVED = "CVE-2026-137940"
+
+
+def _report(*vulnerabilities, name="pillow", version="13.0.0"):
     return {
         "dependencies": [
             {"name": "scipy", "version": "1.17.1", "vulns": []},
-            {"name": name, "version": version, "vulns": [vulnerability]},
+            {"name": name, "version": version, "vulns": list(vulnerabilities)},
         ]
     }
 
@@ -345,52 +352,118 @@ def _pillow_exception():
     return security_audit.AdvisoryException(
         package="pillow",
         package_version="13.0.0",
-        advisory="CVE-2026-137940",
+        advisory=APPROVED,
         owner="owner",
         rationale="reviewed",
         expires_on=date(2027, 1, 19),
     )
 
 
-def test_committed_advisory_exceptions_are_valid():
-    _, errors = security_audit.load_advisory_exceptions(security_audit.ADVISORY_EXCEPTIONS_PATH)
-    assert errors == []
+def _evaluate(report, *, today=date(2026, 12, 23), published_fixes=lambda entry: []):
+    return security_audit.evaluate_pip_audit_report(
+        report, [_pillow_exception()], today=today, published_fixes=published_fixes
+    )
 
 
 def test_reviewed_advisory_exception_is_accepted_through_its_last_day():
-    result = security_audit.evaluate_pip_audit_report(
-        _pillow_report(), [_pillow_exception()], today=date(2027, 1, 19)
-    )
+    result = _evaluate(_report(_vulnerability(APPROVED)), today=date(2027, 1, 19))
     assert result.errors == []
     assert "accepted until 2027-01-19" in result.warnings[0]
 
 
 @pytest.mark.parametrize(
-    ("report", "today"),
+    "report",
     [
-        (_pillow_report(), date(2027, 1, 20)),
-        (_pillow_report(fixes=["13.0.1"]), date(2026, 12, 23)),
-        (_pillow_report(version="12.9.0"), date(2026, 12, 23)),
-        (_pillow_report(advisory="CVE-2026-999999"), date(2026, 12, 23)),
-        (_pillow_report(name="numpy"), date(2026, 12, 23)),
-        ({"dependencies": [{"name": "pillow", "skip_reason": "not found"}]}, date(2026, 12, 23)),
-        ({"dependencies": []}, date(2026, 12, 23)),
-        ([], date(2026, 12, 23)),
+        _report(_vulnerability(APPROVED, fixes=["13.0.1"])),
+        _report(_vulnerability(APPROVED), version="12.9.0"),
+        _report(_vulnerability("CVE-2026-999999")),
+        _report(_vulnerability(APPROVED, "CVE-2026-999999")),
+        _report(_vulnerability()),
+        _report(_vulnerability(APPROVED), name="numpy"),
+        {"dependencies": [{"name": "pillow", "skip_reason": "not found"}]},
+        {"dependencies": [{"name": "pillow"}]},
+        {"dependencies": [{"name": "pillow", "version": "13.0.0", "vulns": None}]},
+        {"dependencies": [None]},
+        _report({"id": APPROVED, "aliases": []}),
+        _report({"id": APPROVED, "aliases": [], "fix_versions": None}),
+        {"dependencies": []},
+        [],
     ],
     ids=[
-        "expired",
         "fix-released",
         "other-version",
         "other-advisory",
+        "merged-with-other-cve",
+        "no-cve",
         "other-package",
         "skipped",
+        "no-version",
+        "null-vulns",
+        "null-entry",
+        "no-fix-field",
+        "null-fix-field",
         "empty",
         "not-a-report",
     ],
 )
-def test_advisory_exception_does_not_cover_anything_else(report, today):
-    result = security_audit.evaluate_pip_audit_report(report, [_pillow_exception()], today=today)
-    assert result.errors
+def test_advisory_exception_does_not_cover_anything_else(report):
+    assert _evaluate(report).errors
+
+
+def test_a_second_vulnerability_is_reported_next_to_the_accepted_one():
+    result = _evaluate(_report(_vulnerability(APPROVED), _vulnerability("CVE-2026-999999")))
+    assert len(result.errors) == 1
+    assert "CVE-2026-999999" in result.errors[0]
+
+
+def test_expired_exception_fails_even_when_its_advisory_is_gone():
+    assert "expired" in _evaluate(_report(), today=date(2027, 1, 20)).errors[0]
+    expired = _evaluate(_report(_vulnerability(APPROVED)), today=date(2027, 1, 20))
+    assert len(expired.errors) == 2
+    assert expired.warnings == []
+
+
+def test_fix_hidden_by_merged_pip_audit_records_is_found_on_pypi(monkeypatch):
+    records = [
+        {"id": "PYSEC-1", "aliases": [APPROVED], "fixed_in": []},
+        {"id": "GHSA-1", "aliases": [APPROVED], "fixed_in": ["13.0.1"]},
+        {"id": "GHSA-2", "aliases": ["CVE-2026-999999"], "fixed_in": ["99"]},
+    ]
+    requested = []
+
+    def urlopen(url, timeout):
+        requested.append(url)
+        return io.BytesIO(json.dumps({"vulnerabilities": records}).encode())
+
+    monkeypatch.setattr(security_audit.urllib.request, "urlopen", urlopen)
+    fetch = security_audit.fetch_published_fixes
+    result = _evaluate(_report(_vulnerability(APPROVED)), published_fixes=fetch)
+    assert requested == ["https://pypi.org/pypi/pillow/13.0.0/json"]
+    assert "has a fixed release (13.0.1)" in result.errors[0]
+    records[:] = [records[2]]
+    assert _evaluate(_report(_vulnerability(APPROVED)), published_fixes=fetch).errors
+
+
+def test_unreachable_pypi_does_not_accept_the_exception():
+    def offline(entry):
+        raise OSError("offline")
+
+    result = _evaluate(_report(_vulnerability(APPROVED)), published_fixes=offline)
+    assert "could not confirm" in result.errors[0]
+    assert result.warnings == []
+
+
+def _exceptions_json(**changes):
+    entry = {
+        "package": "Pillow",
+        "package_version": "13.0.0",
+        "advisory": APPROVED,
+        "owner": "owner",
+        "rationale": "reviewed",
+        "expires_on": "9999-12-31",
+        **changes,
+    }
+    return json.dumps({"version": 1, "entries": [entry]})
 
 
 @pytest.mark.parametrize(
@@ -400,8 +473,11 @@ def test_advisory_exception_does_not_cover_anything_else(report, today):
         "[]",
         '{"version": 2, "entries": []}',
         '{"version": 1, "entries": [{}]}',
-        '{"version": 1, "entries": [{"package": "pillow", "package_version": "13.0.0", '
-        '"advisory": "CVE-1", "owner": " ", "rationale": "r", "expires_on": "2027-01-19"}]}',
+        '{"version": 1, "entries": ["pillow"]}',
+        _exceptions_json(owner=" "),
+        _exceptions_json(owner=None),
+        _exceptions_json(rationale=None),
+        _exceptions_json(expires_on="soon"),
     ],
 )
 def test_invalid_advisory_exceptions_fail_closed(tmp_path, content):
@@ -410,24 +486,68 @@ def test_invalid_advisory_exceptions_fail_closed(tmp_path, content):
     exceptions, errors = security_audit.load_advisory_exceptions(path)
     assert exceptions == []
     assert errors
-    assert security_audit.load_advisory_exceptions(tmp_path / "missing.json")[1]
 
 
-_CLEAN_REPORT = json.dumps({"dependencies": [{"name": "a", "version": "1", "vulns": []}]})
+def test_committed_advisory_exceptions_are_valid():
+    _, errors = security_audit.load_advisory_exceptions(security_audit.ADVISORY_EXCEPTIONS_PATH)
+    assert errors == []
+
+
+@pytest.fixture
+def run_gate(monkeypatch, tmp_path):
+    def run(returncode, report, *, exceptions=_exceptions_json()):
+        path = tmp_path / "exceptions.json"
+        if exceptions is not None:
+            path.write_text(exceptions, encoding="utf-8")
+        stdout = report if isinstance(report, str) else json.dumps(report)
+        monkeypatch.setattr(
+            security_audit,
+            "run_command",
+            lambda command, cwd: subprocess.CompletedProcess(command, returncode, stdout, "note"),
+        )
+        records = [{"id": APPROVED, "aliases": [], "fixed_in": []}]
+        monkeypatch.setattr(
+            security_audit.urllib.request,
+            "urlopen",
+            lambda url, timeout: io.BytesIO(json.dumps({"vulnerabilities": records}).encode()),
+        )
+        return security_audit.run_pip_audit(
+            security_audit.REPO_ROOT, None, exceptions_path=path
+        )
+
+    return run
+
+
+def test_gate_passes_only_the_approved_advisory(run_gate):
+    accepted = run_gate(1, _report(_vulnerability(APPROVED)))
+    assert accepted.errors == []
+    assert any("accepted until" in warning for warning in accepted.warnings)
+    assert run_gate(0, _report()).errors == []
 
 
 @pytest.mark.parametrize(
-    ("returncode", "stdout"),
-    [(1, ""), (2, _CLEAN_REPORT), (1, _CLEAN_REPORT)],
-    ids=["no-report", "tool-failure", "unexplained-failure"],
+    ("returncode", "report", "expected"),
+    [
+        (1, _report(_vulnerability("CVE-2026-999999"), name="numpy"), "CVE-2026-999999"),
+        (
+            1,
+            _report(_vulnerability(APPROVED), _vulnerability("CVE-2026-999999")),
+            "CVE-2026-999999",
+        ),
+        (1, "", "no readable report"),
+        (2, _report(), "exit code 2"),
+        (1, _report(), "exit code 1"),
+        (2, _report(_vulnerability(APPROVED)), "exit code 2"),
+    ],
+    ids=["other", "approved-and-other", "no-report", "tool-failure", "unexplained", "failed-run"],
 )
-def test_pip_audit_tool_failure_is_never_a_pass(monkeypatch, returncode, stdout):
-    monkeypatch.setattr(
-        security_audit,
-        "run_command",
-        lambda command, cwd: subprocess.CompletedProcess(command, returncode, stdout, "boom"),
-    )
-    assert security_audit.run_pip_audit(security_audit.REPO_ROOT, None).errors
+def test_gate_reports_everything_else(run_gate, returncode, report, expected):
+    errors = run_gate(returncode, report).errors
+    assert any(expected in error for error in errors), errors
+
+
+def test_gate_fails_without_a_readable_exceptions_file(run_gate):
+    assert run_gate(0, _report(), exceptions=None).errors
 
 
 def test_sources_do_not_use_the_excepted_pillow_module():
