@@ -13,7 +13,7 @@ before adoption. There is no new lint findings baseline, and the independent
 
 The CLI and static CI job both use `requirements-dev.txt`. The
 `ruff-check` pre-commit hook uses the matching `v0.17.6` tag.
-The Dependabot config on `dev` excludes Ruff from `python-dependencies`.
+The Dependabot config on `dev` keeps Ruff out of every dependency group.
 Once that config is synchronized to the default branch `main`, GitHub will
 propose Ruff version updates individually against `dev`. A Ruff update must
 synchronize the pre-commit version before integration.
