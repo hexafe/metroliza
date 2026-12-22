@@ -50,11 +50,16 @@ def main():
     result = {"status": "failed", "audit": counts, "shim": False}
     sys.addaudithook(observe)
     try:
-        # Select the shell fallback that Python 3.12+ uses when WMI is unavailable.
-        platform._wmi = None
+        # Without WMI, Python 3.12+ falls back to the shell query that this control counts.
+        original = os.environ["METROLIZA_TEST_SETUPTOOLS_HOOK"] == "original"
+        if not original:
+            platform._wmi = None
         runpy.run_path(str(hook))
-        if os.environ["METROLIZA_TEST_SETUPTOOLS_HOOK"] == "original":
-            # Current setuptools loads this module on demand; 65.5.0 did it on import.
+        if original:
+            # Importing setuptools already cached the Windows version through WMI.
+            # Repeat the query in the module that setuptools 65.5.0 loaded on import.
+            platform.invalidate_caches()
+            platform._wmi = None
             import setuptools.windows_support  # noqa: F401
         import _distutils_hack
 
