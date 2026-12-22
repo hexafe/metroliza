@@ -637,14 +637,18 @@ def test_runtime_cleanup_uses_full_metadata_when_directory_cache_has_no_link_cou
                 ))
             yield iter(cached)
 
-    monkeypatch.setattr(os, "scandir", windows_directory_cache)
-    if hardlink:
-        before = protected.read_bytes()
-        with pytest.raises(qualification.QualificationFailure):
+    before = protected.read_bytes() if hardlink else None
+    # Restore scandir before the temporary folder is removed.
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", windows_directory_cache)
+        if hardlink:
+            with pytest.raises(qualification.QualificationFailure):
+                evidence._remove_journal()
+        else:
             evidence._remove_journal()
+    if hardlink:
         assert protected.read_bytes() == before and evidence.root.is_dir()
     else:
-        evidence._remove_journal()
         assert not evidence.root.exists()
 
 

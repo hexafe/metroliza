@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import ctypes
-from importlib.metadata import version
 import json
 import os
 from pathlib import Path
+import platform
 import runpy
 import sys
 
@@ -47,11 +47,15 @@ def main():
         "corrected": root / "packaging/hooks/windows/rthooks/metroliza_rth_setuptools.py",
     }
     hook = hooks[os.environ["METROLIZA_TEST_SETUPTOOLS_HOOK"]]
-    result = {"status": "failed", "audit": counts, "shim": False,
-              "setuptools_65_5": version("setuptools") == "65.5.0"}
+    result = {"status": "failed", "audit": counts, "shim": False}
     sys.addaudithook(observe)
     try:
+        # Select the shell fallback that Python 3.12+ uses when WMI is unavailable.
+        platform._wmi = None
         runpy.run_path(str(hook))
+        if os.environ["METROLIZA_TEST_SETUPTOOLS_HOOK"] == "original":
+            # Current setuptools loads this module on demand; 65.5.0 did it on import.
+            import setuptools.windows_support  # noqa: F401
         import _distutils_hack
 
         result["shim"] = _distutils_hack.DISTUTILS_FINDER in sys.meta_path

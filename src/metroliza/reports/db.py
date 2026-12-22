@@ -228,7 +228,7 @@ def sqlite_file_identity(db_path: str | Path, *, include_empty=False) -> tuple[i
         return None
     if not stat.S_ISREG(info.st_mode) or (info.st_size == 0 and not include_empty):
         return None
-    return info.st_dev, info.st_ino
+    return volume_and_file(info)
 
 
 class DatabaseSourceChanged(sqlite3.OperationalError):
@@ -328,7 +328,7 @@ def _reserve_selected_report_database(db_path, binding):
         raise DatabaseSourceChanged("The selected database path is no longer empty.") from exc
     try:
         info = fstat(stream.fileno())
-        return _CreatedReportDatabase(SQLiteFileBinding(binding.path, (info.st_dev, info.st_ino)), stream)
+        return _CreatedReportDatabase(SQLiteFileBinding(binding.path, volume_and_file(info)), stream)
     except BaseException:
         stream.close()
         raise

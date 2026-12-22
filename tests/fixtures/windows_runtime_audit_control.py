@@ -18,9 +18,19 @@ def _wait_for_marker(name):
     return False
 
 
+def _use_shell_version_query():
+    # Python 3.12+ asks WMI first and starts the `ver` shell only when WMI fails.
+    # These controls prove the evidence for that shell, so select the fallback.
+    import platform
+
+    platform._wmi = None
+
+
 def _exercise_subprocess(mode):
     if mode == "late_numpy":
         import numpy
+
+        _use_shell_version_query()
 
         # A source import alone need not query Windows. This public operation
         # calls platform.uname -> win32_ver using real NumPy frames. Its system
@@ -29,6 +39,8 @@ def _exercise_subprocess(mode):
             numpy.show_runtime()
     if mode in {"ver", "deep_ver", "late_ver", "hard", "write_failure"}:
         import platform
+
+        _use_shell_version_query()
 
         def version_at_depth(remaining):
             if remaining:

@@ -1010,6 +1010,7 @@ def test_windows_core_collects_independent_ui_evidence_after_failure_but_stays_b
     assert install['run'].splitlines() == [
         'python -m pip install --upgrade pip',
         'python -m pip install -r requirements-dev.txt',
+        'python -m pip install setuptools -c requirements-build.txt',
     ]
     assert 'if' not in install
     independent = {

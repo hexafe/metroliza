@@ -25,6 +25,7 @@ from metroliza.app.workspace_file import (
 )
 from metroliza.reports.db import SQLiteFileBinding
 from metroliza.reports.report_grouping_rules import ReportGroupRule, ReportGroupingPreset
+from metroliza.shared.file_identity import volume_and_file
 from metroliza.ui.workspace_context import WorkspaceSnapshot
 
 
@@ -507,7 +508,7 @@ def test_workspace_identity_does_not_override_the_portable_fingerprint(tmp_path,
     moved_database = database.rename(tmp_path / "moved.sqlite")
     saved = read_workspace(document)
     for location, path in ((saved.source, moved_source), (saved.database, moved_database)):
-        assert (location.device, location.inode) == (path.stat().st_dev, path.stat().st_ino)
+        assert (location.device, location.inode) == volume_and_file(path.stat())
         assert location.matches(path)
 
     (moved_source / report.name).write_bytes(b"REPORT REPLACED")
