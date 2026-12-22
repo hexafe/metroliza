@@ -90,18 +90,10 @@ roadmap, but they do not create reverse prerequisites for their foundations.
 
 - [#974](https://github.com/hexafe/metroliza/issues/974) owns the repository-wide bug-sweep
   program and its honest complete-surface, not “no bugs,” completion standard.
-- [#975](https://github.com/hexafe/metroliza/issues/975) establishes the exact-tree ownership
-  ledger and finding protocol before audit waves [#976](https://github.com/hexafe/metroliza/issues/976),
-  [#983](https://github.com/hexafe/metroliza/issues/983),
-  [#979](https://github.com/hexafe/metroliza/issues/979),
-  [#980](https://github.com/hexafe/metroliza/issues/980),
-  [#978](https://github.com/hexafe/metroliza/issues/978),
-  [#981](https://github.com/hexafe/metroliza/issues/981),
-  [#977](https://github.com/hexafe/metroliza/issues/977),
-  [#982](https://github.com/hexafe/metroliza/issues/982), and
-  [#984](https://github.com/hexafe/metroliza/issues/984).
-- [#985](https://github.com/hexafe/metroliza/issues/985) independently challenges test confidence
-  and publishes the final residual-risk closeout.
+- [#975](https://github.com/hexafe/metroliza/issues/975) established the exact-tree ownership ledger
+  and finding protocol.
+- Since 2026-12-22 #974 tracks every remaining audit area itself. Issues #976–#985 are closed as not
+  planned without a completed audit. Their bodies keep the detailed scope for each area.
 - The durable artifacts and deterministic validator are indexed at
   [docs/quality/bug_sweep/README.md](../quality/bug_sweep/README.md).
 
