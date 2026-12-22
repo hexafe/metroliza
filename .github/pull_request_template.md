@@ -11,7 +11,7 @@ A normal PR should have one primary Issue. Use `Refs #...` instead of `Closes #.
 - Execution owner:
 - Actual base:
 - Named live dependency that requires this ref after merge (or `none`):
-- Retirement: `DELETE_CANDIDATE` by default; otherwise name the exact live dependency and trigger:
+- Retirement: deleted automatically after merge; otherwise name the exact live dependency and trigger:
 
 Remote branches are temporary WIP. Do not keep them for historical evidence; PRs, commit/tree SHAs,
 CI runs, artifacts and release tags preserve that history. Do not create extra branches for workers,
@@ -158,7 +158,7 @@ export UI/contracts, or the Google transport/credential boundary.
 
 ## Post-merge closeout — external orchestrator
 
-- [ ] Source branch is DELETE_CANDIDATE after merge, or a named live dependency and exact retirement trigger are recorded.
+- [ ] Source branch is deleted automatically after merge, or a named live dependency and exact retirement trigger are recorded.
 - [ ] Any physical deletion followed the [cleanup gate](https://github.com/hexafe/metroliza/blob/dev/docs/release_checks/branching_strategy.md#cleanup-gate): complete live-consumer evidence, clean-repository fetch of exact commit/tree from retained recovery ref for every branch (including merged/squashed), and a Product-Owner-approved exact-ref/full-SHA manifest with guarded expected-old-value checks.
 - [ ] If this PR replaced/closed another proposal, its obsolete branch was also retired or explicitly held by a named dependency.
 

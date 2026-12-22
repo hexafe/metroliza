@@ -8,7 +8,10 @@ Parent program: [#974](https://github.com/hexafe/metroliza/issues/974)
 
 Baseline: `develop@fcb462942e90aeeb64bba84bfe080d556da0efdb`
 
-Last reviewed: 2026-08-28
+Last reviewed: 2026-12-22
+
+Tracking changed on 2026-12-22: #974 now tracks all remaining audit areas. Issues #976–#985 are closed
+as not planned without a completed audit. The ledger keeps their numbers as workstream identifiers.
 
 This directory is the canonical control plane for the repository-wide bug sweep. It proves review
 surface ownership; it does **not** claim that a finite review proves the absence of every bug.

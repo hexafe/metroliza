@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "package": "pillow",
+      "package_version": "13.0.0",
+      "advisory": "CVE-2026-137940",
+      "owner": "Metroliza maintainers",
+      "rationale": "The defect is an integer overflow in PIL.ImageMath divide and modulo. Metroliza, its pinned Hexafe siblings and the installed dependencies do not use ImageMath, and tests/test_security_audit.py keeps it out of this repository. No fixed Pillow release exists. Approved by the PO on 2026-12-22.",
+      "expires_on": "2027-01-19"
+    }
+  ]
+}

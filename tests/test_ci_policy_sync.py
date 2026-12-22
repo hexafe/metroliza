@@ -1468,11 +1468,35 @@ def test_dependabot_version_updates_target_daily_dev_branch() -> None:
 
 
 def test_dependabot_keeps_ruff_out_of_grouped_python_updates() -> None:
+    from fnmatch import fnmatch
+
     import yaml
 
     config = yaml.safe_load(Path('.github/dependabot.yml').read_text(encoding='utf-8'))
     update = next(update for update in config['updates'] if update['package-ecosystem'] == 'pip')
-    assert 'ruff' in update['groups']['python-dependencies']['exclude-patterns']
+    grouped = [
+        name
+        for name, group in update['groups'].items()
+        if any(fnmatch('ruff', pattern) for pattern in group['patterns'])
+        and 'ruff' not in group.get('exclude-patterns', [])
+    ]
+    assert grouped == []
+
+
+def test_dependabot_respects_the_held_pdf_and_qt_lines() -> None:
+    import yaml
+
+    config = yaml.safe_load(Path('.github/dependabot.yml').read_text(encoding='utf-8'))
+    update = next(update for update in config['updates'] if update['package-ecosystem'] == 'pip')
+    ignored = {entry['dependency-name']: entry for entry in update['ignore']}
+    # `versions` would also hide security updates, so only `update-types` may be used here.
+    assert all(set(entry) == {'dependency-name', 'update-types'} for entry in ignored.values())
+    assert ignored['pymupdf']['update-types'] == ['version-update:semver-major']
+    assert set(ignored['pyqt6*']['update-types']) == {
+        'version-update:semver-major',
+        'version-update:semver-minor',
+        'version-update:semver-patch',
+    }
 
 
 def test_release_status_keeps_current_release_line_metadata() -> None:
